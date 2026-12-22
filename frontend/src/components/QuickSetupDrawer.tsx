@@ -1,5 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { Check, ChevronDown, Database, Eye, EyeOff, LoaderCircle, X } from 'lucide-react';
+import { Check, ChevronDown, Database, Eye, EyeOff, X } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import type { AIConfig, DatabaseDriver } from '../api/client';
 import {
     getConfigViaRuntime,
@@ -413,7 +415,7 @@ export const QuickSetupDrawer: React.FC<QuickSetupDrawerProps> = ({
                                 </label>
                                 <select
                                     id="quick-setup-provider"
-                                    className={cn(UI.input, UI.select, 'h-9 text-[0.84rem]')}
+                                    className={cn(UI.select, 'h-9 text-[0.84rem]')}
                                     value={providerId}
                                     onChange={(e) => handleProviderChange(e.target.value)}
                                 >
@@ -440,7 +442,7 @@ export const QuickSetupDrawer: React.FC<QuickSetupDrawerProps> = ({
                                     </a>
                                 </div>
                                 <div className={UI.inputGroup}>
-                                    <input
+                                    <Input
                                         id="quick-setup-api-key"
                                         type={showApiKey ? 'text' : 'password'}
                                         autoComplete="off"
@@ -451,7 +453,7 @@ export const QuickSetupDrawer: React.FC<QuickSetupDrawerProps> = ({
                                             setApiKeyForCurrentScope(e.target.value);
                                             setModelFeedback(null);
                                         }}
-                                        className={cn(UI.input, UI.mono, 'h-9 text-[0.82rem]')}
+                                        className={cn(UI.mono, 'h-9 text-[0.82rem]')}
                                     />
                                     <button
                                         type="button"
@@ -487,14 +489,14 @@ export const QuickSetupDrawer: React.FC<QuickSetupDrawerProps> = ({
                                             <label className="text-[0.76rem] font-medium text-foreground" htmlFor="quick-setup-model-name">
                                                 {t('settings.modelName')}
                                             </label>
-                                            <input
+                                            <Input
                                                 id="quick-setup-model-name"
                                                 list="quick-setup-provider-models"
                                                 type="text"
                                                 spellCheck={false}
                                                 value={modelName}
                                                 onChange={(e) => setModelName(e.target.value)}
-                                                className={cn(UI.input, UI.mono, 'h-8 text-[0.8rem]')}
+                                                className={cn(UI.mono, 'h-8 text-[0.8rem]')}
                                             />
                                             <datalist id="quick-setup-provider-models">
                                                 {selectedProvider.models.map((m) => (
@@ -506,13 +508,13 @@ export const QuickSetupDrawer: React.FC<QuickSetupDrawerProps> = ({
                                             <label className="text-[0.76rem] font-medium text-foreground" htmlFor="quick-setup-base-url">
                                                 {t('settings.apiBaseUrl')}
                                             </label>
-                                            <input
+                                            <Input
                                                 id="quick-setup-base-url"
                                                 type="text"
                                                 spellCheck={false}
                                                 value={baseUrl}
                                                 onChange={(e) => handleBaseUrlChange(e.target.value)}
-                                                className={cn(UI.input, UI.mono, 'h-8 text-[0.8rem]')}
+                                                className={cn(UI.mono, 'h-8 text-[0.8rem]')}
                                             />
                                         </div>
                                     </div>
@@ -530,23 +532,24 @@ export const QuickSetupDrawer: React.FC<QuickSetupDrawerProps> = ({
                             )}
 
                             <div className="flex items-center gap-2 pt-1">
-                                <button
+                                <Button
                                     type="button"
+                                    variant="outline"
                                     onClick={() => void handleTestModel()}
                                     disabled={isTestingModel || isSavingModel || !apiKey.trim()}
-                                    className={cn(UI.btn, 'flex-1 text-[0.82rem]')}
+                                    busy={isTestingModel}
+                                    className="flex-1 text-[0.82rem]"
                                 >
-                                    {isTestingModel && <LoaderCircle size={14} className="animate-spin motion-reduce:animate-none" aria-hidden="true" />}
                                     {isTestingModel ? t('settings.testing') : t('setup.model.test')}
-                                </button>
-                                <button
+                                </Button>
+                                <Button
                                     type="submit"
                                     disabled={isSavingModel || isTestingModel || !apiKey.trim()}
-                                    className={cn(UI.btn, UI.btnPrimary, 'flex-1 text-[0.82rem]')}
+                                    busy={isSavingModel}
+                                    className="flex-1 text-[0.82rem]"
                                 >
-                                    {isSavingModel && <LoaderCircle size={14} className="animate-spin motion-reduce:animate-none" aria-hidden="true" />}
                                     {t('setup.drawer.saveContinue')}
-                                </button>
+                                </Button>
                             </div>
                         </form>
                     )}
@@ -563,15 +566,15 @@ export const QuickSetupDrawer: React.FC<QuickSetupDrawerProps> = ({
                                 <p className="mt-1 mb-3 text-[0.78rem] leading-[1.55] text-muted-foreground">
                                     {t('setup.drawer.sampleDesc')}
                                 </p>
-                                <button
+                                <Button
                                     type="button"
                                     onClick={() => void handleConnectSample()}
                                     disabled={isConnectingSample || isSavingDb}
-                                    className={cn(UI.btn, UI.btnPrimary, 'w-full text-[0.82rem]')}
+                                    busy={isConnectingSample}
+                                    className="w-full text-[0.82rem]"
                                 >
-                                    {isConnectingSample && <LoaderCircle size={14} className="animate-spin motion-reduce:animate-none" aria-hidden="true" />}
                                     {t('setup.database.sample')}
-                                </button>
+                                </Button>
                                 {sampleFeedback && (
                                     <p
                                         className={cn('mt-2 mb-0 text-[0.78rem]', sampleFeedback.success ? 'text-success' : 'text-destructive')}
@@ -606,7 +609,7 @@ export const QuickSetupDrawer: React.FC<QuickSetupDrawerProps> = ({
                                             </label>
                                             <select
                                                 id="quick-setup-db-driver"
-                                                className={cn(UI.input, UI.select, 'h-9 text-[0.82rem]')}
+                                                className={cn(UI.select, 'h-9 text-[0.82rem]')}
                                                 value={dbDriver}
                                                 onChange={(e) => handleDbDriverChange(e.target.value as DatabaseDriver)}
                                             >
@@ -623,27 +626,27 @@ export const QuickSetupDrawer: React.FC<QuickSetupDrawerProps> = ({
                                                         <label className="text-[0.78rem] font-medium text-foreground" htmlFor="quick-setup-db-host">
                                                             {t('settings.dbHost')}
                                                         </label>
-                                                        <input
+                                                        <Input
                                                             id="quick-setup-db-host"
                                                             type="text"
                                                             spellCheck={false}
                                                             placeholder="localhost"
                                                             value={dbHost}
                                                             onChange={(e) => setDbHost(e.target.value)}
-                                                            className={cn(UI.input, UI.mono, 'h-9 text-[0.8rem]')}
+                                                            className={cn(UI.mono, 'h-9 text-[0.8rem]')}
                                                         />
                                                     </div>
                                                     <div className={UI.field}>
                                                         <label className="text-[0.78rem] font-medium text-foreground" htmlFor="quick-setup-db-port">
                                                             {t('settings.dbPort')}
                                                         </label>
-                                                        <input
+                                                        <Input
                                                             id="quick-setup-db-port"
                                                             type="number"
                                                             placeholder={String(DB_DRIVER_DEFAULTS[serverDriver].port)}
                                                             value={dbPort}
                                                             onChange={(e) => setDbPort(parseInt(e.target.value, 10) || DB_DRIVER_DEFAULTS[serverDriver].port)}
-                                                            className={cn(UI.input, UI.mono, 'h-9 text-[0.8rem]')}
+                                                            className={cn(UI.mono, 'h-9 text-[0.8rem]')}
                                                         />
                                                     </div>
                                                 </div>
@@ -653,27 +656,27 @@ export const QuickSetupDrawer: React.FC<QuickSetupDrawerProps> = ({
                                                         <label className="text-[0.78rem] font-medium text-foreground" htmlFor="quick-setup-db-user">
                                                             {t('settings.dbUser')}
                                                         </label>
-                                                        <input
+                                                        <Input
                                                             id="quick-setup-db-user"
                                                             type="text"
                                                             spellCheck={false}
                                                             placeholder={DB_DRIVER_DEFAULTS[serverDriver].user}
                                                             value={dbUser}
                                                             onChange={(e) => setDbUser(e.target.value)}
-                                                            className={cn(UI.input, UI.mono, 'h-9 text-[0.8rem]')}
+                                                            className={cn(UI.mono, 'h-9 text-[0.8rem]')}
                                                         />
                                                     </div>
                                                     <div className={UI.field}>
                                                         <label className="text-[0.78rem] font-medium text-foreground" htmlFor="quick-setup-db-password">
                                                             {t('settings.dbPassword')}
                                                         </label>
-                                                        <input
+                                                        <Input
                                                             id="quick-setup-db-password"
                                                             type="password"
                                                             placeholder="••••••••"
                                                             value={dbPassword}
                                                             onChange={(e) => setDbPassword(e.target.value)}
-                                                            className={cn(UI.input, UI.mono, 'h-9 text-[0.8rem]')}
+                                                            className={cn(UI.mono, 'h-9 text-[0.8rem]')}
                                                         />
                                                     </div>
                                                 </div>
@@ -684,14 +687,14 @@ export const QuickSetupDrawer: React.FC<QuickSetupDrawerProps> = ({
                                             <label className="text-[0.78rem] font-medium text-foreground" htmlFor="quick-setup-db-name">
                                                 {t(dbDriver === 'sqlite' ? 'settings.dbFile' : 'settings.dbDatabase')}
                                             </label>
-                                            <input
+                                            <Input
                                                 id="quick-setup-db-name"
                                                 type="text"
                                                 spellCheck={false}
                                                 placeholder={dbDriver === 'sqlite' ? '/path/to/sales.sqlite' : t('settings.dbDatabasePlaceholder')}
                                                 value={dbDriver === 'sqlite' ? dbFile : dbName}
                                                 onChange={(e) => (dbDriver === 'sqlite' ? setDbFile : setDbName)(e.target.value)}
-                                                className={cn(UI.input, UI.mono, 'h-9 text-[0.8rem]')}
+                                                className={cn(UI.mono, 'h-9 text-[0.8rem]')}
                                             />
                                         </div>
 
@@ -706,23 +709,24 @@ export const QuickSetupDrawer: React.FC<QuickSetupDrawerProps> = ({
                                         )}
 
                                         <div className="flex items-center gap-2 pt-1">
-                                            <button
+                                            <Button
                                                 type="button"
+                                                variant="outline"
                                                 onClick={() => void handleTestDb()}
                                                 disabled={isTestingDb || isSavingDb}
-                                                className={cn(UI.btn, 'flex-1 text-[0.82rem]')}
+                                                busy={isTestingDb}
+                                                className="flex-1 text-[0.82rem]"
                                             >
-                                                {isTestingDb && <LoaderCircle size={14} className="animate-spin motion-reduce:animate-none" aria-hidden="true" />}
                                                 {isTestingDb ? t('settings.testing') : t('setup.model.test')}
-                                            </button>
-                                            <button
+                                            </Button>
+                                            <Button
                                                 type="submit"
                                                 disabled={isSavingDb || isTestingDb}
-                                                className={cn(UI.btn, UI.btnPrimary, 'flex-1 text-[0.82rem]')}
+                                                busy={isSavingDb}
+                                                className="flex-1 text-[0.82rem]"
                                             >
-                                                {isSavingDb && <LoaderCircle size={14} className="animate-spin motion-reduce:animate-none" aria-hidden="true" />}
                                                 {t('setup.drawer.saveConnect')}
-                                            </button>
+                                            </Button>
                                         </div>
                                     </form>
                                 )}
@@ -741,15 +745,16 @@ export const QuickSetupDrawer: React.FC<QuickSetupDrawerProps> = ({
                             <p className="mt-1 mb-3 text-[0.76rem] leading-[1.55] text-muted-foreground">
                                 {t('setup.drawer.sampleDesc')}
                             </p>
-                            <button
+                            <Button
                                 type="button"
+                                variant="outline"
                                 onClick={() => void handleConnectSample()}
                                 disabled={isConnectingSample}
-                                className={cn(UI.btn, 'w-full text-[0.8rem]')}
+                                busy={isConnectingSample}
+                                className="w-full text-[0.8rem]"
                             >
-                                {isConnectingSample && <LoaderCircle size={14} className="animate-spin motion-reduce:animate-none" aria-hidden="true" />}
                                 {t('setup.database.sample')}
-                            </button>
+                            </Button>
                             {sampleFeedback && (
                                 <p
                                     className={cn('mt-2 mb-0 text-[0.76rem]', sampleFeedback.success ? 'text-success' : 'text-destructive')}

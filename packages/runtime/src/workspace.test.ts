@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { existsSync } from "node:fs";
-import { lstat, mkdtemp, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
+import { lstat, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { WorkspaceStore } from "./workspace.js";
@@ -122,5 +122,72 @@ describe("WorkspaceStore", () => {
     expect(existsSync(join(root, "cancelled.csv"))).toBe(false);
     expect((await readdir(root)).some((name) => name.endsWith(".tmp"))).toBe(false);
     await rm(root, { recursive: true, force: true });
+  });
+
+  it("restricts delete to regular non-protected files and rejects directories, root, and symlinks", async () => {
+    const root = await mkdtemp(join(tmpdir(), "data-agent-workspace-delete-"));
+    const outside = await mkdtemp(join(tmpdir(), "data-agent-workspace-delete-outside-"));
+    try {
+      const store = new WorkspaceStore(root);
+      await store.write("reports/q4.md", "# Q4");
+      await store.write("note.txt", "hello");
+      await mkdir(join(root, ".data-agent-private"), { recursive: true });
+      await writeFile(join(root, ".data-agent-private", "secret.txt"), "secret", "utf8");
+      await mkdir(join(root, "nested", ".data-agent-private"), { recursive: true });
+      await writeFile(join(root, "nested", ".data-agent-private", "token.json"), "{}", "utf8");
+      await writeFile(join(root, "session.audit.log"), "audit", "utf8");
+      await writeFile(join(outside, "external.txt"), "keep", "utf8");
+
+      // Directories and workspace root must not be deleted
+      await expect(store.delete("reports")).rejects.toThrow("WORKSPACE_DELETE_NOT_FILE");
+      await expect(store.delete("reports/")).rejects.toThrow("WORKSPACE_DELETE_NOT_FILE");
+      await expect(store.delete(".")).rejects.toThrow("WORKSPACE_DELETE_NOT_FILE");
+      await expect(store.delete("")).rejects.toThrow("WORKSPACE_DELETE_NOT_FILE");
+      expect(existsSync(join(root, "reports", "q4.md"))).toBe(true);
+      expect(existsSync(join(root, "note.txt"))).toBe(true);
+
+      // Protected paths must be rejected and preserved
+      await expect(store.delete(".data-agent-private")).rejects.toThrow("PRIVATE_WORKSPACE_PATH");
+      await expect(store.delete(".data-agent-private/secret.txt")).rejects.toThrow("PRIVATE_WORKSPACE_PATH");
+      await expect(store.delete("nested/.data-agent-private/token.json")).rejects.toThrow("PRIVATE_WORKSPACE_PATH");
+      await expect(store.delete("session.audit.log")).rejects.toThrow("PRIVATE_WORKSPACE_PATH");
+      expect(existsSync(join(root, ".data-agent-private", "secret.txt"))).toBe(true);
+      expect(existsSync(join(root, "nested", ".data-agent-private", "token.json"))).toBe(true);
+      expect(existsSync(join(root, "session.audit.log"))).toBe(true);
+
+      // Path escape must be rejected
+      await expect(store.delete("../outside.txt")).rejects.toThrow("WORKSPACE_PATH_ESCAPE");
+
+      // Symlinks (file symlink, symlink to private dir, symlink to outside dir) must be rejected
+      const dirLinkType = process.platform === "win32" ? "junction" : "dir";
+      let symlinksSupported = true;
+      try {
+        await symlink(join(root, "note.txt"), join(root, "note-link.txt"));
+        await symlink(join(root, ".data-agent-private"), join(root, "private-alias"), dirLinkType);
+        await symlink(outside, join(root, "outside-alias"), dirLinkType);
+      } catch (error) {
+        if (process.platform === "win32" && ["EPERM", "EACCES"].includes((error as NodeJS.ErrnoException).code ?? "")) {
+          symlinksSupported = false;
+        } else {
+          throw error;
+        }
+      }
+      if (symlinksSupported) {
+        await expect(store.delete("note-link.txt")).rejects.toThrow("WORKSPACE_DELETE_NOT_FILE");
+        await expect(store.delete("private-alias/secret.txt")).rejects.toThrow("PRIVATE_WORKSPACE_PATH");
+        await expect(store.delete("outside-alias/external.txt")).rejects.toThrow("WORKSPACE_SYMLINK_ESCAPE");
+        expect(existsSync(join(root, "note.txt"))).toBe(true);
+        expect(existsSync(join(root, ".data-agent-private", "secret.txt"))).toBe(true);
+        expect(existsSync(join(outside, "external.txt"))).toBe(true);
+      }
+
+      // Regular files can be deleted
+      await store.delete("reports/q4.md");
+      expect(existsSync(join(root, "reports", "q4.md"))).toBe(false);
+      expect(existsSync(join(root, "reports"))).toBe(true);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+      await rm(outside, { recursive: true, force: true });
+    }
   });
 });

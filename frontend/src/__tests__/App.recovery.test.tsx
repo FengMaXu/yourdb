@@ -5,7 +5,6 @@ import { LanguageProvider } from '../context/LanguageContext';
 
 const getConfigViaRuntimeMock = vi.fn();
 let settingsShouldThrow = false;
-let pluginsShouldThrow = false;
 let toolPanelShouldThrow = false;
 
 vi.mock('../api/runtime-client', () => ({
@@ -32,7 +31,7 @@ vi.mock('../components/Sidebar', () => ({
         <nav aria-label="Sidebar">
             <button type="button" onClick={() => onNavigate({ kind: 'chat' })}>Nav Chat</button>
             <button type="button" onClick={() => onNavigate({ kind: 'settings', section: 'model' })}>Nav Settings</button>
-            <button type="button" onClick={() => onNavigate({ kind: 'plugins', tab: 'mcp' })}>Nav Plugins</button>
+            <button type="button" onClick={() => onNavigate({ kind: 'settings', section: 'advanced' })}>Nav Plugins</button>
         </nav>
     ),
 }));
@@ -54,16 +53,10 @@ vi.mock('../components/ToolPanel', () => ({
 }));
 
 vi.mock('../components/SettingsPanel', () => ({
-    default: () => {
+    default: ({ section }: { section: string }) => {
+        if (section === 'advanced') return <div>Plugins Panel Healthy</div>;
         if (settingsShouldThrow) throw new Error('SettingsPanel crashed');
         return <div>Settings Panel Healthy</div>;
-    },
-}));
-
-vi.mock('../components/PluginsPanel', () => ({
-    default: () => {
-        if (pluginsShouldThrow) throw new Error('PluginsPanel crashed');
-        return <div>Plugins Panel Healthy</div>;
     },
 }));
 
@@ -81,7 +74,6 @@ describe('App startup error recovery and panel isolation', () => {
         localStorage.setItem('app_language', 'en');
         getConfigViaRuntimeMock.mockReset();
         settingsShouldThrow = false;
-        pluginsShouldThrow = false;
         toolPanelShouldThrow = false;
     });
 
@@ -139,7 +131,7 @@ describe('App startup error recovery and panel isolation', () => {
         fireEvent.click(screen.getByRole('button', { name: 'Nav Settings' }));
         expect(await screen.findByText('SettingsPanel crashed')).toBeInTheDocument();
 
-        // Switch to PluginsPanel (healthy); SettingsPanel error clears.
+        // Switch to Advanced (healthy); the settings boundary resets.
         fireEvent.click(screen.getByRole('button', { name: 'Nav Plugins' }));
         expect(await screen.findByText('Plugins Panel Healthy')).toBeInTheDocument();
 

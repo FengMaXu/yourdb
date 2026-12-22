@@ -98,6 +98,26 @@ export async function createSessionViaRuntime(taskId: string, name?: string): Pr
 
 
 
+export interface RuntimeWorkspaceFile {
+  path: string;
+  size: number;
+  modifiedAt: number;
+}
+
+export async function listWorkspaceFilesViaRuntime(sessionId: string): Promise<RuntimeWorkspaceFile[]> {
+  const envelope = await getRuntimeClient().dispatch({ type: "workspace.list" }, sessionId);
+  const result = envelope.response;
+  if (result.type !== "workspace.result" || result.operation !== "list") throw new Error("UNEXPECTED_RESPONSE");
+  if (Array.isArray(result.items)) return result.items;
+  return (result.files ?? []).map((path) => ({ path, size: 0, modifiedAt: 0 }));
+}
+
+export async function deleteWorkspaceFileViaRuntime(path: string, sessionId: string): Promise<void> {
+  const envelope = await getRuntimeClient().dispatch({ type: "workspace.delete", path }, sessionId);
+  const result = envelope.response;
+  if (result.type !== "workspace.result") throw new Error("UNEXPECTED_RESPONSE");
+}
+
 export async function readKnowledgeViaRuntime(path: string): Promise<string> {
   const envelope = await getRuntimeClient().dispatch({ type: "knowledge.read", path });
   const result = envelope.response;

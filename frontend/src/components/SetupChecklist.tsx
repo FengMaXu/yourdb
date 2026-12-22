@@ -1,12 +1,9 @@
 import React, { useState } from 'react';
 import { Check, LoaderCircle } from 'lucide-react';
+import { Button } from '@/components/ui/button';
 import { useLanguage } from '../context/LanguageContext';
 import { useReadiness, type ProbeResult, type StepState } from '../hooks/useReadiness';
 import { cn } from '@/lib/utils';
-
-const ACTION = 'inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-md border [font:inherit] px-3 py-[7px] text-[0.82rem] transition-[background-color,border-color,color] disabled:cursor-not-allowed disabled:opacity-55 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand motion-reduce:transition-none';
-const PRIMARY = `${ACTION} border-foreground bg-foreground text-white pointer-fine:enabled:hover:bg-foreground`;
-const SECONDARY = `${ACTION} border-[rgba(120,53,15,0.14)] bg-white text-body pointer-fine:enabled:hover:border-[rgba(120,53,15,0.28)] pointer-fine:enabled:hover:text-foreground`;
 
 function Mark({ state, index }: { state: StepState; index: number }) {
     if (state === 'ready') {
@@ -15,7 +12,7 @@ function Mark({ state, index }: { state: StepState; index: number }) {
     if (state === 'checking') {
         return <span className="inline-flex size-6 shrink-0 items-center justify-center text-faint"><LoaderCircle size={16} className="animate-spin motion-reduce:animate-none" /></span>;
     }
-    return <span className="inline-flex size-6 shrink-0 items-center justify-center rounded-full border border-[rgba(120,53,15,0.24)] font-mono text-[0.72rem] text-brand">{index}</span>;
+    return <span className="inline-flex size-6 shrink-0 items-center justify-center rounded-full border border-warm-tint-border-strong font-mono text-[0.72rem] text-brand">{index}</span>;
 }
 
 function Result({ result }: { result: ProbeResult | null }) {
@@ -73,12 +70,11 @@ export const SetupChecklist: React.FC<SetupChecklistProps> = ({ onStartSetup }) 
                 <>
                     <div className="flex flex-wrap gap-2">
                         {readiness.model === 'ready' ? (
-                            <button type="button" className={SECONDARY} disabled={busy === 'model'} onClick={() => void testModel()}>
-                                {busy === 'model' && <LoaderCircle size={13} className="animate-spin motion-reduce:animate-none" aria-hidden="true" />}
+                            <Button type="button" variant="outline" size="sm" disabled={busy === 'model'} busy={busy === 'model'} onClick={() => void testModel()}>
                                 {t('setup.model.test')}
-                            </button>
+                            </Button>
                         ) : readiness.model === 'missing' && (
-                            <button type="button" className={PRIMARY} onClick={() => openStep('model')}>{t('setup.model.configure')}</button>
+                            <Button type="button" size="sm" onClick={() => openStep('model')}>{t('setup.model.configure')}</Button>
                         )}
                     </div>
                     <Result result={modelResult} />
@@ -96,11 +92,10 @@ export const SetupChecklist: React.FC<SetupChecklistProps> = ({ onStartSetup }) 
                 <>
                     {readiness.databaseProblem && <p className="m-0 text-[0.8rem] leading-[1.5] break-words text-destructive">{readiness.databaseProblem}</p>}
                     <div className="flex flex-wrap gap-2">
-                        <button type="button" className={PRIMARY} onClick={() => openStep('database')}>{t('setup.database.connect')}</button>
-                        <button type="button" className={SECONDARY} disabled={busy === 'sample'} onClick={() => void trySample()}>
-                            {busy === 'sample' && <LoaderCircle size={13} className="animate-spin motion-reduce:animate-none" aria-hidden="true" />}
+                        <Button type="button" size="sm" onClick={() => openStep('database')}>{t('setup.database.connect')}</Button>
+                        <Button type="button" variant="outline" size="sm" disabled={busy === 'sample'} busy={busy === 'sample'} onClick={() => void trySample()}>
                             {t('setup.database.sample')}
-                        </button>
+                        </Button>
                     </div>
                     <Result result={sampleResult} />
                 </>
