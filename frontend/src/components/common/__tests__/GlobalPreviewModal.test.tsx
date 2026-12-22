@@ -416,4 +416,107 @@ describe('GlobalPreviewModal accessibility and Dialog migration', () => {
             vi.stubGlobal('ResizeObserver', DefaultMockResizeObserver);
         }
     });
+
+    it('forwards drill_down only from the active preview iframe and enforces dashboardTarget nonce when present', async () => {
+        const received: unknown[] = [];
+        const Subscriber: React.FC = () => {
+            const { subscribePreviewMessage } = usePreview();
+            useEffect(() => subscribePreviewMessage((message) => received.push(message)), [subscribePreviewMessage]);
+            return null;
+        };
+
+        const dashboardHtml = `<html><script>window.__DATA_AGENT_DASHBOARD__=${JSON.stringify({ spec: {}, nonce: 'nonce-123' })};</script><body><h1>Dashboard</h1></body></html>`;
+        vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+            new Response(dashboardHtml, { status: 200, headers: { 'content-type': 'text/html' } }),
+        );
+
+        render(
+            <LanguageProvider>
+                <PreviewProvider>
+                    <Subscriber />
+                    <PreviewOpener
+                        url="/api/workspace/download?path=session-1%2Fdashboards%2Fsales.html"
+                        title="sales.html"
+                        fileType="html"
+                    />
+                    <GlobalPreviewModal />
+                </PreviewProvider>
+            </LanguageProvider>,
+        );
+
+        const iframe = await screen.findByTitle('sales.html') as HTMLIFrameElement;
+        await waitFor(() => {
+            expect(iframe.getAttribute('srcdoc')).toContain('nonce-123');
+        });
+        const iframeWindow = {} as Window;
+        const foreignWindow = {} as Window;
+        Object.defineProperty(iframe, 'contentWindow', { value: iframeWindow, configurable: true });
+
+        // 1. Untrusted source must be rejected even with matching nonce.
+        fireEvent(window, new MessageEvent('message', {
+            source: foreignWindow,
+            data: { type: 'drill_down', nonce: 'nonce-123', chartTitle: 'Sales', value: 'East', dimension: 'Region' },
+        }));
+
+        // 2. Active iframe with missing or mismatched nonce must be rejected for nonce-protected dashboards.
+        fireEvent(window, new MessageEvent('message', {
+            source: iframeWindow,
+            data: { type: 'drill_down', chartTitle: 'Sales', value: 'East', dimension: 'Region' },
+        }));
+        fireEvent(window, new MessageEvent('message', {
+            source: iframeWindow,
+            data: { type: 'drill_down', nonce: 'wrong-nonce', chartTitle: 'Sales', value: 'East', dimension: 'Region' },
+        }));
+
+        // 3. Malformed payloads must be ignored without throwing.
+        fireEvent(window, new MessageEvent('message', { source: iframeWindow, data: null }));
+        fireEvent(window, new MessageEvent('message', { source: iframeWindow, data: 'drill_down' }));
+        fireEvent(window, new MessageEvent('message', { source: iframeWindow, data: ['drill_down'] }));
+
+        expect(received).toHaveLength(0);
+
+        // 4. Active iframe with matching nonce must be forwarded.
+        fireEvent(window, new MessageEvent('message', {
+            source: iframeWindow,
+            data: { type: 'drill_down', nonce: 'nonce-123', chartTitle: 'Sales', value: 'East', dimension: 'Region' },
+        }));
+
+        expect(received).toEqual([
+            { type: 'drill_down', nonce: 'nonce-123', chartTitle: 'Sales', value: 'East', dimension: 'Region' },
+        ]);
+    });
+
+    it('forwards drill_down from non-dashboard HTML preview iframe without requiring a dashboard nonce', async () => {
+        const received: unknown[] = [];
+        const Subscriber: React.FC = () => {
+            const { subscribePreviewMessage } = usePreview();
+            useEffect(() => subscribePreviewMessage((message) => received.push(message)), [subscribePreviewMessage]);
+            return null;
+        };
+
+        vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+            new Response('<html><body><h1>Report</h1></body></html>', { status: 200, headers: { 'content-type': 'text/html' } }),
+        );
+
+        render(
+            <LanguageProvider>
+                <PreviewProvider>
+                    <Subscriber />
+                    <PreviewOpener url="/api/files/report.html" title="report.html" fileType="html" />
+                    <GlobalPreviewModal />
+                </PreviewProvider>
+            </LanguageProvider>,
+        );
+
+        const iframe = await screen.findByTitle('report.html') as HTMLIFrameElement;
+        const iframeWindow = {} as Window;
+        Object.defineProperty(iframe, 'contentWindow', { value: iframeWindow, configurable: true });
+
+        fireEvent(window, new MessageEvent('message', {
+            source: iframeWindow,
+            data: { type: 'navigate_back', targetLevel: 'Overview' },
+        }));
+
+        expect(received).toEqual([{ type: 'navigate_back', targetLevel: 'Overview' }]);
+    });
 });

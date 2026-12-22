@@ -394,7 +394,7 @@ const GlobalPreviewModal: React.FC = () => {
             const frame = iframeRef.current?.contentWindow;
             if (!frame || event.source !== frame) return;
             const data = event.data;
-            if (!data || typeof data !== 'object') return;
+            if (!data || typeof data !== 'object' || Array.isArray(data)) return;
             if (dashboardTarget && typeof data.kind === 'string' && data.kind.startsWith('dashboard.')) {
                 void handleDashboardMessage(dashboardTarget, data, (message) => frame.postMessage(message, '*'), refreshDashboardViaRuntime);
                 return;
@@ -403,7 +403,8 @@ const GlobalPreviewModal: React.FC = () => {
                 closePreview();
                 return;
             }
-            if (SUPPORTED_MESSAGE_TYPES.has(data.type)) {
+            if (typeof data.type === 'string' && SUPPORTED_MESSAGE_TYPES.has(data.type)) {
+                if (dashboardTarget && data.nonce !== dashboardTarget.nonce) return;
                 emitPreviewMessage(data);
             }
         };

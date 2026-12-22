@@ -440,4 +440,13 @@ import { join } from "node:path";
     await app.close();
     await rm(root, { recursive: true, force: true });
   });
+
+  it("sets Cross-Origin-Opener-Policy and X-Frame-Options isolation headers on responses", async () => {
+    const app = await createRuntimeServer(new DataAgentRuntime(), trustedWebContext);
+    const response = await app.inject({ method: "GET", url: "/auth/status" });
+    expect(response.statusCode).toBe(200);
+    expect(response.headers["cross-origin-opener-policy"]).toBe("same-origin");
+    expect(response.headers["x-frame-options"]).toBe("DENY");
+    await app.close();
+  });
 });
