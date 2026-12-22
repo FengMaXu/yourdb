@@ -755,16 +755,21 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
     // 订阅来自 GlobalPreviewModal 校验后的预览消息（用于 HTML 看板下钻与回退）
     useEffect(() => {
         if (!subscribePreviewMessage) return undefined;
+        const originSessionId = currentSession.id;
+        let cancelled = false;
         let sendTimer: ReturnType<typeof setTimeout> | null = null;
         const scheduleSend = (prompt: string) => {
+            if (cancelled || currentSessionIdRef.current !== originSessionId) return;
             if (sendTimer !== null) clearTimeout(sendTimer);
             composerRef.current?.setDraft(prompt);
             sendTimer = setTimeout(() => {
                 sendTimer = null;
-                void handleSendRef.current(prompt);
+                if (cancelled || currentSessionIdRef.current !== originSessionId) return;
+                void handleSendRef.current(prompt, undefined, originSessionId);
             }, 100);
         };
         const unsubscribe = subscribePreviewMessage((message) => {
+            if (cancelled || currentSessionIdRef.current !== originSessionId) return;
             if (!message || typeof message !== 'object') return;
 
             if (message.type === 'drill_down') {
@@ -789,10 +794,15 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
         });
 
         return () => {
+            cancelled = true;
             unsubscribe();
-            if (sendTimer !== null) clearTimeout(sendTimer);
+            if (sendTimer !== null) {
+                clearTimeout(sendTimer);
+                sendTimer = null;
+                composerRef.current?.clear();
+            }
         };
-    }, [subscribePreviewMessage]);
+    }, [subscribePreviewMessage, currentSession.id]);
 
     const handleScroll = () => {
         if (!chatContainerRef.current) return;
@@ -891,7 +901,8 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
     };
 
     /** `retry` re-sends an earlier prompt with its own attachments and leaves the current draft alone. */
-    const handleSend = async (rawContent: string, retry?: { attachments: string[] }) => {
+    const handleSend = async (rawContent: string, retry?: { attachments: string[] }, expectedSessionId?: string) => {
+        if (expectedSessionId && expectedSessionId !== currentSession.id) return;
         const content = rawContent.trim();
         if (!content) return;
 

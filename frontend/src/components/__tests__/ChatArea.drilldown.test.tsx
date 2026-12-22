@@ -193,6 +193,46 @@ describe('ChatArea PreviewContext drill-down and navigate-back handling', () => 
         expect(sessionId).toBe('session-2');
     });
 
+    it('cancels a pending drill_down submission when switching sessions within the 100ms delay', async () => {
+        renderChatWithLanguageSwitcher();
+
+        act(() => {
+            emitFromPreview?.({
+                type: 'drill_down',
+                chartTitle: 'Sales',
+                value: 'East',
+                dimension: 'Region',
+            });
+        });
+
+        fireEvent.click(screen.getByRole('button', { name: 'switch-session-2' }));
+
+        await new Promise((resolve) => setTimeout(resolve, 220));
+
+        expect(runtimeMocks.sendChatViaRuntime).not.toHaveBeenCalled();
+        const textarea = screen.getByRole('textbox') as HTMLTextAreaElement;
+        expect(textarea.value).toBe('');
+    });
+
+    it('cancels a pending navigate_back submission when switching sessions within the 100ms delay', async () => {
+        renderChatWithLanguageSwitcher();
+
+        act(() => {
+            emitFromPreview?.({
+                type: 'navigate_back',
+                targetLevel: 'Region',
+            });
+        });
+
+        fireEvent.click(screen.getByRole('button', { name: 'switch-session-2' }));
+
+        await new Promise((resolve) => setTimeout(resolve, 220));
+
+        expect(runtimeMocks.sendChatViaRuntime).not.toHaveBeenCalled();
+        const textarea = screen.getByRole('textbox') as HTMLTextAreaElement;
+        expect(textarea.value).toBe('');
+    });
+
     it('uses the updated English translation and preserves $ tokens verbatim on drill_down after switching from zh to en', async () => {
         renderChatWithLanguageSwitcher();
 
