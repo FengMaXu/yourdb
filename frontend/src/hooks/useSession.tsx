@@ -191,6 +191,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
                 setTasks(loadedTasks);
                 setFoundNoTasks(loadedTasks.length === 0);
                 setSessions(loadedSessions);
+                selectionSeqRef.current += 1;
+                currentTaskIdRef.current = selectedTask?.id || '';
+                currentSessionIdRef.current = selectedSession?.id || '';
                 setCurrentTaskId(selectedTask?.id || '');
                 setCurrentSessionId(selectedSession?.id || '');
                 writeCurrentTaskId(selectedTask?.id || '');
@@ -230,6 +233,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     currentTaskIdRef.current = currentTaskId;
     const currentSessionIdRef = useRef(currentSessionId);
     currentSessionIdRef.current = currentSessionId;
+    const selectionSeqRef = useRef(0);
     useEffect(() => {
         if (!isLoaded) return;
         let refreshTimer: ReturnType<typeof setTimeout> | undefined;
@@ -291,21 +295,23 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         [attachedFilesBySession, currentSession],
     );
 
-    const setSelection = useCallback((taskId: string, sessionId: string) => {
+    const setSelection = useCallback((taskId: string, sessionId: string): number => {
+        selectionSeqRef.current += 1;
         currentTaskIdRef.current = taskId;
         currentSessionIdRef.current = sessionId;
         setCurrentTaskId(taskId);
         setCurrentSessionId(sessionId);
         writeCurrentTaskId(taskId);
         writeCurrentSessionId(sessionId);
+        return selectionSeqRef.current;
     }, []);
 
     const selectSession = useCallback((sessionId: string) => {
-        const session = sessions.find((item) => item.id === sessionId);
+        const session = sessionsRef.current.find((item) => item.id === sessionId);
         if (!session) return;
         setSelection(session.taskId, session.id);
         warmSession(session.id);
-    }, [sessions, setSelection, warmSession]);
+    }, [setSelection, warmSession]);
 
     /** Opens a new empty session in a task and makes it current, ready for the first message. */
     const openSession = useCallback(async (taskId: string): Promise<boolean> => {
@@ -401,9 +407,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         const target = sessions[targetIndex];
         const previousTranscript = transcriptsBySession[sessionId];
         const previousAttached = attachedFilesBySession[sessionId];
-        const wasCurrentSession = sessionId === currentSessionId;
-        const previousTaskId = currentTaskId;
-        const previousSessionId = currentSessionId;
+        const previousTaskId = currentTaskIdRef.current;
+        const previousSessionId = currentSessionIdRef.current;
+        const wasCurrentSession = sessionId === previousSessionId;
 
         const nextSessions = sessions.filter((session) => session.id !== sessionId);
         setSessions((prev) => prev.filter((session) => session.id !== sessionId));
@@ -419,14 +425,29 @@ export function SessionProvider({ children }: { children: ReactNode }) {
             delete next[sessionId];
             return next;
         });
-        let fallbackSessionId = '';
+        let expectedSelectionSeq: number | null = null;
         if (wasCurrentSession) {
             const next = nextSessions.find((session) => session.taskId === target.taskId);
             if (next) {
-                fallbackSessionId = next.id;
-                switchSession(next.id);
+                expectedSelectionSeq = setSelection(next.taskId, next.id);
+                warmSession(next.id);
+                if (transcriptsBySession[next.id] === undefined) {
+                    void getTranscriptViaRuntime(next.id).then((transcriptMessages) => {
+                        setTranscriptsBySession((prev) => ({
+                            ...prev,
+                            [next.id]: transcriptMessages.map((message) => ({
+                                ...message,
+                                role: message.role === 'agent' ? 'agent' : 'user',
+                                visitedStages: message.visitedStages || [],
+                            })),
+                        }));
+                    }).catch((error: unknown) => {
+                        console.warn('Failed to load session:', error);
+                        showErrorToast(t('session.switchFailed'), error);
+                    });
+                }
             } else {
-                setSelection(previousTaskId, '');
+                expectedSelectionSeq = setSelection(previousTaskId, '');
             }
         }
         void deleteSessionViaRuntime(sessionId).catch((error: unknown) => {
@@ -449,14 +470,14 @@ export function SessionProvider({ children }: { children: ReactNode }) {
             }
             if (
                 wasCurrentSession
-                && currentTaskIdRef.current === previousTaskId
-                && currentSessionIdRef.current === fallbackSessionId
+                && expectedSelectionSeq !== null
+                && selectionSeqRef.current === expectedSelectionSeq
             ) {
                 setSelection(previousTaskId, previousSessionId);
             }
             showErrorToast(t('session.deleteFailed'), error);
         });
-    }, [attachedFilesBySession, currentSessionId, currentTaskId, sessions, setSelection, showErrorToast, switchSession, t, transcriptsBySession]);
+    }, [attachedFilesBySession, sessions, setSelection, showErrorToast, t, transcriptsBySession, warmSession]);
 
     const deleteTask = useCallback((taskId: string) => {
         const targetTaskIndex = tasks.findIndex((task) => task.id === taskId);
@@ -480,9 +501,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
                 removedAttached.push([id, attachedFilesBySession[id]]);
             }
         }
-        const wasCurrentTask = taskId === currentTaskId;
-        const previousTaskId = currentTaskId;
-        const previousSessionId = currentSessionId;
+        const previousTaskId = currentTaskIdRef.current;
+        const previousSessionId = currentSessionIdRef.current;
+        const wasCurrentTask = taskId === previousTaskId;
 
         const nextTasks = tasks.filter((task) => task.id !== taskId);
         const nextSessions = sessions.filter((session) => session.taskId !== taskId);
@@ -510,14 +531,11 @@ export function SessionProvider({ children }: { children: ReactNode }) {
             }
             return changed ? next : prev;
         });
-        let fallbackTaskId = '';
-        let fallbackSessionId = '';
+        let expectedSelectionSeq: number | null = null;
         if (wasCurrentTask) {
             const nextTask = nextTasks[0] || null;
             const nextSession = nextTask ? nextSessions.find((session) => session.taskId === nextTask.id) || null : null;
-            fallbackTaskId = nextTask?.id || '';
-            fallbackSessionId = nextSession?.id || '';
-            setSelection(fallbackTaskId, fallbackSessionId);
+            expectedSelectionSeq = setSelection(nextTask?.id || '', nextSession?.id || '');
             if (nextSession) warmSession(nextSession.id);
         }
         void deleteTaskViaRuntime(taskId).catch((error: unknown) => {
@@ -559,14 +577,14 @@ export function SessionProvider({ children }: { children: ReactNode }) {
             }
             if (
                 wasCurrentTask
-                && currentTaskIdRef.current === fallbackTaskId
-                && currentSessionIdRef.current === fallbackSessionId
+                && expectedSelectionSeq !== null
+                && selectionSeqRef.current === expectedSelectionSeq
             ) {
                 setSelection(previousTaskId, previousSessionId);
             }
             showErrorToast(t('task.deleteFailed'), error);
         });
-    }, [attachedFilesBySession, currentSessionId, currentTaskId, sessions, setSelection, showErrorToast, t, tasks, transcriptsBySession, warmSession]);
+    }, [attachedFilesBySession, sessions, setSelection, showErrorToast, t, tasks, transcriptsBySession, warmSession]);
 
     const updateTaskName = useCallback((taskId: string, name: string) => {
         const previousName = tasksRef.current.find((task) => task.id === taskId)?.name;
