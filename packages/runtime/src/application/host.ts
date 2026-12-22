@@ -7,10 +7,10 @@ import type { WorkspaceStore } from "../workspace.js";
 import type { RuntimeExecutionSnapshot, RuntimeObservation, TranscriptMessage } from "../facets/transcript.js";
 import type { AuthorizedArtifact, AuthorizedPublicationSql } from "../facets/artifact-directory.js";
 import type { DashboardRefreshRequest, DashboardRefreshResult } from "../facets/dashboard-refresh.js";
-import type { HypothesisChoiceAdvisor } from "../judgment/hypothesis-choice.js";
 import type { FanoutAnsweringOptions, QueryBudgetPolicy } from "../answering/public.js";
 import type { SemanticSpecMode } from "../tools/answering.js";
 import type { McpPluginTool } from "../tools/mcp-plugins.js";
+import { DataAgentRuntimeError } from "../errors.js";
 
 export interface HostRequestContext {
   readonly userId: string;
@@ -41,7 +41,6 @@ export interface DataAgentSessionApplicationOptions {
   readonly pythonExecutable?: string | (() => string | undefined);
   readonly queryExecutor?: SessionQueryExecutor | (() => SessionQueryExecutor | Promise<SessionQueryExecutor>);
   readonly resultRoot?: string;
-  readonly hypothesisChoiceAdvisor?: HypothesisChoiceAdvisor;
   /** Tools of the enabled MCP plugins; read for each session it opens. */
   readonly mcpPluginTools?: () => Promise<readonly McpPluginTool[]>;
   /** Evaluation-only; ordinary product sessions use the required semantic Spec. */
@@ -254,13 +253,13 @@ export class DataAgentSessionApplication {
 
   private async createSessionHost(context: HostRequestContext): Promise<DataAgentSessionHost> {
     const knownOwner = this.sessionOwners.get(context.sessionId);
-    if (knownOwner && knownOwner !== context.userId) throw new Error("SESSION_ACCESS_DENIED");
-    if (this.options.authorizeSession && !(await this.options.authorizeSession(context))) throw new Error("SESSION_ACCESS_DENIED");
+    if (knownOwner && knownOwner !== context.userId) throw new DataAgentRuntimeError("SESSION_ACCESS_DENIED", "SESSION_ACCESS_DENIED");
+    if (this.options.authorizeSession && !(await this.options.authorizeSession(context))) throw new DataAgentRuntimeError("SESSION_ACCESS_DENIED", "SESSION_ACCESS_DENIED");
     this.sessionOwners.set(context.sessionId, context.userId);
     const profile = this.options.resolveProfile
       ? await this.options.resolveProfile(context)
       : this.options.profile;
-    if (!profile) throw new Error("LLM_NOT_CONFIGURED");
+    if (!profile) throw new DataAgentRuntimeError("LLM_NOT_CONFIGURED", "LLM_NOT_CONFIGURED");
     let session: SessionInput | undefined;
     const sessionStore = this.sessionStore;
     if (sessionStore) {
@@ -298,7 +297,6 @@ export class DataAgentSessionApplication {
       ...(queryExecutor ? { queryExecutor } : {}),
       ...(mcpPluginTools.length > 0 ? { mcpPluginTools } : {}),
       ...(this.options.resultRoot ? { resultRoot: (await import("node:path")).join(this.options.resultRoot, context.sessionId) } : {}),
-      ...(this.options.hypothesisChoiceAdvisor ? { hypothesisChoiceAdvisor: this.options.hypothesisChoiceAdvisor } : {}),
       ...(this.options.semanticSpecMode ? { semanticSpecMode: this.options.semanticSpecMode } : {}),
       ...(this.options.answeringBudgetPolicy ? { answeringBudgetPolicy: this.options.answeringBudgetPolicy } : {}),
       ...(this.options.answeringFanout ? { answeringFanout: this.options.answeringFanout } : {}),

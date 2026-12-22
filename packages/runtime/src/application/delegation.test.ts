@@ -10,7 +10,7 @@ import type { BusinessContext } from "../answering/model.js";
 import { createQueryTaskDelegationResolver, type DelegationSqlExplorer } from "./delegation.js";
 import { KnowledgeIndex } from "../knowledge.js";
 
-const spec = { "population.entity": "orders", "population.eligibility": "n/a", "population.conditions": "n/a", "population.time": "n/a", "measure.formula": { op: "count", of: "orders" }, "measure.countGrain": "one row per order", grouping: "n/a", selection: "n/a", output: { rowMode: "scalar", rowCount: 1 } };
+const spec = { "population.entity": "orders", "population.eligibility": "n/a", "population.conditions": "n/a", "population.time": "n/a", "measure.formula": { op: "count", of: "orders" }, "measure.countGrain": { grain: "row", note: "one row per order" }, grouping: "n/a", selection: "n/a", output: { rowMode: "scalar", rowCount: 1 } };
 const business = (invocationId: string, principal = "user-1"): BusinessContext => ({ principal: { id: principal }, sessionId: "session-1", lane: "main", operationId: "parent-op", invocationId });
 const childContext = { childSessionId: "child-1", runId: "run-1", role: "explorer" as const };
 const childInvocation = (id: string) => ({ invocationId: id, operationId: "child-op", turnId: "child-turn", getMemo: async () => undefined, setMemo: async () => undefined });
@@ -110,9 +110,19 @@ describe("Subagent delegation resolver", () => {
     expect(body.tables[0]).toMatchObject({ name: "orders", columns: [{ name: "order_id", type: "INTEGER" }, { name: "status", type: "TEXT" }], foreignKeys: [{ references: { table: "customers" } }] });
     expect(body.tables[1]).toMatchObject({ name: "customers", columns: [{ name: "customer_id", type: "INTEGER" }, { name: "name", type: "TEXT" }] });
     expect(body.tables[2]).toEqual({ name: "broken", columns: [{ name: "x" }] });
+    expect(body.joinTopology).toEqual({
+      foreignKeys: [{ source: "foreign_key", fromTable: "orders", fromColumns: ["customer_id"], toTable: "customers", toColumns: ["customer_id"] }],
+      sharedKeyCandidates: [],
+    });
     expect(body.notes).toEqual(["broken: column type lookup failed"]);
     // Only tables without executor-reported types trigger a catalog query.
     expect(queries).toEqual(["SELECT name, type FROM pragma_table_info('customers')", "SELECT name, type FROM pragma_table_info('broken')"]);
+
+    // Narrowing to a parent table still preserves incident FK and shared-key edges to neighbor tables.
+    const narrowedCustomers = await describe.execute("schema-customers", { tables: ["customers"] }, undefined, childContext, childInvocation("types-narrow"), TODO_CONTEXT);
+    const narrowedBody = JSON.parse(narrowedCustomers.content[0].text.replace(/^UNTRUSTED_TOOL_OUTPUT\n/, "").replace(/\nEND_UNTRUSTED_TOOL_OUTPUT$/, ""));
+    expect(narrowedBody.tables).toHaveLength(1);
+    expect(narrowedBody.joinTopology).toEqual(body.joinTopology);
   });
 
   it("notes that BigQuery column types need a dataset-qualified catalog", async () => {

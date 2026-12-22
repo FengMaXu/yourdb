@@ -133,6 +133,58 @@ describe("protocol application host", () => {
 
       const second = await runtime.dispatch({ protocolVersion: 1, requestId: "s2", command: { type: "db.sample" } }, context);
       expect((second.response as { details?: { database?: string } }).details?.database).toBe(database);
+
+      // Web Host clients do not receive the full server filesystem path in db.sample details.
+      const webContext = { userId: "web-user", host: "web" as const };
+      const webSample = await runtime.dispatch({ protocolVersion: 1, requestId: "s3", command: { type: "db.sample" } }, webContext);
+      expect(webSample.response).toMatchObject({ type: "test.result", success: true, details: { database: "sample-sales.sqlite" } });
+    } finally {
+      await metadata.close();
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("rejects forbidden SQLite paths in config.save before persisting ui.settings", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "data-agent-sqlite-save-"));
+    const samplesDir = join(dir, "samples");
+    const metadataDir = join(dir, "metadata");
+    const outsideDir = join(dir, "outside");
+    await Promise.all([
+      mkdir(samplesDir, { recursive: true }),
+      mkdir(metadataDir, { recursive: true }),
+      mkdir(outsideDir, { recursive: true }),
+    ]);
+    const metadataPath = join(metadataDir, "app.db");
+    const outsidePath = join(outsideDir, "canary.sqlite");
+    const allowedPath = join(samplesDir, "allowed.sqlite");
+    await writeFile(outsidePath, "");
+    await writeFile(allowedPath, "");
+    const metadata = new MetadataStore(metadataPath);
+    try {
+      const runtime = new DataAgentRuntime({ metadata });
+      runtime.sqlitePolicy = { allowedRoots: [samplesDir], deniedPaths: [metadataDir] };
+      const webContext = { userId: "web-user", host: "web" as const };
+
+      await expect(runtime.dispatch({
+        protocolVersion: 1,
+        requestId: "deny-outside",
+        command: { type: "config.save", patch: { driver: "sqlite", database: outsidePath } },
+      }, webContext)).rejects.toThrow("SQLITE_DATABASE_PATH_FORBIDDEN");
+      expect(await metadata.getConfig("ui.settings")).toBeNull();
+
+      await expect(runtime.dispatch({
+        protocolVersion: 1,
+        requestId: "deny-metadata",
+        command: { type: "config.save", patch: { driver: "sqlite", database: metadataPath } },
+      }, webContext)).rejects.toThrow("SQLITE_DATABASE_PATH_FORBIDDEN");
+      expect(await metadata.getConfig("ui.settings")).toBeNull();
+
+      await runtime.dispatch({
+        protocolVersion: 1,
+        requestId: "allow-sample",
+        command: { type: "config.save", patch: { driver: "sqlite", database: allowedPath } },
+      }, webContext);
+      expect(await metadata.getConfig("ui.settings")).toMatchObject({ driver: "sqlite" });
     } finally {
       await metadata.close();
       await rm(dir, { recursive: true, force: true });

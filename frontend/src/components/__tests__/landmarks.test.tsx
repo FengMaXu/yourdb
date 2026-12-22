@@ -5,6 +5,7 @@ import axe from 'axe-core';
 const sessionState = vi.hoisted(() => ({
     currentTask: { id: 'task-1', name: 'Task 1' } as { id: string; name: string } | null,
     currentSession: { id: 'session-1', taskId: 'task-1', name: 'Session 1' } as { id: string; taskId: string; name: string } | null,
+    loadError: null as string | null,
 }));
 
 vi.mock('../../hooks/useAuth', () => ({
@@ -28,6 +29,8 @@ vi.mock('../../hooks/useSession', () => ({
         currentSession: sessionState.currentSession,
         currentTranscript: [],
         attachedFiles: [],
+        loadError: sessionState.loadError,
+        retryLoad: vi.fn(),
         setAttachedFiles: vi.fn(),
         clearAttachedFiles: vi.fn(),
         setCurrentTranscript: vi.fn(),
@@ -59,6 +62,11 @@ vi.mock('../../api/runtime-client', () => ({
     getTranscriptViaRuntime: vi.fn(async () => []),
     getSessionStateViaRuntime: vi.fn(async () => ({
         messages: [],
+        inProgressRun: null,
+        pendingClarification: null,
+        eventSequence: 0,
+    })),
+    getSessionRunStateViaRuntime: vi.fn(async () => ({
         inProgressRun: null,
         pendingClarification: null,
         eventSequence: 0,
@@ -107,75 +115,95 @@ describe('Workspace shell and landing page landmarks', () => {
     beforeEach(() => {
         sessionState.currentTask = { id: 'task-1', name: 'Task 1' };
         sessionState.currentSession = { id: 'session-1', taskId: 'task-1', name: 'Session 1' };
+        sessionState.loadError = null;
         Element.prototype.scrollTo = vi.fn();
         Element.prototype.scrollIntoView = vi.fn();
     });
 
-    it('hoists a single focusable #main-content landmark across Chat, Settings, and Plugins views', async () => {
+    it('hoists a single focusable #main-content landmark across Chat, Settings, and Advanced tabs', async () => {
         const { container } = render(
             <LanguageProvider>
                 <AppRoot />
             </LanguageProvider>,
         );
 
+        const assertSingleMainAndSkipFocus = (main: HTMLElement, skipLink: HTMLAnchorElement) => {
+            expect(screen.getAllByRole('main')).toHaveLength(1);
+            expect(container.querySelectorAll('main')).toHaveLength(1);
+            expect(container.querySelectorAll('#main-content')).toHaveLength(1);
+            expect(main).toBeVisible();
+            skipLink.focus();
+            expect(skipLink).toHaveFocus();
+            fireEvent.click(skipLink);
+            expect(main).toHaveFocus();
+        };
+
         // Wait for startup check to finish and AppShell to render
         const main = await screen.findByRole('main');
         expect(main).toHaveAttribute('id', 'main-content');
         expect(main).toHaveAttribute('tabindex', '-1');
-        expect(container.querySelectorAll('main')).toHaveLength(1);
-        expect(container.querySelectorAll('#main-content')).toHaveLength(1);
 
         // Sidebar navigation stays outside <main>
         const sidebarNav = container.querySelector('nav#workspace-sidebar');
         expect(sidebarNav).toBeInTheDocument();
         expect(main.contains(sidebarNav)).toBe(false);
 
-        // SkipLink targets #main-content and programmatic focus lands on <main>
-        const skipLink = container.querySelector('a[href="#main-content"]');
+        // SkipLink targets #main-content and clicking it actually focuses <main>
+        const skipLink = container.querySelector('a[href="#main-content"]') as HTMLAnchorElement | null;
         expect(skipLink).toBeInTheDocument();
-        main.focus();
-        expect(main).toHaveFocus();
+        assertSingleMainAndSkipFocus(main, skipLink!);
 
         // Chat view renders <section aria-labelledby="chat-page-title"> inside <main>
         const chatSection = main.querySelector('section[aria-labelledby="chat-page-title"]');
         expect(chatSection).toBeInTheDocument();
         expect(await runLandmarkAxe(container)).toEqual([]);
 
-        // Switch to Settings view via Sidebar
+        // Switch to Settings -> Model view via Sidebar
         fireEvent.click(screen.getByRole('button', { name: '设置' }));
         fireEvent.click(await screen.findByRole('button', { name: '模型' }));
 
         await waitFor(() => {
             expect(main.querySelector('section[aria-labelledby="settings-page-title"]')).toBeInTheDocument();
         });
-        expect(container.querySelectorAll('main')).toHaveLength(1);
-        expect(container.querySelectorAll('#main-content')).toHaveLength(1);
-        expect(main).toBeVisible();
         // Chat stays mounted inside a hidden container while Settings is active
         expect(chatSection?.closest('[hidden]')).toBeInTheDocument();
-        main.focus();
-        expect(main).toHaveFocus();
+        assertSingleMainAndSkipFocus(main, skipLink!);
         expect(await runLandmarkAxe(container)).toEqual([]);
 
-        // Switch to Plugins view via Sidebar
-        fireEvent.click(screen.getByRole('button', { name: '插件管理' }));
-        fireEvent.click(await screen.findByRole('button', { name: 'MCP' }));
+        // Switch to Settings -> Advanced view via Sidebar (MCP / Environment / Skills tabs)
+        fireEvent.click(screen.getByRole('button', { name: '高级' }));
 
-        await waitFor(() => {
-            expect(main.querySelector('section[aria-labelledby="plugins-page-title"]')).toBeInTheDocument();
-        });
-        expect(container.querySelectorAll('main')).toHaveLength(1);
-        expect(container.querySelectorAll('#main-content')).toHaveLength(1);
-        expect(main).toBeVisible();
+        const mcpTab = await screen.findByRole('tab', { name: 'MCP' });
+        const envTab = screen.getByRole('tab', { name: '环境' });
+        const skillsTab = screen.getByRole('tab', { name: 'Skills' });
+        expect(mcpTab).toHaveAttribute('aria-selected', 'true');
         expect(chatSection?.closest('[hidden]')).toBeInTheDocument();
-        main.focus();
-        expect(main).toHaveFocus();
+        assertSingleMainAndSkipFocus(main, skipLink!);
+        expect(await runLandmarkAxe(container)).toEqual([]);
+
+        // Switch Advanced tab to Environment
+        fireEvent.click(envTab);
+        await waitFor(() => {
+            expect(envTab).toHaveAttribute('aria-selected', 'true');
+        });
+        expect(chatSection?.closest('[hidden]')).toBeInTheDocument();
+        assertSingleMainAndSkipFocus(main, skipLink!);
+        expect(await runLandmarkAxe(container)).toEqual([]);
+
+        // Switch Advanced tab to Skills
+        fireEvent.click(skillsTab);
+        await waitFor(() => {
+            expect(skillsTab).toHaveAttribute('aria-selected', 'true');
+        });
+        expect(chatSection?.closest('[hidden]')).toBeInTheDocument();
+        assertSingleMainAndSkipFocus(main, skipLink!);
         expect(await runLandmarkAxe(container)).toEqual([]);
     });
 
-    it('renders empty ChatArea fallback as a section without duplicate main landmarks', async () => {
+    it('renders empty ChatArea fallback and error recovery as a section without duplicate main landmarks', async () => {
         sessionState.currentTask = null;
         sessionState.currentSession = null;
+        sessionState.loadError = 'Network timeout';
 
         const { container } = render(
             <LanguageProvider>
@@ -187,6 +215,7 @@ describe('Workspace shell and landing page landmarks', () => {
         expect(main).toHaveAttribute('id', 'main-content');
         expect(container.querySelectorAll('main')).toHaveLength(1);
         expect(main.querySelector('section[aria-labelledby="chat-page-title"]')).toBeInTheDocument();
+        expect(screen.getByRole('alert')).toHaveTextContent('Network timeout');
         expect(await runLandmarkAxe(container)).toEqual([]);
     });
 
@@ -200,7 +229,7 @@ describe('Workspace shell and landing page landmarks', () => {
         const root = container.firstElementChild as HTMLElement;
         expect(root.tagName).toBe('DIV');
 
-        const skipLink = container.querySelector('a[href="#landing-content"]');
+        const skipLink = container.querySelector('a[href="#landing-content"]') as HTMLAnchorElement | null;
         const banner = screen.getByRole('banner');
         const navigation = screen.getByRole('navigation');
         const main = screen.getByRole('main');
@@ -220,7 +249,8 @@ describe('Workspace shell and landing page landmarks', () => {
         expect(main.contains(banner)).toBe(false);
         expect(main.contains(contentinfo)).toBe(false);
 
-        main.focus();
+        skipLink!.focus();
+        fireEvent.click(skipLink!);
         expect(main).toHaveFocus();
 
         expect(await runLandmarkAxe(container)).toEqual([]);
