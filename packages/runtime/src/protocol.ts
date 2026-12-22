@@ -165,10 +165,11 @@ export class DataAgentRuntime implements ApplicationCommandHost {
     context: RequestContext,
   ): Promise<DataAgentResponseEnvelope> {
     this.assertContext(context);
-    if (context.sessionId) {
-      const owner = this.sessionOwners.get(context.sessionId);
+    const effectiveSessionId = context.sessionId ?? command.sessionId;
+    if (effectiveSessionId) {
+      const owner = this.sessionOwners.get(effectiveSessionId);
       if (owner && owner !== context.userId) throw new DataAgentRuntimeError("SESSION_ACCESS_DENIED", "Session belongs to another user");
-      this.sessionOwners.set(context.sessionId, context.userId);
+      this.sessionOwners.set(effectiveSessionId, context.userId);
     }
 
     if (command.protocolVersion !== ProtocolVersion) {
@@ -182,9 +183,12 @@ export class DataAgentRuntime implements ApplicationCommandHost {
     if (command.command.type === "workspace.list" || command.command.type === "workspace.read" || command.command.type === "workspace.write" || command.command.type === "workspace.delete") {
       if (!this.workspace) throw new DataAgentRuntimeError("INVALID_COMMAND", "Workspace is not configured");
       this.workspace.assertAccess(context);
+      if (context.host === "web" && !effectiveSessionId) {
+        throw new DataAgentRuntimeError("INVALID_CONTEXT", "Workspace commands require a session");
+      }
       if (command.command.type === "workspace.list") {
-        if (!context.sessionId) throw new DataAgentRuntimeError("INVALID_CONTEXT", "Workspace file listing requires a session workspace");
-        const scopedWorkspace = await this.workspace.scoped(context.sessionId);
+        if (!effectiveSessionId) throw new DataAgentRuntimeError("INVALID_CONTEXT", "Workspace file listing requires a session workspace");
+        const scopedWorkspace = await this.workspace.scoped(effectiveSessionId);
         const artifacts = await scopedWorkspace.listArtifacts();
         return {
           protocolVersion: ProtocolVersion,
@@ -199,7 +203,7 @@ export class DataAgentRuntime implements ApplicationCommandHost {
       }
       if (command.command.type === "workspace.read") {
         try {
-          const targetWorkspace = context.sessionId ? await this.workspace.scoped(context.sessionId) : this.workspace;
+          const targetWorkspace = effectiveSessionId ? await this.workspace.scoped(effectiveSessionId) : this.workspace;
           const result = await targetWorkspace.readRange(command.command.path, {
             ...(command.command.startLine !== undefined ? { startLine: command.command.startLine } : {}),
             ...(command.command.endLine !== undefined ? { endLine: command.command.endLine } : {}),
@@ -211,14 +215,14 @@ export class DataAgentRuntime implements ApplicationCommandHost {
         }
       }
       if (command.command.type === "workspace.delete") {
-        if (!context.sessionId) throw new DataAgentRuntimeError("INVALID_CONTEXT", "Workspace file deletion requires a session workspace");
-        const scopedWorkspace = await this.workspace.scoped(context.sessionId);
+        if (!effectiveSessionId) throw new DataAgentRuntimeError("INVALID_CONTEXT", "Workspace file deletion requires a session workspace");
+        const scopedWorkspace = await this.workspace.scoped(effectiveSessionId);
         await scopedWorkspace.delete(command.command.path);
         return { protocolVersion: ProtocolVersion, requestId: command.requestId, response: { type: "workspace.result", operation: "delete", path: command.command.path } };
       }
-      const targetWorkspace = context.sessionId ? await this.workspace.scoped(context.sessionId) : this.workspace;
+      const targetWorkspace = effectiveSessionId ? await this.workspace.scoped(effectiveSessionId) : this.workspace;
       await targetWorkspace.write(command.command.path, command.command.content);
-      this.emit({ protocolVersion: ProtocolVersion, sequence: this.nextSequence++, requestId: command.requestId, ...(context.sessionId ? { sessionId: context.sessionId } : {}), timestamp: Date.now(), event: { type: "workspace.artifact.created", path: command.command.path, kind: "file" } }, context.userId);
+      this.emit({ protocolVersion: ProtocolVersion, sequence: this.nextSequence++, requestId: command.requestId, ...(effectiveSessionId ? { sessionId: effectiveSessionId } : {}), timestamp: Date.now(), event: { type: "workspace.artifact.created", path: command.command.path, kind: "file" } }, context.userId);
       return { protocolVersion: ProtocolVersion, requestId: command.requestId, response: { type: "workspace.result", operation: "write", path: command.command.path } };
     }
 
