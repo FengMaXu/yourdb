@@ -30,6 +30,8 @@ interface McpSettingsProps {
     saving: boolean;
     testing: boolean;
     testResult: { success: boolean; message: string } | null;
+    allowCustomStdio?: boolean;
+    allowedStdioCommands?: string[];
     t: (key: string) => string;
 }
 
@@ -122,7 +124,7 @@ const McpSettings: React.FC<McpSettingsProps> = (props) => {
     );
 };
 
-const Editor: React.FC<McpSettingsProps & { server: MCPServerConfig; index: number }> = ({ server, index, statusOf, onField, onRemove, onSave, onTest, saving, testing, testResult, t, onPresetValue }) => {
+const Editor: React.FC<McpSettingsProps & { server: MCPServerConfig; index: number }> = ({ server, index, statusOf, onField, onRemove, onSave, onTest, saving, testing, testResult, allowCustomStdio = true, allowedStdioCommands, t, onPresetValue }) => {
     const status = statusOf(server);
     const Icon = server.preset ? PlugZap : server.transport === 'stdio' ? Terminal : Server;
     const switchId = `mcp-enabled-${index}`;
@@ -151,7 +153,7 @@ const Editor: React.FC<McpSettingsProps & { server: MCPServerConfig; index: numb
             <div className="flex flex-1 animate-rise-sm flex-col gap-7 overflow-y-auto px-4 pt-6 pb-8 [animation-duration:320ms] min-[761px]:px-7 [&>*]:max-w-[680px]">
                 {server.preset
                     ? <PresetForm preset={server.preset} server={server} index={index} onPresetValue={onPresetValue} t={t} />
-                    : <CustomForm server={server} index={index} onField={onField} onRemove={onRemove} t={t} />}
+                    : <CustomForm server={server} index={index} onField={onField} onRemove={onRemove} allowCustomStdio={allowCustomStdio} allowedStdioCommands={allowedStdioCommands} t={t} />}
             </div>
 
             <footer className="mt-auto flex flex-wrap items-center gap-2.5 border-t border-border bg-paper px-4 py-3.5 min-[761px]:flex-nowrap min-[761px]:px-7">
@@ -260,9 +262,10 @@ const ChoiceField: React.FC<{ field: MCPPresetField; server: MCPServerConfig; in
     );
 };
 
-const CustomForm: React.FC<{ server: MCPServerConfig; index: number; onField: McpSettingsProps['onField']; onRemove: McpSettingsProps['onRemove']; t: McpSettingsProps['t'] }> = ({ server, index, onField, onRemove, t }) => {
+const CustomForm: React.FC<{ server: MCPServerConfig; index: number; onField: McpSettingsProps['onField']; onRemove: McpSettingsProps['onRemove']; allowCustomStdio: boolean; allowedStdioCommands?: string[]; t: McpSettingsProps['t'] }> = ({ server, index, onField, onRemove, allowCustomStdio, allowedStdioCommands, t }) => {
     const [advancedOpen, setAdvancedOpen] = useState(false);
     const stdio = server.transport === 'stdio';
+    const stdioBlocked = stdio && !allowCustomStdio;
     const text = (id: string, label: string, field: keyof MCPServerConfig, placeholder: string, required = false) => (
         <div className={FIELD}>
             <div className={FIELD_HEAD}><label htmlFor={id} className="cursor-pointer whitespace-nowrap">{label}{required && <Required />}</label></div>
@@ -293,24 +296,35 @@ const CustomForm: React.FC<{ server: MCPServerConfig; index: number; onField: Mc
                 <div className={FIELD}>
                     <div className={FIELD_HEAD}><span id="mcp-transport-label">{t('plugins.transport')}</span></div>
                     <div className="grid grid-cols-3 gap-1 rounded-xl bg-muted p-1" role="radiogroup" aria-labelledby="mcp-transport-label">
-                        {TRANSPORTS.map((option) => (
-                            <button
-                                key={option.value}
-                                type="button"
-                                role="radio"
-                                aria-checked={server.transport === option.value || (option.value === 'http' && server.transport === 'streamable-http')}
-                                className={cn(
-                                    'grid gap-0.5 rounded-md p-2 text-center transition-[background-color,box-shadow] focus-visible:outline-offset-1',
-                                    'not-aria-checked:hover:bg-white/55 aria-checked:bg-white aria-checked:shadow-[0_1px_2px_rgba(28,25,23,0.08),0_0_0_1px_var(--border)]',
-                                    BRAND_FOCUS,
-                                )}
-                                onClick={() => onField(index, 'transport', option.value)}
-                            >
-                                <span className="text-[0.85rem] font-semibold text-foreground">{option.labelKey}</span>
-                                <small className="text-[0.72rem] text-muted-foreground">{t(option.captionKey)}</small>
-                            </button>
-                        ))}
+                        {TRANSPORTS.map((option) => {
+                            const disabled = option.value === 'stdio' && !allowCustomStdio;
+                            const checked = server.transport === option.value || (option.value === 'http' && server.transport === 'streamable-http');
+                            return (
+                                <button
+                                    key={option.value}
+                                    type="button"
+                                    role="radio"
+                                    aria-checked={checked}
+                                    disabled={disabled}
+                                    className={cn(
+                                        'grid gap-0.5 rounded-md p-2 text-center transition-[background-color,box-shadow] focus-visible:outline-offset-1',
+                                        'not-aria-checked:hover:bg-white/55 aria-checked:bg-white aria-checked:shadow-[0_1px_2px_rgba(28,25,23,0.08),0_0_0_1px_var(--border)]',
+                                        'disabled:cursor-not-allowed disabled:opacity-50',
+                                        BRAND_FOCUS,
+                                    )}
+                                    onClick={() => { if (!disabled) onField(index, 'transport', option.value); }}
+                                >
+                                    <span className="text-[0.85rem] font-semibold text-foreground">{option.labelKey}</span>
+                                    <small className="text-[0.72rem] text-muted-foreground">{t(option.captionKey)}</small>
+                                </button>
+                            );
+                        })}
                     </div>
+                    {stdioBlocked && (
+                        <div role="alert" className="rounded-lg border border-destructive/30 bg-destructive-soft px-3 py-2 text-[0.8rem] leading-relaxed text-destructive">
+                            {t('plugins.stdioDisabledByPolicy')}
+                        </div>
+                    )}
                 </div>
             </div>
 
@@ -322,6 +336,11 @@ const CustomForm: React.FC<{ server: MCPServerConfig; index: number; onField: Mc
                             {text('mcp-server-command', t('plugins.command'), 'command', 'npx / python')}
                             {text('mcp-server-script', t('plugins.scriptArgs'), 'script', 'server.py')}
                         </div>
+                        {allowCustomStdio && allowedStdioCommands && allowedStdioCommands.length > 0 && (
+                            <p className={HELP}>
+                                {t('plugins.stdioAllowedCommandsHint').replace('{commands}', allowedStdioCommands.join(', '))}
+                            </p>
+                        )}
                         <div className={FIELD}>
                             <div className={FIELD_HEAD}><label htmlFor="mcp-server-args" className="cursor-pointer whitespace-nowrap">{t('plugins.arguments')}</label></div>
                             <Input

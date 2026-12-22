@@ -378,7 +378,7 @@ export async function prepareSessionViaRuntime(sessionId: string): Promise<void>
   await getRuntimeClient().dispatch({ type: "session.prepare", sessionId });
 }
 
-export interface RuntimeMcpServerStatus { name: string; enabled: boolean; connected: boolean; toolCount: number; hostManaged: boolean }
+export interface RuntimeMcpServerStatus { name: string; enabled: boolean; connected: boolean; toolCount: number; hostManaged: boolean; error?: string }
 
 export async function getMcpServersViaRuntime(): Promise<RuntimeMcpServerStatus[]> {
   const envelope = await getRuntimeClient().dispatch({ type: "mcp.servers.status" });

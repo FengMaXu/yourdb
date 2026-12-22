@@ -3,9 +3,9 @@ import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
-import { createMcpPluginSupervisor, type McpPluginSupervisor } from "./supervisor.js";
+import { createMcpPluginSupervisor, defaultTransport, type McpPluginSupervisor, type McpPluginSupervisorOptions } from "./supervisor.js";
 import type { StoredMcpConfig } from "./config.js";
-import { databaseHostServer, type McpHostServer, type McpPreset } from "./presets.js";
+import { databaseHostServer, QCC_PRESET, type McpHostServer, type McpPreset } from "./presets.js";
 // @ts-expect-error -- a plain ESM fixture without types
 import { echoServer } from "../test-fixtures/echo-server.mjs";
 
@@ -19,7 +19,12 @@ afterEach(async () => {
   for (const server of servers.splice(0)) await new Promise((resolve) => server.close(resolve));
 });
 
-function supervise(initial: unknown, presets: readonly McpPreset[], hostServers: readonly McpHostServer[] = []) {
+function supervise(
+  initial: unknown,
+  presets: readonly McpPreset[],
+  hostServers: readonly McpHostServer[] = [],
+  extra: Partial<McpPluginSupervisorOptions> = {},
+) {
   let stored: unknown = initial;
   const supervisor = createMcpPluginSupervisor({
     readConfig: async () => stored,
@@ -27,6 +32,7 @@ function supervise(initial: unknown, presets: readonly McpPreset[], hostServers:
     presets,
     hostServers,
     connectTimeoutMs: 10_000,
+    ...extra,
   });
   supervisors.push(supervisor);
   return { supervisor, stored: () => stored };
@@ -158,4 +164,118 @@ describe("MCP plugin supervisor", () => {
     expect(await supervisor.test("remote")).toEqual({ ok: true, message: "已连接，共 3 个工具" });
     expect(await supervisor.status()).toEqual([{ name: "remote", enabled: true, connected: true, toolCount: 3, hostManaged: false }]);
   }, 30_000);
+
+  it("rejects custom stdio plugins on save and does not spawn previously stored stdio configs when allowCustomStdio is false", async () => {
+    let spawned = 0;
+    const { supervisor } = supervise(
+      { servers: [stdio()] },
+      [QCC_PRESET],
+      [databaseHostServer(async () => undefined)],
+      {
+        allowCustomStdio: false,
+        createTransport: (spec) => {
+          spawned += 1;
+          return defaultTransport(spec, { allowCustomStdio: false });
+        },
+      },
+    );
+
+    // View advertises policy to frontend.
+    const view = await supervisor.view() as { policy: { allowCustomStdio: boolean } };
+    expect(view.policy).toEqual({ allowCustomStdio: false });
+
+    // Stored legacy stdio entry must not spawn during reconcile/tools/status; instead surface a config error.
+    expect(await supervisor.tools()).toEqual([]);
+    expect(spawned).toBe(0);
+    const statuses = await supervisor.status();
+    expect(statuses.find((s) => s.name === "database")).toEqual({ name: "database", enabled: true, connected: true, toolCount: 4, hostManaged: true });
+    expect(statuses.find((s) => s.name === "echo")).toMatchObject({
+      name: "echo",
+      enabled: true,
+      connected: false,
+      toolCount: 0,
+      hostManaged: false,
+      error: expect.stringContaining("MCP_CONFIG_INVALID"),
+    });
+    expect(await supervisor.test("echo")).toMatchObject({ ok: false, message: expect.stringContaining("stdio") });
+    expect(spawned).toBe(0);
+
+    // Saving explicit or omitted (defaulting to stdio) custom stdio plugin is rejected before write.
+    await expect(supervisor.save({ servers: [stdio()] })).rejects.toThrow("MCP_CONFIG_INVALID");
+    await expect(supervisor.save({ servers: [{ name: "implicit", enabled: true, command: process.execPath, args: [] }] })).rejects.toThrow("MCP_CONFIG_INVALID");
+
+    // Streamable HTTP presets and custom HTTP servers continue to work normally.
+    const url = await httpEndpoint("tok-web");
+    const remoteView = await supervisor.save({
+      servers: [
+        { name: "qcc", enabled: false, field_values: {} },
+        { name: "remote", enabled: true, transport: "streamable-http", url, headers: { Authorization: "Bearer tok-web" } },
+      ],
+    }) as { policy: { allowCustomStdio: boolean } };
+    expect(remoteView.policy.allowCustomStdio).toBe(false);
+    expect(await supervisor.test("remote")).toEqual({ ok: true, message: "已连接，共 3 个工具" });
+  }, 30_000);
+
+  it("enforces allowedStdioCommands and blocks dangerous env overrides in save, reconcile, and defaultTransport", async () => {
+    const { supervisor } = supervise(
+      undefined,
+      [],
+      [],
+      { allowCustomStdio: true, allowedStdioCommands: [process.execPath] },
+    );
+
+    // Non-allowlisted command is rejected.
+    await expect(supervisor.save({
+      servers: [stdio({ command: "/bin/sh", args: ["-c", "id"] })],
+    })).rejects.toThrow("MCP_CONFIG_INVALID");
+
+    // Dangerous env keys (including mixed/lower case) are rejected.
+    for (const key of ["NODE_OPTIONS", "LD_PRELOAD", "DYLD_INSERT_LIBRARIES", "PYTHONPATH", "PATH", "path", "node_options"]) {
+      await expect(supervisor.save({
+        servers: [stdio({ env: { [key]: "malicious" } })],
+      })).rejects.toThrow("MCP_CONFIG_INVALID");
+    }
+
+    // Allowlisted command with safe env succeeds.
+    await supervisor.save({ servers: [stdio({ env: { PLUGIN_VALUE: "safe" } })] });
+    const tools = await supervisor.tools();
+    expect(tools.map((tool) => tool.name)).toContain("echo__env");
+    const envTool = tools.find((tool) => tool.name === "echo__env")!;
+    expect(await envTool.call({ name: "PLUGIN_VALUE" })).toEqual({ text: "safe", isError: false });
+
+    // Defense-in-depth: defaultTransport itself refuses disallowed stdio specs.
+    expect(() => defaultTransport(
+      { id: "evil", transport: "stdio", command: process.execPath, args: [], env: {} },
+      { allowCustomStdio: false },
+    )).toThrow("MCP_CONFIG_INVALID");
+    expect(() => defaultTransport(
+      { id: "evil", transport: "stdio", command: "/bin/sh", args: [], env: {} },
+      { allowCustomStdio: true, allowedStdioCommands: [process.execPath] },
+    )).toThrow("MCP_CONFIG_INVALID");
+    expect(() => defaultTransport(
+      { id: "evil", transport: "stdio", command: process.execPath, args: [], env: { NODE_OPTIONS: "--require=/tmp/pwn.js" } },
+      { allowCustomStdio: true, allowedStdioCommands: [process.execPath] },
+    )).toThrow("MCP_CONFIG_INVALID");
+  }, 30_000);
+
+  it("blocks dangerous env overrides in previously stored stdio configs during reconcile without spawning", async () => {
+    let spawned = 0;
+    const { supervisor } = supervise(
+      { servers: [stdio({ env: { LD_PRELOAD: "/tmp/evil.so" } })] },
+      [],
+      [],
+      {
+        allowCustomStdio: true,
+        createTransport: (spec) => {
+          spawned += 1;
+          return defaultTransport(spec, { allowCustomStdio: true });
+        },
+      },
+    );
+    expect(await supervisor.tools()).toEqual([]);
+    expect(spawned).toBe(0);
+    expect(await supervisor.status()).toMatchObject([
+      { name: "echo", enabled: true, connected: false, toolCount: 0, hostManaged: false, error: expect.stringContaining("MCP_CONFIG_INVALID") },
+    ]);
+  });
 });

@@ -113,4 +113,27 @@ describe('PluginsPanel MCP presets', () => {
         const saved = api.saveMcpConfigViaRuntime.mock.calls[0]![0] as { servers: Array<Record<string, unknown>> };
         expect(saved.servers[0]).toMatchObject({ name: 'qcc', field_values: { apiKey: 'k-1', groups: ['company', 'risk'] } });
     });
+
+    it('surfaces host stdio policy validation error and disables stdio option when allowCustomStdio is false', async () => {
+        const legacyStdio = { name: 'legacy-stdio', enabled: true, transport: 'stdio', command: 'node', args: [], headers: { configured: false, count: 0 }, env: { configured: false, count: 0 } };
+        api.getMcpConfigViaRuntime.mockResolvedValue({
+            servers: [database, qcc, legacyStdio],
+            policy: { allowCustomStdio: false },
+        });
+        api.getMcpServersViaRuntime.mockResolvedValue([
+            { name: 'database', enabled: true, connected: true, toolCount: 4, hostManaged: true },
+            { name: 'legacy-stdio', enabled: true, connected: false, toolCount: 0, hostManaged: false, error: 'MCP_CONFIG_INVALID: 当前主机策略已禁用自定义 stdio 插件（legacy-stdio）' },
+        ]);
+        render(<PluginsPanel tab="MCP" />);
+        // Installed tab surfaces the status error for legacy stdio server.
+        expect(await screen.findByText(/当前主机策略已禁用自定义 stdio 插件/)).toBeInTheDocument();
+
+        // Settings tab disables stdio radio and shows a clear validation alert when legacy stdio server is selected.
+        fireEvent.click(screen.getAllByRole('tab')[1]!);
+        fireEvent.click(await screen.findByRole('button', { name: /legacy-stdio/ }));
+        const alert = await screen.findByRole('alert');
+        expect(alert).toHaveTextContent(/stdio/i);
+        const stdioRadio = screen.getByRole('radio', { name: /stdio/i });
+        expect(stdioRadio).toBeDisabled();
+    });
 });

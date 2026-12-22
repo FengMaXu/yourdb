@@ -75,10 +75,16 @@ application = await createDataAgentApplication({
   skillRoots,
 });
 application.setHostTesters(createHostTesters({ databaseServers }));
+const allowedMcpStdioCommands = (process.env.DATA_AGENT_MCP_ALLOWED_STDIO_COMMANDS ?? "")
+  .split(",")
+  .map((command) => command.trim())
+  .filter(Boolean);
 application.setMcpPlugins(createMcpPluginSupervisor({
   readConfig: () => application.getConfig("mcp.config"),
   writeConfig: (config) => application.setConfig("mcp.config", config),
   hostServers: [databaseHostServer(() => queryExecutor.check())],
+  allowCustomStdio: allowedMcpStdioCommands.length > 0,
+  ...(allowedMcpStdioCommands.length > 0 ? { allowedStdioCommands: allowedMcpStdioCommands } : {}),
 }));
 resolveQueryExecutor().catch((error) => console.warn("[data-agent-web] mcp query executor unavailable:", error.message));
 
