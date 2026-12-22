@@ -43,8 +43,15 @@ export async function createRuntimeServer(
   app.post("/auth/register", async (request, reply) => {
     const body = request.body as { username?: string; password?: string; displayName?: string; display_name?: string };
     try {
-      await auth.register(body.username ?? "", body.password ?? "", body.displayName ?? body.display_name);
-      const result = await auth.login(body.username ?? "", body.password ?? "");
+      const username = body.username ?? "";
+      const password = body.password ?? "";
+      const displayName = body.displayName ?? body.display_name;
+      const result = auth.registerAndLogin
+        ? await auth.registerAndLogin(username, password, displayName)
+        : await (async () => {
+            await auth.register(username, password, displayName);
+            return auth.login(username, password);
+          })();
       return { token: result.token, expires_at: 0, user: publicUser(result.user) };
     } catch (error) {
       const code = error instanceof Error && error.message === "AUTH_REGISTRATION_CLOSED" ? "AUTH_REGISTRATION_CLOSED" : "AUTH_REGISTRATION_FAILED";
