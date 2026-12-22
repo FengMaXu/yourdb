@@ -308,7 +308,7 @@ const GlobalPreviewModal: React.FC = () => {
     const { isOpen, url, title, fileType, closePreview, emitPreviewMessage } = usePreview();
     const { t } = useLanguage();
     const iframeRef = useRef<HTMLIFrameElement>(null);
-    const bodyRef = useRef<HTMLDivElement>(null);
+    const [bodyElement, setBodyElement] = useState<HTMLDivElement | null>(null);
     const dragRef = useRef<{ mode: 'move' | 'resize'; startX: number; startY: number; rect: PreviewRect } | null>(null);
     const userAdjustedRef = useRef(false);
     const [rect, setRect] = useState<PreviewRect>(() => initialPreviewRect());
@@ -416,13 +416,18 @@ const GlobalPreviewModal: React.FC = () => {
     const dialogOpen = isOpen && Boolean(url);
 
     useEffect(() => {
-        if (!dialogOpen || !bodyRef.current) return undefined;
+        if (!dialogOpen || !bodyElement) {
+            setBodySize((current) => (current.width === 0 && current.height === 0 ? current : { width: 0, height: 0 }));
+            return undefined;
+        }
         const observer = new ResizeObserver(([entry]) => {
-            if (entry) setBodySize({ width: entry.contentRect.width, height: entry.contentRect.height });
+            if (!entry) return;
+            const { width, height } = entry.contentRect;
+            setBodySize((current) => (current.width === width && current.height === height ? current : { width, height }));
         });
-        observer.observe(bodyRef.current);
+        observer.observe(bodyElement);
         return () => observer.disconnect();
-    }, [dialogOpen]);
+    }, [bodyElement, dialogOpen]);
 
     useEffect(() => {
         if (!isOpen) return undefined;
@@ -635,7 +640,7 @@ const GlobalPreviewModal: React.FC = () => {
                     </div>
                 </header>
                 <div
-                    ref={bodyRef}
+                    ref={setBodyElement}
                     tabIndex={0}
                     role="region"
                     aria-label={t('preview.contentRegion')}

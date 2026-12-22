@@ -1,11 +1,16 @@
 import React, { useEffect } from 'react';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import GlobalPreviewModal from '../GlobalPreviewModal';
 import { LanguageProvider } from '../../../context/LanguageContext';
 import { PreviewProvider, usePreview } from '../../../context/PreviewContext';
 
-vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
+class DefaultMockResizeObserver {
+    observe() {}
+    disconnect() {}
+}
+
+vi.stubGlobal('ResizeObserver', DefaultMockResizeObserver);
 
 const PreviewOpener: React.FC<{ url: string; title: string; fileType: string }> = ({ url, title, fileType }) => {
     const { openPreview } = usePreview();
@@ -281,5 +286,134 @@ describe('GlobalPreviewModal accessibility and Dialog migration', () => {
         await waitFor(() => {
             expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
         });
+    });
+
+    it('observes the mounted preview content region for HTML iframe scaling on first open, resize, close, and reopen', async () => {
+        interface ObserverRecord {
+            callback: ResizeObserverCallback;
+            observe: ReturnType<typeof vi.fn>;
+            disconnect: ReturnType<typeof vi.fn>;
+        }
+        const observers: ObserverRecord[] = [];
+        class TrackingResizeObserver {
+            private readonly record: ObserverRecord;
+            constructor(callback: ResizeObserverCallback) {
+                this.record = {
+                    callback,
+                    observe: vi.fn(),
+                    disconnect: vi.fn(),
+                };
+                observers.push(this.record);
+            }
+            observe(target: Element) {
+                this.record.observe(target);
+            }
+            unobserve() {}
+            disconnect() {
+                this.record.disconnect();
+            }
+        }
+
+        vi.stubGlobal('ResizeObserver', TrackingResizeObserver);
+        vi.spyOn(globalThis, 'fetch').mockImplementation(() => Promise.resolve(
+            new Response('<html><body><h1>Dashboard</h1></body></html>', {
+                status: 200,
+                headers: { 'content-type': 'text/html' },
+            }),
+        ));
+
+        try {
+            renderWithTrigger('/api/files/dashboard.html', 'dashboard.html', 'html');
+
+            const trigger = screen.getByRole('button', { name: 'Open preview' });
+            expect(observers).toHaveLength(0);
+
+            // First open: Base UI Portal mounts the content region after dialogOpen turns true.
+            fireEvent.click(trigger);
+
+            const firstRegion = await screen.findByRole('region', { name: 'Preview content' });
+            const firstIframe = await screen.findByTitle('dashboard.html');
+            const firstWrapper = firstIframe.parentElement as HTMLDivElement;
+
+            await waitFor(() => {
+                expect(observers).toHaveLength(1);
+                expect(observers[0].observe).toHaveBeenCalledTimes(1);
+                expect(observers[0].observe).toHaveBeenCalledWith(firstRegion);
+            });
+
+            // Narrow container scales down the 1440px base HTML preview.
+            act(() => {
+                observers[0].callback(
+                    [{ target: firstRegion, contentRect: { width: 720, height: 500 } } as unknown as ResizeObserverEntry],
+                    {} as ResizeObserver,
+                );
+            });
+            expect(firstWrapper.style.transform).toBe('scale(0.5)');
+            expect(firstWrapper.style.width).toBe('1440px');
+            expect(firstWrapper.style.height).toBe('1000px');
+
+            // Further narrowing scales proportionally.
+            act(() => {
+                observers[0].callback(
+                    [{ target: firstRegion, contentRect: { width: 360, height: 600 } } as unknown as ResizeObserverEntry],
+                    {} as ResizeObserver,
+                );
+            });
+            expect(firstWrapper.style.transform).toBe('scale(0.25)');
+            expect(firstWrapper.style.width).toBe('1440px');
+            expect(firstWrapper.style.height).toBe('2400px');
+
+            // Wide container restores 1:1 scale and expands to available width.
+            act(() => {
+                observers[0].callback(
+                    [{ target: firstRegion, contentRect: { width: 1600, height: 800 } } as unknown as ResizeObserverEntry],
+                    {} as ResizeObserver,
+                );
+            });
+            expect(firstWrapper.style.transform).toBe('scale(1)');
+            expect(firstWrapper.style.width).toBe('1600px');
+            expect(firstWrapper.style.height).toBe('800px');
+
+            // Closing disconnects the observer.
+            fireEvent.click(screen.getByRole('button', { name: 'Close preview' }));
+            await waitFor(() => {
+                expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+            });
+            expect(observers[0].disconnect).toHaveBeenCalledTimes(1);
+
+            // Reopening registers a fresh observer on the newly mounted region and scales again.
+            fireEvent.click(trigger);
+
+            const secondRegion = await screen.findByRole('region', { name: 'Preview content' });
+            const secondIframe = await screen.findByTitle('dashboard.html');
+            const secondWrapper = secondIframe.parentElement as HTMLDivElement;
+
+            await waitFor(() => {
+                expect(observers).toHaveLength(2);
+                expect(observers[1].observe).toHaveBeenCalledTimes(1);
+                expect(observers[1].observe).toHaveBeenCalledWith(secondRegion);
+            });
+
+            // Stale dimensions from the previous open must not persist before the new observer reports.
+            expect(secondWrapper.style.transform).toBe('scale(1)');
+
+            act(() => {
+                observers[1].callback(
+                    [{ target: secondRegion, contentRect: { width: 720, height: 400 } } as unknown as ResizeObserverEntry],
+                    {} as ResizeObserver,
+                );
+            });
+            expect(secondWrapper.style.transform).toBe('scale(0.5)');
+            expect(secondWrapper.style.width).toBe('1440px');
+            expect(secondWrapper.style.height).toBe('800px');
+
+            fireEvent.click(screen.getByRole('button', { name: 'Close preview' }));
+            await waitFor(() => {
+                expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+            });
+            expect(observers[1].disconnect).toHaveBeenCalledTimes(1);
+        } finally {
+            vi.stubGlobal('ResizeObserver', DefaultMockResizeObserver);
+        }
     });
 });
