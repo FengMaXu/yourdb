@@ -174,10 +174,11 @@ export class DataAgentRuntime implements ApplicationCommandHost {
     context: RequestContext,
   ): Promise<DataAgentResponseEnvelope> {
     this.assertContext(context);
-    if (context.sessionId) {
-      const owner = this.sessionOwners.get(context.sessionId);
+    const effectiveSessionId = context.sessionId ?? command.sessionId;
+    if (effectiveSessionId) {
+      const owner = this.sessionOwners.get(effectiveSessionId);
       if (owner && owner !== context.userId) throw new DataAgentRuntimeError("SESSION_ACCESS_DENIED", "Session belongs to another user");
-      this.sessionOwners.set(context.sessionId, context.userId);
+      this.sessionOwners.set(effectiveSessionId, context.userId);
     }
 
     if (command.protocolVersion !== ProtocolVersion) {
@@ -191,10 +192,14 @@ export class DataAgentRuntime implements ApplicationCommandHost {
     if (command.command.type === "workspace.list" || command.command.type === "workspace.read" || command.command.type === "workspace.write" || command.command.type === "workspace.delete") {
       if (!this.workspace) throw new DataAgentRuntimeError("INVALID_COMMAND", "Workspace is not configured");
       this.workspace.assertAccess(context);
-      if (command.command.type === "workspace.list") return { protocolVersion: ProtocolVersion, requestId: command.requestId, response: { type: "workspace.result", operation: "list", files: await this.workspace.list() } };
+      if (context.host === "web" && !effectiveSessionId) {
+        throw new DataAgentRuntimeError("INVALID_CONTEXT", "Workspace commands require a session");
+      }
+      const workspace = effectiveSessionId ? await this.workspace.scoped(effectiveSessionId) : this.workspace;
+      if (command.command.type === "workspace.list") return { protocolVersion: ProtocolVersion, requestId: command.requestId, response: { type: "workspace.result", operation: "list", files: await workspace.list() } };
       if (command.command.type === "workspace.read") {
         try {
-          const result = await this.workspace.readRange(command.command.path, {
+          const result = await workspace.readRange(command.command.path, {
             ...(command.command.startLine !== undefined ? { startLine: command.command.startLine } : {}),
             ...(command.command.endLine !== undefined ? { endLine: command.command.endLine } : {}),
           });
@@ -204,9 +209,9 @@ export class DataAgentRuntime implements ApplicationCommandHost {
           throw error;
         }
       }
-      if (command.command.type === "workspace.delete") { await this.workspace.delete(command.command.path); return { protocolVersion: ProtocolVersion, requestId: command.requestId, response: { type: "workspace.result", operation: "write", path: command.command.path } }; }
-      await this.workspace.write(command.command.path, command.command.content);
-      this.emit({ protocolVersion: ProtocolVersion, sequence: this.nextSequence++, requestId: command.requestId, ...(context.sessionId ? { sessionId: context.sessionId } : {}), timestamp: Date.now(), event: { type: "workspace.artifact.created", path: command.command.path, kind: "file" } }, context.userId);
+      if (command.command.type === "workspace.delete") { await workspace.delete(command.command.path); return { protocolVersion: ProtocolVersion, requestId: command.requestId, response: { type: "workspace.result", operation: "write", path: command.command.path } }; }
+      await workspace.write(command.command.path, command.command.content);
+      this.emit({ protocolVersion: ProtocolVersion, sequence: this.nextSequence++, requestId: command.requestId, ...(effectiveSessionId ? { sessionId: effectiveSessionId } : {}), timestamp: Date.now(), event: { type: "workspace.artifact.created", path: command.command.path, kind: "file" } }, context.userId);
       return { protocolVersion: ProtocolVersion, requestId: command.requestId, response: { type: "workspace.result", operation: "write", path: command.command.path } };
     }
 

@@ -212,6 +212,9 @@ export async function createRuntimeServer(
         : { ...context, sessionId: command.sessionId };
       return await runtime.dispatch(command, effectiveContext);
     } catch (error) {
+      if (isSessionAccessDenied(error)) {
+        return reply.code(403).send({ error: { code: "SESSION_ACCESS_DENIED" } });
+      }
       const runtimeError = toRuntimeError(error);
       return reply.code(400).send({
         error: {
@@ -225,17 +228,26 @@ export async function createRuntimeServer(
   return app;
 }
 
+function isSessionAccessDenied(error: unknown): boolean {
+  return (error instanceof Error && error.message === "SESSION_ACCESS_DENIED")
+    || (error !== null && typeof error === "object" && "code" in error && (error as { code?: unknown }).code === "SESSION_ACCESS_DENIED");
+}
+
 async function assertSessionPathAccess(
   authorizeSession: RuntimeServerOptions["authorizeSession"],
   userId: string,
   relativePath: string,
 ): Promise<void> {
   if (!authorizeSession) return;
-  const parts = relativePath.replaceAll("\\", "/").split("/").filter(Boolean);
+  const normalized = path.posix.normalize(relativePath.replaceAll("\\", "/"));
+  if (!normalized || normalized === "." || normalized === ".." || normalized.startsWith("../") || normalized.startsWith("/")) {
+    throw new Error("SESSION_ACCESS_DENIED");
+  }
+  const parts = normalized.split("/").filter(Boolean);
   // Session-scoped artifacts are addressed as <sessionId>/<path>. A path with
   // a second segment is never treated as a root-relative escape when an
   // authoritative SessionDirectory is available.
-  if (parts.length >= 2 && !(await authorizeSession(userId, parts[0]))) throw new Error("SESSION_ACCESS_DENIED");
+  if (parts.length >= 2 && !(await authorizeSession(userId, parts[0]!))) throw new Error("SESSION_ACCESS_DENIED");
 }
 
 function safeUploadFileName(fileName: string): string {

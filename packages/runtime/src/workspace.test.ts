@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { existsSync } from "node:fs";
-import { lstat, mkdtemp, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
+import { lstat, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { WorkspaceStore } from "./workspace.js";
@@ -121,6 +121,67 @@ describe("WorkspaceStore", () => {
     }, controller.signal)).rejects.toThrow("EXPORT_CANCELLED");
     expect(existsSync(join(root, "cancelled.csv"))).toBe(false);
     expect((await readdir(root)).some((name) => name.endsWith(".tmp"))).toBe(false);
+    await rm(root, { recursive: true, force: true });
+  });
+
+  it("blocks normalized, nested, and audit private paths across all operations", async () => {
+    const root = await mkdtemp(join(tmpdir(), "data-agent-workspace-private-"));
+    const outside = await mkdtemp(join(tmpdir(), "data-agent-workspace-upload-src-"));
+    const store = new WorkspaceStore(root);
+    await mkdir(join(root, ".data-agent-private"), { recursive: true });
+    await mkdir(join(root, "session-a", ".data-agent-private"), { recursive: true });
+    await writeFile(join(root, ".data-agent-private", "audit-marker.txt"), "secret-root", "utf8");
+    await writeFile(join(root, "session-a", ".data-agent-private", "session-marker.txt"), "secret-session", "utf8");
+    await writeFile(join(root, "events.audit.log"), "audit-data", "utf8");
+    await writeFile(join(root, "public.txt"), "public-data", "utf8");
+    const uploadSource = join(outside, "source.txt");
+    await writeFile(uploadSource, "upload-data", "utf8");
+
+    const privatePaths = [
+      ".data-agent-private",
+      "./.data-agent-private/audit-marker.txt",
+      "sub/../.data-agent-private/audit-marker.txt",
+      "session-a/.data-agent-private/session-marker.txt",
+      "events.audit.log",
+      "sub/../events.audit.log",
+    ];
+
+    for (const target of privatePaths) {
+      await expect(store.read(target)).rejects.toThrow("PRIVATE_WORKSPACE_PATH");
+      await expect(store.readBytes(target)).rejects.toThrow("PRIVATE_WORKSPACE_PATH");
+      await expect(store.readRange(target)).rejects.toThrow("PRIVATE_WORKSPACE_PATH");
+      await expect(store.sha256(target)).rejects.toThrow("PRIVATE_WORKSPACE_PATH");
+      await expect(store.write(target, "overwrite")).rejects.toThrow("PRIVATE_WORKSPACE_PATH");
+      await expect(store.writeBytes(target, Uint8Array.from([1]))).rejects.toThrow("PRIVATE_WORKSPACE_PATH");
+      await expect(store.writeStream(target, async (write) => write("overwrite"))).rejects.toThrow("PRIVATE_WORKSPACE_PATH");
+      await expect(store.upload(uploadSource, target)).rejects.toThrow("PRIVATE_WORKSPACE_PATH");
+      await expect(store.copy("public.txt", target)).rejects.toThrow("PRIVATE_WORKSPACE_PATH");
+      await expect(store.copy(target, "leaked.txt")).rejects.toThrow("PRIVATE_WORKSPACE_PATH");
+      await expect(store.promote("public.txt", target)).rejects.toThrow("PRIVATE_WORKSPACE_PATH");
+      await expect(store.promote(target, "leaked.txt")).rejects.toThrow("PRIVATE_WORKSPACE_PATH");
+      await expect(store.delete(target)).rejects.toThrow("PRIVATE_WORKSPACE_PATH");
+    }
+
+    expect(await readFile(join(root, ".data-agent-private", "audit-marker.txt"), "utf8")).toBe("secret-root");
+    expect(await readFile(join(root, "session-a", ".data-agent-private", "session-marker.txt"), "utf8")).toBe("secret-session");
+    expect(await readFile(join(root, "events.audit.log"), "utf8")).toBe("audit-data");
+    expect(existsSync(join(root, "leaked.txt"))).toBe(false);
+
+    await rm(root, { recursive: true, force: true });
+    await rm(outside, { recursive: true, force: true });
+  });
+
+  it("rejects deleting the workspace root through relative or empty paths", async () => {
+    const root = await mkdtemp(join(tmpdir(), "data-agent-workspace-root-delete-"));
+    const store = new WorkspaceStore(root);
+    await store.write("keep.txt", "safe");
+
+    for (const rootPath of ["", ".", "./", "sub/.."]) {
+      await expect(store.delete(rootPath)).rejects.toThrow("WORKSPACE_ROOT_DELETE_FORBIDDEN");
+    }
+    expect(existsSync(root)).toBe(true);
+    expect(await readFile(join(root, "keep.txt"), "utf8")).toBe("safe");
+
     await rm(root, { recursive: true, force: true });
   });
 });

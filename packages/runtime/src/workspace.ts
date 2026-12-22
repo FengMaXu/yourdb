@@ -35,21 +35,30 @@ export class WorkspaceStore {
   private assertWithin(root: string, target: string): void {
     if (!this.isWithin(root, target)) throw new Error("WORKSPACE_SYMLINK_ESCAPE");
   }
-  async list(): Promise<string[]> {
-    return (await readdir(this.root, { recursive: true }) as string[]).filter((entry) => !entry.split(path.sep).includes(".data-agent-private") && !entry.endsWith(".audit.log"));
+  private isPrivateRelativePath(relative: string): boolean {
+    if (!relative) return false;
+    return relative.split(path.sep).includes(".data-agent-private") || relative.endsWith(".audit.log");
   }
-  private assertReadable(relativePath: string): void {
-    const normalized = relativePath.replaceAll("\\", "/");
-    if (normalized === ".data-agent-private" || normalized.startsWith(".data-agent-private/")) throw new Error("PRIVATE_WORKSPACE_PATH");
+  private assertPublicTarget(root: string, target: string): void {
+    const relative = path.relative(root, target);
+    if (this.isPrivateRelativePath(relative)) throw new Error("PRIVATE_WORKSPACE_PATH");
+  }
+  private assertPublicPath(relativePath: string): void {
+    const resolved = this.resolve(relativePath);
+    this.assertPublicTarget(this.root, resolved);
+  }
+  async list(): Promise<string[]> {
+    return (await readdir(this.root, { recursive: true }) as string[]).filter((entry) => !this.isPrivateRelativePath(entry));
   }
   private async safeExisting(relativePath: string): Promise<string> {
     const target = await realpath(this.resolve(relativePath));
     const root = await realpath(this.root);
     this.assertWithin(root, target);
+    this.assertPublicTarget(root, target);
     return target;
   }
   async read(relativePath: string): Promise<string> { return (await this.readRange(relativePath)).content; }
-  async readBytes(relativePath: string): Promise<Uint8Array> { this.assertReadable(relativePath); return new Uint8Array(await readFile(await this.safeExisting(relativePath))); }
+  async readBytes(relativePath: string): Promise<Uint8Array> { this.assertPublicPath(relativePath); return new Uint8Array(await readFile(await this.safeExisting(relativePath))); }
   /** Read a session path with a constrained root-file fallback. */
   async readBytesWithRootFallback(relativePath: string): Promise<Uint8Array> {
     try {
@@ -67,13 +76,21 @@ export class WorkspaceStore {
     }
   }
   async readRange(relativePath: string, range: LineRange = {}): Promise<BoundedReadResult> {
-    this.assertReadable(relativePath);
+    this.assertPublicPath(relativePath);
     return boundTextByLines(await readFile(await this.safeExisting(relativePath), "utf8"), range);
   }
   async write(relativePath: string, content: string): Promise<void> {
     await this.writeStream(relativePath, async (write) => { await write(content); });
   }
-  async delete(relativePath: string): Promise<void> { await rm(await this.safeExisting(relativePath), { force: true, recursive: true }); }
+  async delete(relativePath: string): Promise<void> {
+    this.assertPublicPath(relativePath);
+    const lexicalTarget = this.resolve(relativePath);
+    if (this.samePath(this.root, lexicalTarget)) throw new Error("WORKSPACE_ROOT_DELETE_FORBIDDEN");
+    const root = await realpath(this.root);
+    const target = await this.safeExisting(relativePath);
+    if (this.samePath(root, target)) throw new Error("WORKSPACE_ROOT_DELETE_FORBIDDEN");
+    await rm(target, { force: true, recursive: true });
+  }
   async upload(sourcePath: string, relativePath: string): Promise<WorkspaceArtifact> {
     await this.writeStream(relativePath, async (write) => {
       for await (const chunk of createReadStream(sourcePath)) await write(chunk);
@@ -85,18 +102,22 @@ export class WorkspaceStore {
   }
   /** Copy through the safe workspace boundary while preserving immutable staging. */
   async copy(sourceRelativePath: string, targetRelativePath: string): Promise<void> {
+    this.assertPublicPath(sourceRelativePath);
+    this.assertPublicPath(targetRelativePath);
     const source = await this.safeExisting(sourceRelativePath);
     await this.writeStream(targetRelativePath, async (write) => { for await (const chunk of createReadStream(source)) await write(chunk); });
   }
   async sha256(relativePath: string): Promise<string> {
-    this.assertReadable(relativePath);
+    this.assertPublicPath(relativePath);
     const digest = createHash("sha256");
     for await (const chunk of createReadStream(await this.safeExisting(relativePath))) digest.update(chunk);
     return digest.digest("hex");
   }
   private samePath(left: string, right: string): boolean { return path.relative(left, right) === ""; }
   private async prepareWritePath(relativePath: string, expectedRoot?: string): Promise<{ root: string; parent: string; target: string }> {
+    this.assertPublicPath(relativePath);
     const lexicalTarget = this.resolve(relativePath);
+    if (this.samePath(this.root, lexicalTarget)) throw new Error("WORKSPACE_PATH_ESCAPE");
     const root = await realpath(this.root);
     if (expectedRoot && !this.samePath(root, expectedRoot)) throw new Error("WORKSPACE_SYMLINK_ESCAPE");
 
@@ -124,6 +145,7 @@ export class WorkspaceStore {
           throw new Error("WORKSPACE_SYMLINK_ESCAPE");
         }
         this.assertWithin(root, canonical);
+        this.assertPublicTarget(root, canonical);
         const canonicalInfo = await stat(canonical);
         if (!info.isDirectory() && !info.isSymbolicLink() || !canonicalInfo.isDirectory()) {
           throw new Error("WORKSPACE_SYMLINK_ESCAPE");
@@ -133,6 +155,7 @@ export class WorkspaceStore {
     }
 
     const target = path.join(parent, path.basename(lexicalTarget));
+    this.assertPublicTarget(root, target);
     try {
       await lstat(target);
       let canonical: string;
@@ -142,6 +165,7 @@ export class WorkspaceStore {
         throw new Error("WORKSPACE_SYMLINK_ESCAPE");
       }
       this.assertWithin(root, canonical);
+      this.assertPublicTarget(root, canonical);
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
     }
@@ -170,6 +194,7 @@ export class WorkspaceStore {
   }
   /** Write incrementally to a sibling temporary file, then atomically promote it. */
   async writeStream(relativePath: string, producer: WorkspaceStreamProducer, signal?: AbortSignal): Promise<void> {
+    this.assertPublicPath(relativePath);
     const prepared = await this.prepareWritePath(relativePath);
     const temporary = path.join(prepared.parent, `${path.basename(prepared.target)}.${randomUUID()}.tmp`);
     const handle = await open(temporary, "wx");
@@ -196,13 +221,15 @@ export class WorkspaceStore {
       throw error;
     }
   }
-  /** Atomically promotes an existing private file to a workspace artifact. */
+  /** Atomically promotes an existing staged file to a workspace artifact. */
   async promote(sourceRelativePath: string, targetRelativePath: string): Promise<void> {
+    this.assertPublicPath(sourceRelativePath);
+    this.assertPublicPath(targetRelativePath);
     const source = await this.safeExisting(sourceRelativePath);
     const sourceInfo = await lstat(source);
     if (sourceInfo.isSymbolicLink() || !sourceInfo.isFile()) throw new Error("WORKSPACE_SOURCE_NOT_FILE");
     const target = await this.prepareWritePath(targetRelativePath);
     await rename(source, target.target);
   }
-  async artifact(relativePath: string): Promise<WorkspaceArtifact> { const info=await stat(await this.safeExisting(relativePath)); return { path: relativePath, size: info.size, modifiedAt: info.mtimeMs, kind: "file" }; }
+  async artifact(relativePath: string): Promise<WorkspaceArtifact> { this.assertPublicPath(relativePath); const info=await stat(await this.safeExisting(relativePath)); return { path: relativePath, size: info.size, modifiedAt: info.mtimeMs, kind: "file" }; }
 }
