@@ -207,7 +207,7 @@ export function specPathLabel(path: string, isEn: boolean): string {
     const key = SPEC_PATH_LABEL_KEYS[path];
     if (key) return tr(isEn, key);
     if (path.startsWith('measures.')) {
-        return tr(isEn, 'audit.specPath.measurePrefix').replace('{name}', path.slice('measures.'.length));
+        return tr(isEn, 'audit.specPath.measurePrefix').replace('{name}', () => path.slice('measures.'.length));
     }
     return path;
 }
@@ -301,7 +301,7 @@ function formatSpecFieldValue(path: string, value: unknown): string {
 
 function formatCitationSource(source: string, isEn: boolean): string {
     if (source.startsWith('knowledge:')) return source.slice('knowledge:'.length);
-    if (source.startsWith('schema:')) return tr(isEn, 'audit.cite.schema').replace('{name}', source.slice('schema:'.length));
+    if (source.startsWith('schema:')) return tr(isEn, 'audit.cite.schema').replace('{name}', () => source.slice('schema:'.length));
     if (source.startsWith('clarification:')) return tr(isEn, 'audit.cite.clarification');
     if (source === 'message') return tr(isEn, 'audit.cite.conversation');
     return source;
@@ -479,10 +479,10 @@ function extractRevisionSpecRows(
 
         const citation = citeSource
             ? (citeQuote
-                ? tr(isEn, 'audit.cite.sourceQuote').replace('{source}', formatCitationSource(citeSource, isEn)).replace('{quote}', citeQuote)
+                ? tr(isEn, 'audit.cite.sourceQuote').replace('{source}', () => formatCitationSource(citeSource, isEn)).replace('{quote}', () => citeQuote)
                 : formatCitationSource(citeSource, isEn))
             : requestQuote
-                ? tr(isEn, 'audit.cite.requestQuote').replace('{quote}', requestQuote)
+                ? tr(isEn, 'audit.cite.requestQuote').replace('{quote}', () => requestQuote)
                 : typeof field.rationale === 'string' && field.rationale.trim()
                     ? field.rationale.trim()
                     : undefined;
@@ -534,10 +534,10 @@ function extractFlatSubmittedSpecRows(
             : tr(isEn, 'audit.badge.assumed');
         const citation = citeSource
             ? (citeQuote
-                ? tr(isEn, 'audit.cite.sourceQuote').replace('{source}', formatCitationSource(citeSource, isEn)).replace('{quote}', citeQuote)
+                ? tr(isEn, 'audit.cite.sourceQuote').replace('{source}', () => formatCitationSource(citeSource, isEn)).replace('{quote}', () => citeQuote)
                 : formatCitationSource(citeSource, isEn))
             : typeof rec.quote === 'string'
-                ? tr(isEn, 'audit.cite.quote').replace('{quote}', rec.quote)
+                ? tr(isEn, 'audit.cite.quote').replace('{quote}', () => rec.quote as string)
                 : typeof rec.rationale === 'string'
                     ? rec.rationale
                     : undefined;
@@ -627,7 +627,7 @@ export function extractBasisAudit(tools: ToolData[], isEn: boolean): BasisAuditD
         ?? parseResultCandidateTable(queryTool?.result);
     const rowCountInfo = queryTool ? extractQueryRowCount(queryTool) : undefined;
     const rowCountText = rowCountInfo
-        ? tr(isEn, 'audit.rows').replace('{count}', `${rowCountInfo.count}${rowCountInfo.truncated ? '+' : ''}`)
+        ? tr(isEn, 'audit.rows').replace('{count}', () => `${rowCountInfo.count}${rowCountInfo.truncated ? '+' : ''}`)
         : undefined;
 
     const publishTool = [...tools].reverse().find((item) => (
@@ -675,10 +675,10 @@ export function extractBasisAudit(tools: ToolData[], isEn: boolean): BasisAuditD
 
         const popParts: string[] = [];
         if (sqlAudit.tables.length > 0) {
-            popParts.push(tr(isEn, 'audit.sql.source').replace('{tables}', sqlAudit.tables.join(' ⋈ ')));
+            popParts.push(tr(isEn, 'audit.sql.source').replace('{tables}', () => sqlAudit.tables.join(' ⋈ ')));
         }
         if (sqlAudit.entityFilters.length > 0) {
-            popParts.push(tr(isEn, 'audit.sql.filter').replace('{filters}', sqlAudit.entityFilters.join(' AND ')));
+            popParts.push(tr(isEn, 'audit.sql.filter').replace('{filters}', () => sqlAudit.entityFilters.join(' AND ')));
         }
         if (popParts.length > 0) {
             specItems.push({
@@ -774,7 +774,7 @@ function parseDisclosureNotes(value: unknown): DisclosureNote[] {
 function listPeriods(periods: readonly string[], isEn: boolean): string {
     const shown = periods.slice(0, 3).join(tr(isEn, 'audit.listSep'));
     return periods.length > 3
-        ? `${shown}${tr(isEn, 'audit.periodMore').replace('{count}', String(isEn ? periods.length - 3 : periods.length))}`
+        ? `${shown}${tr(isEn, 'audit.periodMore').replace('{count}', () => String(isEn ? periods.length - 3 : periods.length))}`
         : shown;
 }
 
@@ -786,21 +786,17 @@ function listPeriods(periods: readonly string[], isEn: boolean): string {
 export function disclosureNoteText(note: DisclosureNote, isEn: boolean, withFields: boolean): string | undefined {
     const fields = note.paths.map((path) => specPathLabel(path, isEn)).join(tr(isEn, 'audit.listSep'));
     const on = (text: string) => (withFields && fields
-        ? tr(isEn, 'audit.note.withFields').replace('{fields}', fields).replace('{text}', text)
+        ? tr(isEn, 'audit.note.withFields').replace('{fields}', () => fields).replace('{text}', () => text)
         : text);
     switch (note.kind) {
         case 'assumed':
             return withFields ? on(tr(isEn, 'audit.note.assumed')) : undefined;
         case 'decided':
             return on(tr(isEn, 'audit.note.decided'));
-        case 'unadvised':
-            return on(tr(isEn, 'audit.note.unadvised'));
-        case 'undecided':
-            return on(tr(isEn, 'audit.note.undecided'));
         case 'deviation':
             return on(tr(isEn, 'audit.note.deviation').replace(
                 '{detail}',
-                note.detail ? tr(isEn, 'audit.note.deviationDetail').replace('{detail}', note.detail) : '',
+                () => (note.detail ? tr(isEn, 'audit.note.deviationDetail').replace('{detail}', () => note.detail!) : ''),
             ));
         case 'parent_superseded':
             return tr(isEn, 'audit.note.parentSuperseded');
@@ -816,8 +812,14 @@ export function disclosureNoteText(note: DisclosureNote, isEn: boolean, withFiel
             return on(tr(isEn, 'audit.note.entityIdentity'));
         case 'calendar_coverage':
             return on(note.periods && note.periods.length > 0
-                ? tr(isEn, 'audit.note.calendarCoveragePeriods').replace('{periods}', listPeriods(note.periods, isEn))
+                ? tr(isEn, 'audit.note.calendarCoveragePeriods').replace('{periods}', () => listPeriods(note.periods!, isEn))
                 : tr(isEn, 'audit.note.calendarCoverageSome'));
+        case 'result_domain':
+            return on(tr(isEn, 'audit.note.resultDomain'));
+        case 'physical_candidates':
+            return on(tr(isEn, 'audit.note.physicalCandidates'));
+        case 'data_falsification':
+            return tr(isEn, 'audit.note.dataFalsification');
         default:
             return undefined;
     }
@@ -846,7 +848,7 @@ export function formatNotesHeadline(notes: readonly DisclosureNote[], isEn: bool
     if (lines.length === 0) return undefined;
     const shown = lines.slice(0, max).join(tr(isEn, 'audit.headlineSep'));
     return lines.length > max
-        ? `${shown}${tr(isEn, 'audit.headlineMore').replace('{count}', String(lines.length - max))}`
+        ? `${shown}${tr(isEn, 'audit.headlineMore').replace('{count}', () => String(lines.length - max))}`
         : shown;
 }
 

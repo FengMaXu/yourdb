@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { extractBasisAudit, formatDisclosureHeadline, formatNotesHeadline, type ToolData } from '../tool-audit';
+import { disclosureNoteText, extractBasisAudit, formatDisclosureHeadline, formatNotesHeadline, type ToolData } from '../tool-audit';
 
 const publish = (items: unknown[]): ToolData => ({
     toolCallId: 'pub-1',
@@ -48,5 +48,99 @@ describe('review fixes', () => {
         const note = { kind: 'calendar_coverage', paths: ['population.time'], periods: ['2016-11'] };
         expect(formatNotesHeadline([note, note, { kind: 'join_fanout', paths: ['measure.formula'] }], false, ['x', 'y'], Number.POSITIVE_INFINITY))
             .toBe('时间范围：2016-11 没有数据；度量公式：表连接后可能重复计数；x；y');
+    });
+
+    it('preserves $$ and $& verbatim in disclosure text', () => {
+        expect(
+            disclosureNoteText(
+                { kind: 'deviation', paths: ['measures.rev_$$_$&'], detail: 'Price in $$ and $&' },
+                true,
+                true,
+            ),
+        ).toBe("Measure · rev_$$_$&: differs from the report's shared definition (Price in $$ and $&)");
+
+        expect(
+            disclosureNoteText(
+                { kind: 'deviation', paths: ['measure.formula'], detail: 'Price in $$ and $&' },
+                false,
+                true,
+            ),
+        ).toBe('度量公式：与报告的共享口径不同（Price in $$ and $&）');
+    });
+
+    it('preserves $$ and $& verbatim in citation text for revision and flat specs', () => {
+        const revisionSpec: ToolData = {
+            toolCallId: 'spec-rev',
+            messageId: 'm1',
+            name: 'set_answer_spec',
+            args: {
+                fields: {
+                    'measure.formula': {
+                        value: 'SUM(price)',
+                        cite: [{ source: 'schema:tbl_$$_$&', quote: 'Price in $$ and $&' }],
+                    },
+                    'population.entity': {
+                        value: 'order',
+                        quote: 'Total $$ & $& orders',
+                    },
+                },
+            },
+            status: 'done',
+            details: {
+                fields: [
+                    { path: 'measure.formula', value: 'SUM(price)', status: 'evidence' },
+                    { path: 'population.entity', value: 'order', status: 'request' },
+                ],
+            },
+        };
+
+        const revisionAuditEn = extractBasisAudit([revisionSpec], true);
+        expect(revisionAuditEn.specItems.find((r) => r.path === 'measure.formula')?.citation)
+            .toBe('schema tbl_$$_$&: Price in $$ and $&');
+        expect(revisionAuditEn.specItems.find((r) => r.path === 'population.entity')?.citation)
+            .toBe('Request: "Total $$ & $& orders"');
+
+        const flatSpec: ToolData = {
+            toolCallId: 'spec-flat',
+            messageId: 'm1',
+            name: 'set_answer_spec',
+            args: {
+                fields: {
+                    'measure.formula': {
+                        value: 'SUM(price)',
+                        cite: [{ source: 'schema:tbl_$$_$&', quote: 'Price in $$ and $&' }],
+                    },
+                    'population.entity': {
+                        value: 'order',
+                        basis: 'request',
+                        quote: 'Total $$ & $& orders',
+                    },
+                },
+            },
+            status: 'done',
+        };
+
+        const flatAuditZh = extractBasisAudit([flatSpec], false);
+        expect(flatAuditZh.specItems.find((r) => r.path === 'measure.formula')?.citation)
+            .toBe('表结构 tbl_$$_$&：Price in $$ and $&');
+        expect(flatAuditZh.specItems.find((r) => r.path === 'population.entity')?.citation)
+            .toBe('“Total $$ & $& orders”');
+    });
+
+    it('renders result_domain, physical_candidates, and data_falsification disclosures in en and zh', () => {
+        expect(disclosureNoteText({ kind: 'result_domain', paths: ['measure.formula'] }, true, true))
+            .toBe('Formula: the values may not fit this measure (e.g. a fraction where a percentage is defined)');
+        expect(disclosureNoteText({ kind: 'result_domain', paths: ['measure.formula'] }, false, true))
+            .toBe('度量公式：结果数值可能与度量口径的取值范围不符');
+
+        expect(disclosureNoteText({ kind: 'physical_candidates', paths: ['population.source'] }, true, true))
+            .toBe('Source: the table has several candidate columns; the one used was assumed');
+        expect(disclosureNoteText({ kind: 'physical_candidates', paths: ['population.source'] }, false, true))
+            .toBe('数据来源：来源表有多个同类候选列，所用的一列为假定');
+
+        expect(disclosureNoteText({ kind: 'data_falsification', paths: [] }, true, true))
+            .toBe('A check against the data found the SQL may not answer as intended.');
+        expect(disclosureNoteText({ kind: 'data_falsification', paths: [] }, false, true))
+            .toBe('与数据核对发现 SQL 可能没有按预期作答。');
     });
 });

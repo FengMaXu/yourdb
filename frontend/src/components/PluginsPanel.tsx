@@ -18,6 +18,8 @@ import { cn } from '@/lib/utils';
 
 export type PluginsTab = 'MCP' | 'Skills';
 
+class McpArgsValidationError extends Error {}
+
 interface PluginsPanelProps {
     tab: PluginsTab;
     /** Opens Settings → Database, where the database server is configured. */
@@ -185,7 +187,7 @@ const PluginsPanel: React.FC<PluginsPanelProps> = ({ tab, onOpenDatabaseSettings
         }
         const parsed = JSON.parse(server.args_input);
         if (!Array.isArray(parsed) || parsed.some(value => typeof value !== 'string')) {
-            throw new Error(t('plugins.mcpArgsInvalid'));
+            throw new McpArgsValidationError(t('plugins.mcpArgsInvalid'));
         }
         return parsed;
     };
@@ -245,7 +247,13 @@ const PluginsPanel: React.FC<PluginsPanelProps> = ({ tab, onOpenDatabaseSettings
             await loadMCPData({ silent: true });
         } catch (e: unknown) {
             console.error('Failed to update MCP status:', e);
-            setMcpError(e instanceof SyntaxError ? t('plugins.invalidJson') : t('plugins.updateFailed'));
+            setMcpError(
+                e instanceof SyntaxError
+                    ? t('plugins.invalidJson')
+                    : e instanceof McpArgsValidationError
+                        ? e.message
+                        : t('plugins.updateFailed')
+            );
             await loadMCPData();
         } finally {
             setPendingToggleServer(null);
@@ -286,7 +294,13 @@ const PluginsPanel: React.FC<PluginsPanelProps> = ({ tab, onOpenDatabaseSettings
             void loadMCPData({ silent: true });
         } catch (e: unknown) {
             console.error('Failed to save MCP configuration:', e);
-            setMcpError(e instanceof SyntaxError ? t('plugins.invalidJson') : t('plugins.saveFailed'));
+            setMcpError(
+                e instanceof SyntaxError
+                    ? t('plugins.invalidJson')
+                    : e instanceof McpArgsValidationError
+                        ? e.message
+                        : t('plugins.saveFailed')
+            );
         } finally {
             setIsSavingMCP(false);
         }
