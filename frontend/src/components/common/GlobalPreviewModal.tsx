@@ -454,8 +454,24 @@ const GlobalPreviewModal: React.FC = () => {
         return () => window.removeEventListener('resize', handleWindowResize);
     }, [isOpen]);
 
+    const isActiveDocument = isHtml || normalizedType === 'svg' || normalizedType === 'xhtml' || normalizedType === 'xml';
+
     const handleOpenExternal = () => {
-        if (url) window.open(url, '_blank', 'noopener,noreferrer');
+        if (!url) return;
+        if (isActiveDocument) {
+            const link = document.createElement('a');
+            link.href = url;
+            const trimmedTitle = title.trim();
+            link.download = trimmedTitle
+                ? (trimmedTitle.includes('.') || !normalizedType ? trimmedTitle : `${trimmedTitle}.${normalizedType}`)
+                : `download.${normalizedType || 'html'}`;
+            link.rel = 'noopener noreferrer';
+            document.body.appendChild(link);
+            link.click();
+            link.remove();
+            return;
+        }
+        window.open(url, '_blank', 'noopener,noreferrer');
     };
 
     const handlePointerMove = useCallback((event: PointerEvent) => {

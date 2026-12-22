@@ -130,8 +130,66 @@ import { join } from "node:path";
 
     expect(response.statusCode).toBe(200);
     expect(response.headers["content-type"]).toBe("image/png");
+    expect(response.headers["x-content-type-options"]).toBe("nosniff");
+    expect(response.headers["content-disposition"]).toBeUndefined();
     expect(response.rawPayload).toEqual(png);
     await app.close(); await rm(root, { recursive: true, force: true });
+  });
+
+  it("isolates workspace .html, .htm, .svg, and unrecognized downloads with security headers", async () => {
+    const root = await mkdtemp(join(tmpdir(), "data-agent-server-xss-headers-"));
+    await writeFile(join(root, "report.html"), "<!doctype html><script>alert(1)</script>");
+    await writeFile(join(root, "legacy.htm"), "<html><body>hi</body></html>");
+    await writeFile(join(root, "chart.svg"), "<svg xmlns='http://www.w3.org/2000/svg'><rect width='10' height='10'/></svg>");
+    await writeFile(join(root, "销售图表.svg"), "<svg xmlns='http://www.w3.org/2000/svg'/>");
+    await writeFile(join(root, "payload.xhtml"), "<html xmlns='http://www.w3.org/1999/xhtml'/>");
+    const app = await createRuntimeServer(new DataAgentRuntime(), { ...trustedWebContext, workspace: new WorkspaceStore(root) });
+
+    for (const [file, expectedType] of [
+      ["report.html", "text/html"],
+      ["legacy.htm", "text/html"],
+      ["chart.svg", "image/svg+xml"],
+      ["payload.xhtml", "application/octet-stream"],
+    ] as const) {
+      const response = await app.inject({ method: "GET", url: `/api/workspace/download?path=${encodeURIComponent(file)}` });
+      expect(response.statusCode).toBe(200);
+      expect(String(response.headers["content-type"] ?? "")).toContain(expectedType);
+      expect(response.headers["x-content-type-options"]).toBe("nosniff");
+      expect(String(response.headers["content-disposition"] ?? "")).toBe(`attachment; filename="${file}"`);
+      expect(String(response.headers["content-security-policy"] ?? "")).toMatch(/\bsandbox\b/);
+      expect(String(response.headers["content-security-policy"] ?? "")).toContain("default-src 'none'");
+    }
+
+    const unicodeRes = await app.inject({ method: "GET", url: `/api/workspace/download?path=${encodeURIComponent("销售图表.svg")}` });
+    expect(unicodeRes.statusCode).toBe(200);
+    expect(unicodeRes.headers["x-content-type-options"]).toBe("nosniff");
+    expect(String(unicodeRes.headers["content-disposition"] ?? "")).toContain('attachment; filename="download.svg"');
+    expect(String(unicodeRes.headers["content-disposition"] ?? "")).toContain("filename*=UTF-8''");
+
+    await app.close(); await rm(root, { recursive: true, force: true });
+  });
+
+  it("sanitizes quotes and CR/LF from Content-Disposition filenames", async () => {
+    const app = await createRuntimeServer(new DataAgentRuntime(), {
+      ...trustedWebContext,
+      workspace: {
+        assertAccess: () => undefined,
+        readBytesWithRootFallback: async () => new TextEncoder().encode("<html></html>"),
+        scoped: async function () { return this; },
+        upload: async () => ({ size: 0 }),
+      },
+    });
+
+    const response = await app.inject({
+      method: "GET",
+      url: `/api/workspace/download?path=${encodeURIComponent('bad"\r\nX-Injected: 1;.html')}`,
+    });
+
+    expect(response.statusCode).toBe(200);
+    const cd = String(response.headers["content-disposition"] ?? "");
+    expect(cd).toMatch(/^attachment; filename="[^"\r\n;]+"$/);
+    expect(response.headers["x-injected"]).toBeUndefined();
+    await app.close();
   });
 
   it("authorizes every session-scoped command before Runtime dispatch", async () => {
@@ -448,5 +506,62 @@ import { join } from "node:path";
     expect(response.headers["cross-origin-opener-policy"]).toBe("same-origin");
     expect(response.headers["x-frame-options"]).toBe("DENY");
     await app.close();
+  });
+
+  it("rejects external Python executable overrides and unisolated python.run over POST /api/runtime/command", async () => {
+    const { MetadataStore } = await import("@data-agent/runtime/testing");
+    const root = await mkdtemp(join(tmpdir(), "data-agent-server-python-sec-"));
+    const metadata = new MetadataStore(join(root, "app.db"));
+    const workspace = new WorkspaceStore(join(root, "workspace"));
+    const runtime = new DataAgentRuntime({
+      metadata,
+      workspace,
+      pythonExecutable: process.execPath,
+      bundledPythonExecutable: process.execPath,
+    });
+    const app = await createRuntimeServer(runtime, { ...trustedWebContext, workspace });
+    try {
+      const testExt = await app.inject({
+        method: "POST",
+        url: "/api/runtime/command",
+        payload: {
+          protocolVersion: 1,
+          requestId: "py-test-ext",
+          command: { type: "python.runtime.test", mode: "external", executable: process.execPath },
+        },
+      });
+      expect(testExt.statusCode).toBe(400);
+      expect(testExt.json()).toMatchObject({ error: { code: "INVALID_COMMAND" } });
+
+      const saveExt = await app.inject({
+        method: "POST",
+        url: "/api/runtime/command",
+        payload: {
+          protocolVersion: 1,
+          requestId: "py-save-ext",
+          command: { type: "config.save", patch: { python_runtime: { mode: "external", executable: process.execPath } } },
+        },
+      });
+      expect(saveExt.statusCode).toBe(400);
+      expect(saveExt.json()).toMatchObject({ error: { code: "INVALID_COMMAND" } });
+      expect(await metadata.getConfig("ui.settings")).toBeNull();
+
+      const runUnisolated = await app.inject({
+        method: "POST",
+        url: "/api/runtime/command",
+        payload: {
+          protocolVersion: 1,
+          requestId: "py-run-web",
+          sessionId: "session-web-1",
+          command: { type: "python.run", code: "print('hi')" },
+        },
+      });
+      expect(runUnisolated.statusCode).toBe(400);
+      expect(runUnisolated.json()).toMatchObject({ error: { code: "INVALID_COMMAND" } });
+    } finally {
+      await app.close();
+      await metadata.close();
+      await rm(root, { recursive: true, force: true });
+    }
   });
 });

@@ -129,6 +129,7 @@ export class PiSessionAnsweringStore implements AnsweringStore {
   private delegate = new InMemoryAnsweringStore();
   /** Stored records as last read or written, with the version they were read at. */
   private records = new Map<string, StoredRecord>();
+  private nextOrder = 0;
   private version: number | undefined;
   private loaded = false;
   private tail: Promise<void> = Promise.resolve();
@@ -137,6 +138,11 @@ export class PiSessionAnsweringStore implements AnsweringStore {
     private readonly session: Session<any>,
     private readonly piContext: Context = TODO_CONTEXT,
   ) {}
+
+  /** Discard the warm cache so the next operation reloads from the Pi Session. */
+  invalidate(): void {
+    this.loaded = false;
+  }
 
   private enqueue<T>(operation: () => Promise<T>): Promise<T> {
     const run = this.tail.then(operation, operation);
@@ -147,8 +153,13 @@ export class PiSessionAnsweringStore implements AnsweringStore {
   /** Rebuild the cache from the Session unless it was built at the Session's current version. */
   private async refresh(reader: Reader & Pick<Session<any>, "getValue">): Promise<void> {
     const version = (await reader.getValue(VERSION_VALUE, this.piContext))?.value;
-    if (this.loaded && version !== undefined && version === this.version) return;
+    if (this.loaded && version === this.version) return;
     this.records = new Map((await reader.scanValues(ALL_RECORDS, this.piContext)).map((entry) => [entry.address.key, entry.value] as const));
+    let nextOrder = 0;
+    for (const entry of this.records.values()) {
+      if (entry.order >= nextOrder) nextOrder = entry.order + 1;
+    }
+    this.nextOrder = nextOrder;
     this.delegate = this.records.size > 0 ? InMemoryAnsweringStore.adopt(recordsSnapshot(this.records)) : new InMemoryAnsweringStore();
     this.version = version;
     this.loaded = true;
@@ -157,6 +168,7 @@ export class PiSessionAnsweringStore implements AnsweringStore {
   async transact<T>(command: (state: AnsweringTransaction) => T | Promise<T>, context: BusinessContext): Promise<T> {
     return this.enqueue(async () => {
       let answer!: T;
+      let delegateCommitted = false;
       await this.session.mutate(async (mutator) => {
         // Read inside the mutation so a concurrent native Session writer cannot
         // silently overwrite the Answering records between read and commit.
@@ -164,8 +176,8 @@ export class PiSessionAnsweringStore implements AnsweringStore {
         const written = new Map<string, JsonValue>();
         // The delegate rolls back a failed command itself; a failed Pi commit invalidates the cache below.
         answer = await this.delegate.transact((state) => command(recordingWrites(state, written)), context);
-        let nextOrder = 0;
-        for (const entry of this.records.values()) if (entry.order >= nextOrder) nextOrder = entry.order + 1;
+        delegateCommitted = true;
+        let nextOrder = this.nextOrder;
         const writes: ValueWrite[] = [];
         const changed = new Map<string, StoredRecord>();
         for (const [key, record] of written) {
@@ -185,10 +197,11 @@ export class PiSessionAnsweringStore implements AnsweringStore {
           throw error;
         }
         for (const [key, stored] of changed) this.records.set(key, stored);
+        this.nextOrder = nextOrder;
         this.version = version;
       }, this.piContext).catch((error: unknown) => {
-        // Whatever failed, the in-memory delegate may be ahead of the Session.
-        this.loaded = false;
+        // Only invalidate when the in-memory delegate may be ahead of the Session.
+        if (delegateCommitted) this.loaded = false;
         throw error;
       });
       return answer;
