@@ -68,12 +68,24 @@ function message(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+function withTimeout<T>(promise: Promise<T>, ms: number, label: string, displayMs = ms, signal?: AbortSignal): Promise<T> {
+  if (signal?.aborted) return Promise.reject(new Error(`${label} 已取消`));
+  if (ms <= 0) return Promise.reject(new Error(`${label} 超时（${Math.round(displayMs / 1000)} 秒）`));
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let onAbort: (() => void) | undefined;
   return Promise.race([
     promise,
-    new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error(`${label} 超时（${Math.round(ms / 1000)} 秒）`)), ms); }),
-  ]).finally(() => clearTimeout(timer));
+    new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error(`${label} 超时（${Math.round(displayMs / 1000)} 秒）`)), ms);
+      if (signal) {
+        onAbort = () => reject(new Error(`${label} 已取消`));
+        signal.addEventListener("abort", onAbort, { once: true });
+      }
+    }),
+  ]).finally(() => {
+    clearTimeout(timer);
+    if (signal && onAbort) signal.removeEventListener("abort", onAbort);
+  });
 }
 
 /** Text the model can read from a tool result; images and other binary parts are named, not inlined. */
@@ -83,6 +95,19 @@ function resultText(result: Record<string, unknown>, maxChars: number): string {
   let text = texts.join("\n");
   if (!text && result.structuredContent !== undefined) text = JSON.stringify(result.structuredContent);
   return text.length > maxChars ? `${text.slice(0, maxChars)}\n[结果过长，已截断，原长 ${text.length} 字符]` : text;
+}
+
+interface DesiredConnection {
+  readonly id: string;
+  readonly plugin: string;
+  readonly spec: McpConnectionSpec;
+  readonly key: string;
+}
+
+interface ConfigPlan {
+  readonly config: StoredMcpConfig;
+  readonly desired: Map<string, DesiredConnection>;
+  readonly desiredByPlugin: Map<string, DesiredConnection[]>;
 }
 
 /**
@@ -100,12 +125,76 @@ export function createMcpPluginSupervisor(options: McpPluginSupervisorOptions) {
   const hostServers = options.hostServers ?? [];
   const connections = new Map<string, Connection>();
   const configErrors = new Map<string, string>();
-  let queue: Promise<unknown> = Promise.resolve();
+  const pluginQueues = new Map<string, Promise<unknown>>();
+  const inFlightReconciles = new Map<string, { readonly key: string; readonly promise: Promise<void> }>();
+  const inFlightClients = new Set<Client>();
+  const closeController = new AbortController();
+  let closed = false;
+  let configVersion = 0;
+  let activePlan: { readonly version: number; readonly promise: Promise<ConfigPlan> } | undefined;
+  let queuedPlan: Promise<ConfigPlan> | undefined;
 
-  const serialize = <T>(work: () => Promise<T>): Promise<T> => {
-    const next = queue.then(work);
-    queue = next.catch(() => undefined);
+  const withPluginLock = <T>(plugin: string, work: () => Promise<T>): Promise<T> => {
+    const previous = pluginQueues.get(plugin) ?? Promise.resolve();
+    const next = previous.then(work);
+    const settled = next.catch(() => undefined);
+    pluginQueues.set(plugin, settled);
+    void settled.finally(() => {
+      if (pluginQueues.get(plugin) === settled) pluginQueues.delete(plugin);
+    });
     return next;
+  };
+
+  const buildPlan = (config: StoredMcpConfig, updateErrors = true): ConfigPlan => {
+    const desired = new Map<string, DesiredConnection>();
+    const desiredByPlugin = new Map<string, DesiredConnection[]>();
+    const nextErrors = new Map<string, string>();
+    for (const server of config.servers) {
+      if (!server.enabled) continue;
+      try {
+        const list: DesiredConnection[] = [];
+        for (const spec of connectionsOf(server, presets)) {
+          const id = `${server.name}/${spec.id}`;
+          const connection: DesiredConnection = { id, plugin: server.name, spec, key: JSON.stringify(spec) };
+          desired.set(id, connection);
+          list.push(connection);
+        }
+        desiredByPlugin.set(server.name, list);
+      } catch (error) {
+        nextErrors.set(server.name, message(error));
+      }
+    }
+    if (updateErrors) {
+      configErrors.clear();
+      for (const [name, problem] of nextErrors) configErrors.set(name, problem);
+    }
+    return { config, desired, desiredByPlugin };
+  };
+
+  /** Single-flight config planning; shares an in-flight read and runs at most one follow-up pass if config changed mid-flight. */
+  const planConfig = (): Promise<ConfigPlan> => {
+    if (activePlan) {
+      if (activePlan.version === configVersion) return activePlan.promise;
+      if (!queuedPlan) {
+        const waitFor = activePlan.promise;
+        queuedPlan = waitFor.catch(() => undefined).then(() => {
+          queuedPlan = undefined;
+          return planConfig();
+        });
+      }
+      return queuedPlan;
+    }
+    const version = configVersion;
+    const promise = (async () => {
+      const config = readStoredConfig(await options.readConfig());
+      return buildPlan(config, version === configVersion);
+    })();
+    const entry = { version, promise };
+    activePlan = entry;
+    void promise.catch(() => undefined).finally(() => {
+      if (activePlan === entry) activePlan = undefined;
+    });
+    return promise;
   };
 
   const disconnect = async (connection: Connection) => {
@@ -114,11 +203,22 @@ export function createMcpPluginSupervisor(options: McpPluginSupervisorOptions) {
   };
 
   const connect = async (connection: Connection) => {
+    if (closed || connection.closed) return;
     const client = new Client({ name: "yourdb", version: "0.1.0" });
+    inFlightClients.add(client);
     const transport = createTransport(connection.spec);
+    const deadline = Date.now() + connectTimeoutMs;
     try {
-      await withTimeout(client.connect(transport), connectTimeoutMs, "连接");
-      const listed = await withTimeout(client.listTools(), connectTimeoutMs, "读取工具列表");
+      await withTimeout(client.connect(transport), deadline - Date.now(), "连接", connectTimeoutMs, closeController.signal);
+      if (closed || connection.closed) {
+        await client.close().catch(() => undefined);
+        return;
+      }
+      const listed = await withTimeout(client.listTools(), deadline - Date.now(), "读取工具列表", connectTimeoutMs, closeController.signal);
+      if (closed || connection.closed) {
+        await client.close().catch(() => undefined);
+        return;
+      }
       connection.client = client;
       connection.error = undefined;
       connection.failedAt = undefined;
@@ -160,63 +260,115 @@ export function createMcpPluginSupervisor(options: McpPluginSupervisorOptions) {
       }));
     } catch (error) {
       await client.close().catch(() => undefined);
+      if (closed || connection.closed) return;
       connection.client = undefined;
       connection.tools = [];
       connection.error = message(error);
       connection.failedAt = Date.now();
+    } finally {
+      inFlightClients.delete(client);
     }
+  };
+
+  const pluginConnections = (name: string) => [...connections.values()].filter((connection) => connection.plugin === name);
+
+  const desiredSignature = (desiredSpecs: readonly DesiredConnection[]) => desiredSpecs.map((item) => `${item.id}:${item.key}`).join("\0");
+
+  const reconcilePlugin = (plugin: string, desiredSpecs: readonly DesiredConnection[], force = false): Promise<void> => {
+    if (closed) return Promise.resolve();
+    const signature = desiredSignature(desiredSpecs);
+    if (!force) {
+      const existingFlight = inFlightReconciles.get(plugin);
+      if (existingFlight && existingFlight.key === signature) return existingFlight.promise;
+    }
+    const promise = withPluginLock(plugin, async () => {
+      if (closed) return;
+      const desiredMap = new Map(desiredSpecs.map((item) => [item.id, item]));
+      for (const existing of pluginConnections(plugin)) {
+        const wanted = desiredMap.get(existing.id);
+        if (!wanted || wanted.key !== existing.key || force) {
+          connections.delete(existing.id);
+          await disconnect(existing);
+        }
+      }
+      if (closed) return;
+      const pending: Promise<void>[] = [];
+      for (const [id, wanted] of desiredMap) {
+        const existing = connections.get(id);
+        if (existing?.client) continue;
+        // A plugin that just failed would hold up every new session; it is tried again later or on test.
+        if (!force && existing?.failedAt !== undefined && Date.now() - existing.failedAt < retryAfterMs) continue;
+        const connection: Connection = existing ?? { ...wanted, tools: [], closed: false };
+        connections.set(id, connection);
+        pending.push(connect(connection));
+      }
+      await Promise.all(pending);
+    });
+    if (!force) {
+      const entry = { key: signature, promise };
+      inFlightReconciles.set(plugin, entry);
+      void promise.catch(() => undefined).finally(() => {
+        if (inFlightReconciles.get(plugin) === entry) inFlightReconciles.delete(plugin);
+      });
+    }
+    return promise;
   };
 
   /** The connected client for a connection id, connecting it again first when it is down. */
   const liveClient = async (id: string): Promise<Client> => {
-    // A reconcile already queued (a save just now) decides which connection is current.
-    await serialize(async () => undefined);
+    const plugin = id.slice(0, id.indexOf("/"));
+    // Only wait for a lifecycle transition already queued for this plugin (e.g. a save just now).
+    while (pluginQueues.has(plugin)) {
+      await pluginQueues.get(plugin);
+    }
     let current = connections.get(id);
-    if (!current?.client) {
-      await reconcile();
-      current = connections.get(id);
+    if (!current?.client && !closed) {
+      const plan = await planConfig();
+      if (!closed) {
+        await reconcilePlugin(plugin, plan.desiredByPlugin.get(plugin) ?? [], false);
+        current = connections.get(id);
+      }
     }
     if (current?.client) return current.client;
-    const plugin = id.slice(0, id.indexOf("/"));
     throw new Error(`MCP_PLUGIN_DISCONNECTED: ${plugin}（${current?.error ?? "插件已停用或已移除"}）`);
   };
 
-  const reconcile = (onlyPlugin?: string, force = false): Promise<ReturnType<typeof readStoredConfig>> => serialize(async () => {
-    const config = readStoredConfig(await options.readConfig());
-    const desired = new Map<string, Connection>();
-    configErrors.clear();
-    for (const server of config.servers) {
-      if (!server.enabled) continue;
-      try {
-        for (const spec of connectionsOf(server, presets)) {
-          const id = `${server.name}/${spec.id}`;
-          desired.set(id, { id, plugin: server.name, spec, key: JSON.stringify(spec), tools: [], closed: false });
-        }
-      } catch (error) {
-        configErrors.set(server.name, message(error));
-      }
+  const pluginNamesFor = (plan: ConfigPlan): Set<string> => {
+    const names = new Set<string>(plan.desiredByPlugin.keys());
+    for (const connection of connections.values()) names.add(connection.plugin);
+    return names;
+  };
+
+  const pluginNeedsWork = (plugin: string, desiredSpecs: readonly DesiredConnection[]): boolean => {
+    const desiredMap = new Map(desiredSpecs.map((item) => [item.id, item]));
+    for (const existing of pluginConnections(plugin)) {
+      const wanted = desiredMap.get(existing.id);
+      if (!wanted || wanted.key !== existing.key) return true;
     }
-    for (const [id, existing] of connections) {
-      const wanted = desired.get(id);
-      const restart = force && (!onlyPlugin || existing.plugin === onlyPlugin);
-      if (!wanted || wanted.key !== existing.key || restart) {
-        connections.delete(id);
-        await disconnect(existing);
-      }
-    }
-    const pending: Promise<void>[] = [];
-    for (const [id, wanted] of desired) {
+    for (const [id] of desiredMap) {
       const existing = connections.get(id);
       if (existing?.client) continue;
-      // A plugin that just failed would hold up every new session; it is tried again later or on test.
       if (existing?.failedAt !== undefined && Date.now() - existing.failedAt < retryAfterMs) continue;
-      const connection = existing ?? wanted;
-      connections.set(id, connection);
-      pending.push(connect(connection));
+      return true;
     }
-    await Promise.all(pending);
-    return config;
-  });
+    return false;
+  };
+
+  const reconcileAll = async (): Promise<StoredMcpConfig> => {
+    const plan = await planConfig();
+    if (closed) return plan.config;
+    const tasks: Promise<void>[] = [];
+    for (const plugin of pluginNamesFor(plan)) {
+      const desiredSpecs = plan.desiredByPlugin.get(plugin) ?? [];
+      if (pluginNeedsWork(plugin, desiredSpecs)) {
+        tasks.push(reconcilePlugin(plugin, desiredSpecs, false));
+      } else if (pluginQueues.has(plugin)) {
+        tasks.push(pluginQueues.get(plugin)!.then(() => undefined));
+      }
+    }
+    await Promise.all(tasks);
+    return plan.config;
+  };
 
   const hostView = (server: McpHostServer) => ({
     name: server.name,
@@ -241,8 +393,6 @@ export function createMcpPluginSupervisor(options: McpPluginSupervisorOptions) {
 
   const withHostServers = (view: { servers: unknown[] }) => ({ servers: [...hostServers.map(hostView), ...view.servers] });
 
-  const pluginConnections = (name: string) => [...connections.values()].filter((connection) => connection.plugin === name);
-
   return {
     /** The settings page's view: presets included, secrets masked. */
     async view(): Promise<unknown> {
@@ -256,11 +406,23 @@ export function createMcpPluginSupervisor(options: McpPluginSupervisorOptions) {
       if (reserved) throw new Error(`MCP_CONFIG_INVALID: 名称 "${reserved.name}" 已被预装插件使用`);
       const merged = mergeSavedConfig(readStoredConfig(await options.readConfig()), incoming, presets);
       await options.writeConfig(merged);
-      void reconcile().catch(() => undefined);
+      configVersion += 1;
+      if (!closed) {
+        const plan = buildPlan(merged);
+        // Immediately schedule transitions for any plugin with existing connections whose config changed or was disabled,
+        // so liveClient() calls right after save() observe the updated state without blocking unrelated plugins.
+        const existingPlugins = new Set([...connections.values()].map((connection) => connection.plugin));
+        for (const plugin of existingPlugins) {
+          const desiredSpecs = plan.desiredByPlugin.get(plugin) ?? [];
+          if (pluginNeedsWork(plugin, desiredSpecs)) {
+            void reconcilePlugin(plugin, desiredSpecs, false).catch(() => undefined);
+          }
+        }
+      }
       return withHostServers(configView(merged, presets));
     },
     async status(): Promise<McpPluginStatus[]> {
-      const [config, hosts] = await Promise.all([reconcile(), Promise.all(hostServers.map(checkHost))]);
+      const [config, hosts] = await Promise.all([reconcileAll(), Promise.all(hostServers.map(checkHost))]);
       const hostStatuses = hostServers.map((server, index) => ({
         name: server.name,
         enabled: true,
@@ -283,11 +445,18 @@ export function createMcpPluginSupervisor(options: McpPluginSupervisorOptions) {
     async test(name: string): Promise<{ ok: boolean; message: string }> {
       const host = hostServers.find((server) => server.name === name);
       if (host) return checkHost(host);
-      const config = await reconcile(name, true);
-      const server = config.servers.find((item) => item.name === name);
-      if (!server?.enabled) return { ok: false, message: "插件未启用，请先启用后再测试" };
+      const plan = await planConfig();
+      const server = plan.config.servers.find((item) => item.name === name);
+      if (!server?.enabled) {
+        if (pluginConnections(name).length > 0) await reconcilePlugin(name, [], false);
+        return { ok: false, message: "插件未启用，请先启用后再测试" };
+      }
       const problem = configErrors.get(name);
-      if (problem) return { ok: false, message: problem.replace(/^MCP_PLUGIN_INCOMPLETE: /, "") };
+      if (problem) {
+        if (pluginConnections(name).length > 0) await reconcilePlugin(name, [], false);
+        return { ok: false, message: problem.replace(/^MCP_PLUGIN_INCOMPLETE: /, "") };
+      }
+      await reconcilePlugin(name, plan.desiredByPlugin.get(name) ?? [], true);
       const owned = pluginConnections(name);
       const failed = owned.filter((connection) => !connection.client);
       if (failed.length > 0) return { ok: false, message: failed.map((connection) => `${connection.spec.id}: ${connection.error ?? "未连接"}`).join("；") };
@@ -296,22 +465,43 @@ export function createMcpPluginSupervisor(options: McpPluginSupervisorOptions) {
     async restart(name: string): Promise<{ ok: boolean }> {
       const host = hostServers.find((server) => server.name === name);
       if (host) return { ok: (await checkHost(host)).ok };
-      await reconcile(name, true);
+      const plan = await planConfig();
+      await reconcilePlugin(name, plan.desiredByPlugin.get(name) ?? [], true);
       const owned = pluginConnections(name);
       return { ok: owned.length > 0 && owned.every((connection) => Boolean(connection.client)) };
     },
     /** Tools of every connected plugin; a plugin that cannot connect contributes none. */
     async tools(): Promise<readonly McpPluginTool[]> {
-      await reconcile();
+      const plan = await planConfig();
+      if (!closed) {
+        const started: Promise<void>[] = [];
+        for (const plugin of pluginNamesFor(plan)) {
+          // Do not wait on plugins that are already connecting, testing, or restarting.
+          if (pluginQueues.has(plugin)) continue;
+          const desiredSpecs = plan.desiredByPlugin.get(plugin) ?? [];
+          if (pluginNeedsWork(plugin, desiredSpecs)) {
+            started.push(reconcilePlugin(plugin, desiredSpecs, false));
+          }
+        }
+        if (started.length > 0) await Promise.all(started);
+      }
       const seen = new Set<string>();
-      return [...connections.values()].flatMap((connection) => connection.tools).filter((tool) => !seen.has(tool.name) && Boolean(seen.add(tool.name)));
+      return [...connections.values()]
+        .filter((connection) => !connection.closed && plan.desired.get(connection.id)?.key === connection.key)
+        .flatMap((connection) => connection.tools)
+        .filter((tool) => !seen.has(tool.name) && Boolean(seen.add(tool.name)));
     },
     async close(): Promise<void> {
-      await serialize(async () => {
-        const all = [...connections.values()];
-        connections.clear();
-        await Promise.all(all.map(disconnect));
-      });
+      closed = true;
+      closeController.abort();
+      for (const connection of connections.values()) connection.closed = true;
+      await Promise.all([...inFlightClients].map((client) => client.close().catch(() => undefined)));
+      while (pluginQueues.size > 0) {
+        await Promise.all([...pluginQueues.values()]);
+      }
+      const all = [...connections.values()];
+      connections.clear();
+      await Promise.all(all.map(disconnect));
     },
   };
 }
