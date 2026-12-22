@@ -693,7 +693,30 @@ const SettingsPanel: React.FC<SettingsPanelProps> = ({ section, onOpenDatabaseSe
                                     <span className={UI.cardIcon} aria-hidden="true"><Database size={18} /></span>
                                     <div className="grid min-w-0 gap-0.5">
                                         <div>{t('settings.database')}</div>
-                                        <div className={cn(UI.caption, 'truncate')}>-- {!dbSaved ? t('settings.dbNotConnected') : dbDriver === 'sqlite' ? `sqlite:///${dbFile}` : `${dbDriver === 'postgres' ? 'postgresql' : 'mysql'}://${dbHost || 'localhost'}:${dbPort}`}</div>
+                                        <div className={cn(UI.caption, 'truncate')}>
+                                            {!dbSaved
+                                                ? t('settings.dbNotConnected')
+                                                : dbDriver === 'sqlite'
+                                                    ? (() => {
+                                                        const base = dbFile.replace(/\\/g, '/').split('/').filter(Boolean).pop() ?? '';
+                                                        if (base === 'sample-sales.sqlite') return t('settings.dbSummarySample');
+                                                        const stem = base.replace(/\.(sqlite3?|db)$/i, '').trim() || base || 'SQLite';
+                                                        return t('settings.dbSummaryFile').replace('{name}', stem);
+                                                    })()
+                                                    : (() => {
+                                                        const driverLabel = dbDriver === 'postgres' ? 'PostgreSQL' : 'MySQL';
+                                                        const hostLabel = dbHost.trim() || 'localhost';
+                                                        const cleanName = dbName.trim();
+                                                        return cleanName
+                                                            ? t('settings.dbSummaryServer')
+                                                                .replace('{driver}', driverLabel)
+                                                                .replace('{name}', cleanName)
+                                                                .replace('{host}', hostLabel)
+                                                            : t('settings.dbSummaryServerNoName')
+                                                                .replace('{driver}', driverLabel)
+                                                                .replace('{host}', hostLabel);
+                                                    })()}
+                                        </div>
                                     </div>
                                 </div>
                             </div>
@@ -795,9 +818,9 @@ const SettingsPanel: React.FC<SettingsPanelProps> = ({ section, onOpenDatabaseSe
                     <div className="mx-auto flex w-full max-w-[960px] min-h-0 flex-1 flex-col">
                         <Tabs value={advancedTab} onValueChange={(next) => setAdvancedTab(next as AdvancedTab)} className="mb-6 gap-0">
                             <TabsList aria-label={t('settings.advanced')} className="h-9 bg-paper p-1 border border-border">
-                                <TabsTrigger value="mcp" className="px-3.5 text-[0.85rem]">MCP</TabsTrigger>
+                                <TabsTrigger value="mcp" title={t('sidebar.integrationsTooltip')} className="px-3.5 text-[0.85rem]">MCP</TabsTrigger>
                                 <TabsTrigger value="environment" className="px-3.5 text-[0.85rem]">{t('settings.environment')}</TabsTrigger>
-                                <TabsTrigger value="skills" className="px-3.5 text-[0.85rem]">Skills</TabsTrigger>
+                                <TabsTrigger value="skills" title={t('sidebar.workflowsTooltip')} className="px-3.5 text-[0.85rem]">Skills</TabsTrigger>
                             </TabsList>
                         </Tabs>
 
@@ -835,7 +858,7 @@ const SettingsPanel: React.FC<SettingsPanelProps> = ({ section, onOpenDatabaseSe
                                     <div className={UI.field}>
                                         <label className={UI.label} htmlFor="settings-python-executable">{t('settings.pythonExecutable')}</label>
                                         <div className={UI.inputGroup}>
-                                            <input id="settings-python-executable" className={cn(UI.input, UI.mono)} type="text" spellCheck={false} value={pythonRuntime.mode === 'bundled' ? (pythonRuntime.label || t('settings.bundledPython')) : pythonExecutable} onChange={e => setPythonExecutable(e.target.value)} readOnly={pythonRuntime.mode === 'bundled'} placeholder="例如: D:\\data_agent\\.venv\\Scripts\\python.exe" />
+                                            <input id="settings-python-executable" className={cn(UI.input, UI.mono)} type="text" spellCheck={false} value={pythonRuntime.mode === 'bundled' ? (pythonRuntime.label || t('settings.bundledPython')) : pythonExecutable} onChange={e => setPythonExecutable(e.target.value)} readOnly={pythonRuntime.mode === 'bundled'} placeholder={t('settings.pythonExecutablePlaceholder')} />
                                             <button type="button" className={UI.btn} onClick={handleChoosePython} disabled={pythonRuntime.mode !== 'external'}>{t('settings.choose')}</button>
                                         </div>
                                     </div>

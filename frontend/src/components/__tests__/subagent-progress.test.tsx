@@ -8,22 +8,41 @@ import SubagentProgressLines from '../SubagentProgressLines';
 import { LanguageProvider } from '../../context/LanguageContext';
 
 const zh: Record<string, string> = {
-    'chat.subagentLine': 'subagent：{name}  工具：{tool}/{count}  用时：{elapsed}  产物：{output}',
-    'chat.subagentOutputPending': '待输出',
-    'chat.subagentOutputProduced': '已输出',
-    'chat.subagentOutputNone': '未输出（{status}）',
+    'chat.subagentLine': '{name} · {status} · {elapsed}',
+    'chat.subagentOutputPending': '进行中',
+    'chat.subagentOutputProduced': '已完成',
+    'chat.subagentOutputNone': '{status}',
     'chat.subagentStatus.timed_out': '超时',
+    'chat.subagentStatus.budget_exhausted': '已达步骤上限',
+    'chat.subagentStatus.abort_unconfirmed': '提前中止',
+    'chat.subagentStatus.invalid_output': '未能完成汇总',
 };
-const t = (key: string) => zh[key] ?? key;
+const en: Record<string, string> = {
+    'chat.subagentLine': '{name} · {status} · {elapsed}',
+    'chat.subagentOutputPending': 'Working',
+    'chat.subagentOutputProduced': 'Done',
+    'chat.subagentOutputNone': '{status}',
+    'chat.subagentStatus.timed_out': 'Timed out',
+    'chat.subagentStatus.budget_exhausted': 'Reached step limit',
+    'chat.subagentStatus.abort_unconfirmed': 'Stopped early',
+    'chat.subagentStatus.invalid_output': 'Could not finish summary',
+};
+const tZh = (key: string) => zh[key] ?? key;
+const tEn = (key: string) => en[key] ?? key;
 
 const running: SubagentChildProgress = { key: 'schema', role: 'explorer', task: '列出 orders 的列', currentTool: 'describe_table', toolCalls: 3, startedAt: 10_000, status: 'running', output: 'pending' };
 
 describe('subagent progress presentation', () => {
-    it('formats one child in the agreed layout, ticking while running and frozen once ended', () => {
-        expect(formatSubagentLine(running, 22_500, t)).toBe('subagent：schema（explorer）  工具：describe_table/3  用时：12s  产物：待输出');
-        expect(formatSubagentLine({ ...running, currentTool: null, toolCalls: 0 }, 10_000, t)).toContain('工具：—/0  用时：0s');
-        expect(formatSubagentLine({ ...running, status: 'completed', output: 'produced', endedAt: 75_000 }, 999_999, t)).toContain('用时：1m05s  产物：已输出');
-        expect(formatSubagentLine({ ...running, status: 'timed_out', output: 'none', endedAt: 20_000 }, 30_000, t)).toContain('产物：未输出（超时）');
+    it('formats one child in plain business language without raw telemetry, ticking while running and frozen once ended', () => {
+        const activeLine = formatSubagentLine(running, 22_500, tZh);
+        expect(activeLine).toBe('列出 orders 的列 · 进行中 · 12s');
+        expect(activeLine).not.toContain('subagent');
+        expect(activeLine).not.toContain('describe_table');
+        expect(formatSubagentLine({ ...running, status: 'completed', output: 'produced', endedAt: 75_000 }, 999_999, tZh)).toBe('列出 orders 的列 · 已完成 · 1m05s');
+        expect(formatSubagentLine({ ...running, status: 'timed_out', output: 'none', endedAt: 20_000 }, 30_000, tZh)).toBe('列出 orders 的列 · 超时 · 10s');
+        expect(formatSubagentLine({ ...running, status: 'budget_exhausted', output: 'none', endedAt: 20_000 }, 30_000, tEn)).toBe('列出 orders 的列 · Reached step limit · 10s');
+        expect(formatSubagentLine({ ...running, status: 'abort_unconfirmed', output: 'none', endedAt: 20_000 }, 30_000, tEn)).toBe('列出 orders 的列 · Stopped early · 10s');
+        expect(formatSubagentLine({ ...running, status: 'invalid_output', output: 'none', endedAt: 20_000 }, 30_000, tEn)).toBe('列出 orders 的列 · Could not finish summary · 10s');
     });
 
     it('maps runtime tool progress to a subagent progress chat event', () => {
@@ -43,8 +62,10 @@ describe('subagent progress presentation', () => {
         expect(subagentChildrenOf({ ...live, name: 'query_database' })).toEqual([]);
     });
 
-    it('renders one line per child', () => {
-        render(<LanguageProvider><SubagentProgressLines progress={[running, { ...running, key: 'values' }]} /></LanguageProvider>);
-        expect(screen.getAllByText(/^subagent/)).toHaveLength(2);
+    it('renders one plain-language line per child without raw subagent prefix', () => {
+        render(<LanguageProvider><SubagentProgressLines progress={[running, { ...running, key: 'values', task: '核查地区枚举值' }]} /></LanguageProvider>);
+        expect(screen.getByText(/列出 orders 的列 · 进行中/)).toBeInTheDocument();
+        expect(screen.getByText(/核查地区枚举值 · 进行中/)).toBeInTheDocument();
+        expect(screen.queryByText(/subagent/i)).not.toBeInTheDocument();
     });
 });
