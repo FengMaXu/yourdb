@@ -425,7 +425,12 @@ const TableWidget: React.FC<{ widget: WidgetSpec; t: (key: string) => string }> 
                     </button>
                 </div>
             )}
-            <div className="max-h-[420px] overflow-auto rounded-lg border border-border">
+            <div
+                tabIndex={0}
+                role="region"
+                aria-label={widget.title || t('widgets.tableRegion')}
+                className="max-h-[420px] overflow-auto rounded-lg border border-border focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+            >
                 <table className="w-full border-collapse text-[13px]">
                     <thead className="sticky top-0 z-10 bg-paper">
                         <tr>
@@ -568,7 +573,12 @@ const renderRichTextBlock = (block: any, t: (key: string) => string) => {
     if (block.type === 'table' && Array.isArray(block.headers) && Array.isArray(block.rows)) {
         const rows = block.rows.slice(0, 12).map((row: any) => (Array.isArray(row) ? row : Object.values(row || {})));
         return (
-            <div className="overflow-x-auto">
+            <div
+                tabIndex={0}
+                role="region"
+                aria-label={typeof block.title === 'string' && block.title.trim() ? block.title : t('widgets.tableRegion')}
+                className="overflow-x-auto focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+            >
                 <table className="w-full border-collapse text-[13px]">
                     <thead><tr>{block.headers.map((header: any, index: number) => <th key={index} className="border-b border-border px-[9px] py-[7px] text-left text-muted-foreground">{String(header)}</th>)}</tr></thead>
                     <tbody>{rows.map((row: any[], rowIndex: number) => <tr key={rowIndex}>{row.map((cell, cellIndex) => <td key={cellIndex} className="border-b border-muted px-[9px] py-[7px]">{String(cell ?? '')}</td>)}</tr>)}</tbody>

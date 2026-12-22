@@ -116,4 +116,46 @@ describe('WidgetRenderer chart replay', () => {
         const firstBodyRow = screen.getAllByRole('row')[1];
         expect(firstBodyRow).toHaveTextContent('公司 12');
     });
+
+    it('renders focusable labeled region wrappers for TableWidget and rich_text tables', () => {
+        const { rerender } = render(
+            <WidgetRenderer
+                widget={{
+                    widget_id: 'table-a11y',
+                    kind: 'table',
+                    title: '分品类明细',
+                    columns: [
+                        { key: 'category', label: '品类' },
+                        { key: 'sales', label: '销售额' },
+                    ],
+                    data: [{ category: '电子产品', sales: 486 }],
+                }}
+            />,
+        );
+
+        const tableRegion = screen.getByRole('region', { name: '分品类明细' });
+        expect(tableRegion).toHaveAttribute('tabindex', '0');
+        expect(tableRegion).toHaveClass('focus-visible:outline-2', 'focus-visible:outline-offset-2', 'focus-visible:outline-brand');
+
+        rerender(
+            <WidgetRenderer
+                widget={{
+                    widget_id: 'rich-text-table-a11y',
+                    kind: 'rich_text',
+                    title: '分析摘要',
+                    data: [
+                        {
+                            type: 'table',
+                            headers: ['区域', '同比'],
+                            rows: [['华东', '+6.2%']],
+                        },
+                    ],
+                }}
+            />,
+        );
+
+        const richTextRegion = screen.getByRole('region', { name: '数据表格' });
+        expect(richTextRegion).toHaveAttribute('tabindex', '0');
+        expect(richTextRegion).toHaveClass('focus-visible:outline-2', 'focus-visible:outline-offset-2', 'focus-visible:outline-brand');
+    });
 });
