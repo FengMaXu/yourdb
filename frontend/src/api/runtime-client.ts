@@ -459,13 +459,29 @@ export async function getTranscriptViaRuntime(sessionId: string): Promise<Runtim
   return (envelope.response as unknown as { messages: RuntimeTranscriptMessage[] }).messages;
 }
 
-export interface RuntimeSessionState {
-  readonly messages: RuntimeTranscriptMessage[];
+export interface RuntimeSessionRunState {
   readonly inProgressRun: { readonly runId: string; readonly startedAt: number } | null;
   readonly pendingClarification: { readonly clarificationId: string; readonly question: string; readonly options: string[] } | null;
   readonly eventSequence: number;
   /** The server instance that issued eventSequence. */
   readonly eventInstance?: string;
+}
+
+export interface RuntimeSessionState extends RuntimeSessionRunState {
+  readonly messages: RuntimeTranscriptMessage[];
+}
+
+/** Lightweight check for what is still in progress in a session without loading its transcript. */
+export async function getSessionRunStateViaRuntime(sessionId: string): Promise<RuntimeSessionRunState> {
+  const envelope = await getRuntimeClient().dispatch({ type: "session.state", sessionId });
+  if (envelope.response.type !== "session.state.result") throw new Error("UNEXPECTED_RESPONSE");
+  const response = envelope.response as unknown as Partial<RuntimeSessionRunState>;
+  return {
+    inProgressRun: response.inProgressRun ?? null,
+    pendingClarification: response.pendingClarification ?? null,
+    eventSequence: response.eventSequence ?? 0,
+    ...(response.eventInstance ? { eventInstance: response.eventInstance } : {}),
+  };
 }
 
 /** The transcript plus what is still in progress: a running run and the clarification it waits on. */

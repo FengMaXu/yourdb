@@ -93,7 +93,7 @@ const DarkCodeBlock: React.FC<{ code: string }> = ({ code }) => {
                 <tbody>
                     {lines.map((line, i) => (
                         <tr key={i}>
-                            <td className="w-10 min-w-10 bg-black/10 pr-2.5 pl-3 text-right align-top text-muted-foreground select-none">{i + 1}</td>
+                            <td className="w-10 min-w-10 bg-black/10 pr-2.5 pl-3 text-right align-top text-ink-panel-muted select-none">{i + 1}</td>
                             <td className="px-3.5 whitespace-pre text-border-strong">{line || ' '}</td>
                         </tr>
                     ))}

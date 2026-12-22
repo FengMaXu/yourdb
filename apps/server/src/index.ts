@@ -229,11 +229,15 @@ async function assertSessionPathAccess(
   relativePath: string,
 ): Promise<void> {
   if (!authorizeSession) return;
-  const parts = relativePath.replaceAll("\\", "/").split("/").filter(Boolean);
+  const normalized = path.posix.normalize(relativePath.replaceAll("\\", "/"));
+  if (!normalized || normalized === "." || normalized === ".." || normalized.startsWith("../") || normalized.startsWith("/")) {
+    throw new Error("SESSION_ACCESS_DENIED");
+  }
+  const parts = normalized.split("/").filter(Boolean);
   // Session-scoped artifacts are addressed as <sessionId>/<path>. A path with
   // a second segment is never treated as a root-relative escape when an
   // authoritative SessionDirectory is available.
-  if (parts.length >= 2 && !(await authorizeSession(userId, parts[0]))) throw new Error("SESSION_ACCESS_DENIED");
+  if (parts.length >= 2 && !(await authorizeSession(userId, parts[0]!))) throw new Error("SESSION_ACCESS_DENIED");
 }
 
 function safeUploadFileName(fileName: string): string {

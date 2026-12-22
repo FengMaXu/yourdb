@@ -124,6 +124,53 @@ describe("WorkspaceStore", () => {
     await rm(root, { recursive: true, force: true });
   });
 
+  it("blocks normalized, nested, and audit private paths across all operations", async () => {
+    const root = await mkdtemp(join(tmpdir(), "data-agent-workspace-private-"));
+    const outside = await mkdtemp(join(tmpdir(), "data-agent-workspace-upload-src-"));
+    const store = new WorkspaceStore(root);
+    await mkdir(join(root, ".data-agent-private"), { recursive: true });
+    await mkdir(join(root, "session-a", ".data-agent-private"), { recursive: true });
+    await writeFile(join(root, ".data-agent-private", "audit-marker.txt"), "secret-root", "utf8");
+    await writeFile(join(root, "session-a", ".data-agent-private", "session-marker.txt"), "secret-session", "utf8");
+    await writeFile(join(root, "events.audit.log"), "audit-data", "utf8");
+    await writeFile(join(root, "public.txt"), "public-data", "utf8");
+    const uploadSource = join(outside, "source.txt");
+    await writeFile(uploadSource, "upload-data", "utf8");
+
+    const privatePaths = [
+      ".data-agent-private",
+      "./.data-agent-private/audit-marker.txt",
+      "sub/../.data-agent-private/audit-marker.txt",
+      "session-a/.data-agent-private/session-marker.txt",
+      "events.audit.log",
+      "sub/../events.audit.log",
+    ];
+
+    for (const target of privatePaths) {
+      await expect(store.read(target)).rejects.toThrow("PRIVATE_WORKSPACE_PATH");
+      await expect(store.readBytes(target)).rejects.toThrow("PRIVATE_WORKSPACE_PATH");
+      await expect(store.readRange(target)).rejects.toThrow("PRIVATE_WORKSPACE_PATH");
+      await expect(store.sha256(target)).rejects.toThrow("PRIVATE_WORKSPACE_PATH");
+      await expect(store.write(target, "overwrite")).rejects.toThrow("PRIVATE_WORKSPACE_PATH");
+      await expect(store.writeBytes(target, Uint8Array.from([1]))).rejects.toThrow("PRIVATE_WORKSPACE_PATH");
+      await expect(store.writeStream(target, async (write) => write("overwrite"))).rejects.toThrow("PRIVATE_WORKSPACE_PATH");
+      await expect(store.upload(uploadSource, target)).rejects.toThrow("PRIVATE_WORKSPACE_PATH");
+      await expect(store.copy("public.txt", target)).rejects.toThrow("PRIVATE_WORKSPACE_PATH");
+      await expect(store.copy(target, "leaked.txt")).rejects.toThrow("PRIVATE_WORKSPACE_PATH");
+      await expect(store.promote("public.txt", target)).rejects.toThrow("PRIVATE_WORKSPACE_PATH");
+      await expect(store.promote(target, "leaked.txt")).rejects.toThrow("PRIVATE_WORKSPACE_PATH");
+      await expect(store.delete(target)).rejects.toThrow("PRIVATE_WORKSPACE_PATH");
+    }
+
+    expect(await readFile(join(root, ".data-agent-private", "audit-marker.txt"), "utf8")).toBe("secret-root");
+    expect(await readFile(join(root, "session-a", ".data-agent-private", "session-marker.txt"), "utf8")).toBe("secret-session");
+    expect(await readFile(join(root, "events.audit.log"), "utf8")).toBe("audit-data");
+    expect(existsSync(join(root, "leaked.txt"))).toBe(false);
+
+    await rm(root, { recursive: true, force: true });
+    await rm(outside, { recursive: true, force: true });
+  });
+
   it("restricts delete to regular non-protected files and rejects directories, root, and symlinks", async () => {
     const root = await mkdtemp(join(tmpdir(), "data-agent-workspace-delete-"));
     const outside = await mkdtemp(join(tmpdir(), "data-agent-workspace-delete-outside-"));
@@ -138,12 +185,16 @@ describe("WorkspaceStore", () => {
       await writeFile(join(root, "session.audit.log"), "audit", "utf8");
       await writeFile(join(outside, "external.txt"), "keep", "utf8");
 
-      // Directories and workspace root must not be deleted
+      // Directories (including those containing protected files) and workspace root must not be deleted
       await expect(store.delete("reports")).rejects.toThrow("WORKSPACE_DELETE_NOT_FILE");
       await expect(store.delete("reports/")).rejects.toThrow("WORKSPACE_DELETE_NOT_FILE");
+      await expect(store.delete("nested")).rejects.toThrow("WORKSPACE_DELETE_NOT_FILE");
       await expect(store.delete(".")).rejects.toThrow("WORKSPACE_DELETE_NOT_FILE");
+      await expect(store.delete("./")).rejects.toThrow("WORKSPACE_DELETE_NOT_FILE");
+      await expect(store.delete("sub/..")).rejects.toThrow("WORKSPACE_DELETE_NOT_FILE");
       await expect(store.delete("")).rejects.toThrow("WORKSPACE_DELETE_NOT_FILE");
       expect(existsSync(join(root, "reports", "q4.md"))).toBe(true);
+      expect(existsSync(join(root, "nested", ".data-agent-private", "token.json"))).toBe(true);
       expect(existsSync(join(root, "note.txt"))).toBe(true);
 
       // Protected paths must be rejected and preserved

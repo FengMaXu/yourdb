@@ -28,6 +28,11 @@ vi.mock('../../api/runtime-client', () => ({
     steerAgentViaRuntime: runtimeMocks.steerAgentViaRuntime,
     stopAgentViaRuntime: vi.fn(),
     getRuntimeClient: vi.fn(() => ({ dispatch: vi.fn() })),
+    getSessionRunStateViaRuntime: vi.fn(async () => ({
+        inProgressRun: null,
+        pendingClarification: null,
+        eventSequence: 0,
+    })),
     getSessionStateViaRuntime: vi.fn(async () => ({
         messages: [{ id: 'u1', role: 'user', content: 'Revenue overview' }],
         inProgressRun: null,

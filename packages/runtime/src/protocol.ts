@@ -25,6 +25,7 @@ import type { ApplicationCommandHost, ApplicationEventFilter, EventReplay } from
 import type { TranscriptMessage } from "./facets/transcript.js";
 import { readBoundedFile } from "./bounded-read.js";
 import { ensureSampleDatabase } from "./sample-database.js";
+import { validateSqliteDatabasePath, type SqlitePathPolicy } from "./sqlite-path-policy.js";
 import type { McpPluginPort } from "./tools/mcp-plugins.js";
 import { asRecord } from "./primitives.js";
 
@@ -90,6 +91,8 @@ export class DataAgentRuntime implements ApplicationCommandHost {
   savedModelProfile?: (context: RequestContext) => Promise<Record<string, unknown>>;
   /** Where the demo database is created; without it `db.sample` is unavailable. */
   sampleDatabaseRoot?: string;
+  /** Confinement policy for SQLite database paths saved via `config.save`. */
+  sqlitePolicy?: SqlitePathPolicy;
   /** Host callback for capability controllers after config changes. */
   onConfigSaved?: (config: Record<string, unknown>, context: RequestContext) => void | Promise<void>;
   /** The host's MCP plugin supervisor; without one, plugin settings are only stored. */
@@ -162,10 +165,11 @@ export class DataAgentRuntime implements ApplicationCommandHost {
     context: RequestContext,
   ): Promise<DataAgentResponseEnvelope> {
     this.assertContext(context);
-    if (context.sessionId) {
-      const owner = this.sessionOwners.get(context.sessionId);
+    const effectiveSessionId = context.sessionId ?? command.sessionId;
+    if (effectiveSessionId) {
+      const owner = this.sessionOwners.get(effectiveSessionId);
       if (owner && owner !== context.userId) throw new DataAgentRuntimeError("SESSION_ACCESS_DENIED", "Session belongs to another user");
-      this.sessionOwners.set(context.sessionId, context.userId);
+      this.sessionOwners.set(effectiveSessionId, context.userId);
     }
 
     if (command.protocolVersion !== ProtocolVersion) {
@@ -179,9 +183,12 @@ export class DataAgentRuntime implements ApplicationCommandHost {
     if (command.command.type === "workspace.list" || command.command.type === "workspace.read" || command.command.type === "workspace.write" || command.command.type === "workspace.delete") {
       if (!this.workspace) throw new DataAgentRuntimeError("INVALID_COMMAND", "Workspace is not configured");
       this.workspace.assertAccess(context);
+      if (context.host === "web" && !effectiveSessionId) {
+        throw new DataAgentRuntimeError("INVALID_CONTEXT", "Workspace commands require a session");
+      }
       if (command.command.type === "workspace.list") {
-        if (!context.sessionId) throw new DataAgentRuntimeError("INVALID_CONTEXT", "Workspace file listing requires a session workspace");
-        const scopedWorkspace = await this.workspace.scoped(context.sessionId);
+        if (!effectiveSessionId) throw new DataAgentRuntimeError("INVALID_CONTEXT", "Workspace file listing requires a session workspace");
+        const scopedWorkspace = await this.workspace.scoped(effectiveSessionId);
         const artifacts = await scopedWorkspace.listArtifacts();
         return {
           protocolVersion: ProtocolVersion,
@@ -196,7 +203,7 @@ export class DataAgentRuntime implements ApplicationCommandHost {
       }
       if (command.command.type === "workspace.read") {
         try {
-          const targetWorkspace = context.sessionId ? await this.workspace.scoped(context.sessionId) : this.workspace;
+          const targetWorkspace = effectiveSessionId ? await this.workspace.scoped(effectiveSessionId) : this.workspace;
           const result = await targetWorkspace.readRange(command.command.path, {
             ...(command.command.startLine !== undefined ? { startLine: command.command.startLine } : {}),
             ...(command.command.endLine !== undefined ? { endLine: command.command.endLine } : {}),
@@ -208,14 +215,14 @@ export class DataAgentRuntime implements ApplicationCommandHost {
         }
       }
       if (command.command.type === "workspace.delete") {
-        if (!context.sessionId) throw new DataAgentRuntimeError("INVALID_CONTEXT", "Workspace file deletion requires a session workspace");
-        const scopedWorkspace = await this.workspace.scoped(context.sessionId);
+        if (!effectiveSessionId) throw new DataAgentRuntimeError("INVALID_CONTEXT", "Workspace file deletion requires a session workspace");
+        const scopedWorkspace = await this.workspace.scoped(effectiveSessionId);
         await scopedWorkspace.delete(command.command.path);
         return { protocolVersion: ProtocolVersion, requestId: command.requestId, response: { type: "workspace.result", operation: "delete", path: command.command.path } };
       }
-      const targetWorkspace = context.sessionId ? await this.workspace.scoped(context.sessionId) : this.workspace;
+      const targetWorkspace = effectiveSessionId ? await this.workspace.scoped(effectiveSessionId) : this.workspace;
       await targetWorkspace.write(command.command.path, command.command.content);
-      this.emit({ protocolVersion: ProtocolVersion, sequence: this.nextSequence++, requestId: command.requestId, ...(context.sessionId ? { sessionId: context.sessionId } : {}), timestamp: Date.now(), event: { type: "workspace.artifact.created", path: command.command.path, kind: "file" } }, context.userId);
+      this.emit({ protocolVersion: ProtocolVersion, sequence: this.nextSequence++, requestId: command.requestId, ...(effectiveSessionId ? { sessionId: effectiveSessionId } : {}), timestamp: Date.now(), event: { type: "workspace.artifact.created", path: command.command.path, kind: "file" } }, context.userId);
       return { protocolVersion: ProtocolVersion, requestId: command.requestId, response: { type: "workspace.result", operation: "write", path: command.command.path } };
     }
 
@@ -280,7 +287,8 @@ export class DataAgentRuntime implements ApplicationCommandHost {
       try {
         const database = ensureSampleDatabase(this.sampleDatabaseRoot);
         await this.saveSettings({ driver: "sqlite", database }, context);
-        return { protocolVersion: ProtocolVersion, requestId: command.requestId, response: { type: "test.result", success: true, message: "已连接示例销售库", details: { database } } };
+        const details = context.host === "web" ? { database: path.basename(database) } : { database };
+        return { protocolVersion: ProtocolVersion, requestId: command.requestId, response: { type: "test.result", success: true, message: "已连接示例销售库", details } };
       } catch (error) {
         return { protocolVersion: ProtocolVersion, requestId: command.requestId, response: { type: "test.result", success: false, message: `示例库创建失败: ${error instanceof Error ? error.message : String(error)}` } };
       }
@@ -367,6 +375,22 @@ export class DataAgentRuntime implements ApplicationCommandHost {
       }
       const result = await this.mcpSupervisor.restart((command.command as { name: string }).name);
       return { protocolVersion: ProtocolVersion, requestId: command.requestId, response: { type: "mcp.server.restart.result", ok: result.ok } };
+    }
+    if (command.command.type === "session.state") {
+      if (!this.agent) throw new DataAgentRuntimeError("INVALID_COMMAND", "SESSION_STATE_NOT_CONFIGURED");
+      const agentContext = { sessionId: command.command.sessionId, userId: context.userId };
+      // Read the cursor first: events after it are delivered to a resuming client, so nothing between is lost.
+      const eventSequence = this.nextSequence - 1;
+      const execution = await this.agent.getExecutionSnapshot?.(agentContext);
+      const current = execution?.current;
+      const pending = this.clarifications.pendingFor(command.command.sessionId);
+      return { protocolVersion: ProtocolVersion, requestId: command.requestId, response: {
+        type: "session.state.result",
+        inProgressRun: current ? { runId: current.id, startedAt: current.startedAt } : null,
+        pendingClarification: pending ? { clarificationId: pending.clarificationId, question: pending.question, options: [...pending.options] } : null,
+        eventSequence,
+        eventInstance: this.instanceId,
+      } };
     }
     if (command.command.type === "session.transcript") {
       if (!this.agent?.getTranscript) throw new DataAgentRuntimeError("INVALID_COMMAND", "SESSION_TRANSCRIPT_NOT_CONFIGURED");
@@ -559,6 +583,13 @@ export class DataAgentRuntime implements ApplicationCommandHost {
     const next: Record<string, unknown> = { ...current, ...patch };
     if (context.host === "electron") {
       for (const field of DESKTOP_SECRET_CONFIG_FIELDS) delete next[field];
+    }
+    if (next.driver === "sqlite" && ("driver" in patch || "database" in patch) && this.sqlitePolicy) {
+      try {
+        next.database = validateSqliteDatabasePath(next.database, this.sqlitePolicy);
+      } catch (error) {
+        throw new DataAgentRuntimeError("INVALID_COMMAND", error instanceof Error ? error.message : String(error));
+      }
     }
     await this.metadata!.setConfig("ui.settings", next);
     const pythonConfig = asRecord(patch.python_runtime);

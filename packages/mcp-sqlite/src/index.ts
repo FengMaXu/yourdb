@@ -1,3 +1,5 @@
+import { lstatSync, realpathSync } from "node:fs";
+import path from "node:path";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
@@ -7,13 +9,103 @@ export const DATABASE_MCP_CONTRACT_VERSION = 1;
 const DEFAULT_PREVIEW_LIMIT = 20;
 const MAX_PREVIEW_LIMIT = 10_000;
 const FORBIDDEN_SQL = /\b(drop|truncate|delete|insert|update|alter|grant|revoke|call|replace|attach|detach|vacuum|pragma)\b/i;
+const SQLITE_FORBIDDEN_MESSAGE = "SQLITE_DATABASE_PATH_FORBIDDEN: SQLite database path is not allowed";
+
+export function parseSqlitePathList(value: string | undefined): string[] | undefined {
+  if (!value) return undefined;
+  const entries = value
+    .split(path.delimiter)
+    .map((entry) => entry.trim())
+    .filter(Boolean)
+    .map((entry) => path.resolve(entry));
+  return entries.length > 0 ? entries : undefined;
+}
+
+function normalizeForComparison(filePath: string): string {
+  return process.platform === "win32" ? filePath.toLowerCase() : filePath;
+}
+
+function resolveCanonicalPath(targetPath: string): string {
+  const resolved = path.resolve(targetPath);
+  try {
+    return realpathSync(resolved);
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException | undefined)?.code;
+    if (code !== "ENOENT" && code !== "ENOTDIR") {
+      throw new Error(SQLITE_FORBIDDEN_MESSAGE);
+    }
+    try {
+      if (lstatSync(resolved).isSymbolicLink()) {
+        throw new Error(SQLITE_FORBIDDEN_MESSAGE);
+      }
+    } catch (statError) {
+      if (statError instanceof Error && statError.message === SQLITE_FORBIDDEN_MESSAGE) throw statError;
+    }
+    const trailing: string[] = [];
+    let current = resolved;
+    while (true) {
+      const parent = path.dirname(current);
+      if (parent === current) return path.join(current, ...trailing);
+      trailing.unshift(path.basename(current));
+      current = parent;
+      try {
+        return path.join(realpathSync(current), ...trailing);
+      } catch (ancestorError) {
+        const ancestorCode = (ancestorError as NodeJS.ErrnoException | undefined)?.code;
+        if (ancestorCode !== "ENOENT" && ancestorCode !== "ENOTDIR") {
+          throw new Error(SQLITE_FORBIDDEN_MESSAGE);
+        }
+      }
+    }
+  }
+}
+
+function isWithinOrEqual(target: string, root: string): boolean {
+  const rel = path.relative(normalizeForComparison(root), normalizeForComparison(target));
+  return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
+}
+
+function isStrictlyWithin(target: string, root: string): boolean {
+  const rel = path.relative(normalizeForComparison(root), normalizeForComparison(target));
+  return rel !== "" && !rel.startsWith("..") && !path.isAbsolute(rel);
+}
+
+function assertSqlitePathAllowed(
+  databasePath: string,
+  allowedRoots?: readonly string[],
+  deniedPaths?: readonly string[],
+): string {
+  if (allowedRoots === undefined && (!deniedPaths || deniedPaths.length === 0)) {
+    return databasePath;
+  }
+  const canonicalTarget = resolveCanonicalPath(databasePath);
+  if (deniedPaths) {
+    for (const denied of deniedPaths) {
+      if (isWithinOrEqual(canonicalTarget, resolveCanonicalPath(denied))) {
+        throw new Error(SQLITE_FORBIDDEN_MESSAGE);
+      }
+    }
+  }
+  if (allowedRoots !== undefined) {
+    const allowed = allowedRoots.some((root) => isStrictlyWithin(canonicalTarget, resolveCanonicalPath(root)));
+    if (!allowed) {
+      throw new Error(SQLITE_FORBIDDEN_MESSAGE);
+    }
+  }
+  return canonicalTarget;
+}
 
 function readonlySql(sql: string): { allowed: true } | { allowed: false; reason: string } {
   if (FORBIDDEN_SQL.test(sql)) return { allowed: false, reason: "Statement contains a high-risk SQL operation" };
   if (sql.includes(";")) return { allowed: false, reason: "Multiple SQL statements are not supported" };
   return { allowed: true };
 }
-export interface SqliteServerOptions { databasePath: string; maxPreviewRows?: number }
+export interface SqliteServerOptions {
+  databasePath: string;
+  maxPreviewRows?: number;
+  allowedRoots?: readonly string[];
+  deniedPaths?: readonly string[];
+}
 
 function forbiddenSql(reason: string) {
   const message = `${reason}. Only read-only SELECT/WITH queries are supported; rewrite the request without write operations or multiple statements.`;
@@ -48,7 +140,10 @@ function readStatement(db: DatabaseSync, sql: string): StatementSync {
  * read-only, so no statement can change it whatever passes the SQL guard.
  */
 export function createSqliteServer(options: SqliteServerOptions) {
-  const db = new DatabaseSync(options.databasePath, { readOnly: true });
+  const allowedRoots = options.allowedRoots ?? parseSqlitePathList(process.env.DATA_AGENT_SQLITE_ALLOWED_DIRS);
+  const deniedPaths = options.deniedPaths ?? parseSqlitePathList(process.env.DATA_AGENT_SQLITE_DENIED_PATHS);
+  const resolvedDatabasePath = assertSqlitePathAllowed(options.databasePath, allowedRoots, deniedPaths);
+  const db = new DatabaseSync(resolvedDatabasePath, { readOnly: true });
   const maxRows = Math.min(options.maxPreviewRows ?? MAX_PREVIEW_LIMIT, MAX_PREVIEW_LIMIT);
 
   const server = new McpServer(

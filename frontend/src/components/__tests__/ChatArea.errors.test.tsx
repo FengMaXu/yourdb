@@ -7,6 +7,15 @@ const runtimeMocks = vi.hoisted(() => ({
     steerAgentViaRuntime: vi.fn(),
     stopAgentViaRuntime: vi.fn(),
     getTranscriptViaRuntime: vi.fn(async () => []),
+    getSessionRunStateViaRuntime: vi.fn(async (): Promise<{
+        inProgressRun: unknown;
+        pendingClarification: { clarificationId: string; question: string; options: string[] } | null;
+        eventSequence: number;
+    }> => ({
+        inProgressRun: null,
+        pendingClarification: null,
+        eventSequence: 0,
+    })),
     getSessionStateViaRuntime: vi.fn(async (): Promise<{
         messages: unknown[];
         inProgressRun: unknown;
@@ -182,8 +191,7 @@ describe('ChatArea error handling', () => {
     });
 
     it('shows inline error alert when clarification submission fails', async () => {
-        runtimeMocks.getSessionStateViaRuntime.mockResolvedValueOnce({
-            messages: [],
+        runtimeMocks.getSessionRunStateViaRuntime.mockResolvedValueOnce({
             inProgressRun: null,
             pendingClarification: {
                 clarificationId: 'clar-1',

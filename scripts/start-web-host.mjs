@@ -20,7 +20,7 @@ const pythonExecutable = process.env.DATA_AGENT_PYTHON ?? (existsSync(packedPyth
 
 const { createDataAgentApplication } = await import(toUrl(path.join(root, "packages/runtime/dist/index.js")));
 const { createRuntimeServer } = await import(toUrl(path.join(root, "apps/server/dist/index.js")));
-const { createConfiguredQueryExecutor } = await import(toUrl(path.join(root, "packages/database/dist/index.js")));
+const { createConfiguredQueryExecutor, resolveWebHostSqlitePolicy } = await import(toUrl(path.join(root, "packages/database/dist/index.js")));
 const { createHostTesters } = await import(toUrl(path.join(root, "apps/server/dist/host-testers.js")));
 const { createMcpPluginSupervisor, databaseHostServer } = await import(toUrl(path.join(root, "packages/mcp-plugins/dist/index.js")));
 
@@ -30,10 +30,13 @@ const databaseServers = {
   sqlite: { command: process.execPath, args: [path.join(root, "packages", "mcp-sqlite", "dist", "cli.js")] },
 };
 
+const sqlitePolicy = resolveWebHostSqlitePolicy(dataDir, process.env);
+
 let application;
 const queryExecutor = createConfiguredQueryExecutor({
   readSettings: () => application.getConfig("ui.settings"),
   servers: databaseServers,
+  sqlitePolicy,
 });
 const resolveQueryExecutor = () => queryExecutor.resolve();
 
@@ -44,6 +47,7 @@ application = await createDataAgentApplication({
   builtinKnowledgeRoots,
   pythonExecutable,
   queryExecutor: resolveQueryExecutor,
+  sqlitePolicy,
   // Enable bounded reviewer and authorized knowledge exploration. SQL exploration
   // remains unavailable until the host supplies a database-enforced scoped executor.
   enableSubagents: true,
@@ -67,7 +71,7 @@ application = await createDataAgentApplication({
   packagedRoot,
   skillRoots,
 });
-application.setHostTesters(createHostTesters({ databaseServers }));
+application.setHostTesters(createHostTesters({ databaseServers, sqlitePolicy }));
 application.setMcpPlugins(createMcpPluginSupervisor({
   readConfig: () => application.getConfig("mcp.config"),
   writeConfig: (config) => application.setConfig("mcp.config", config),

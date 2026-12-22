@@ -4,11 +4,12 @@ import { toast as notify } from 'sonner';
 import {
     type SessionSnapshotMessage,
 } from '../api/client';
-import { createTaskWithIdViaRuntime, getTranscriptViaRuntime, prepareSessionViaRuntime, subscribeRuntimeEvents } from '../api/runtime-client';
+import { createTaskWithIdViaRuntime, getSessionStateViaRuntime, prepareSessionViaRuntime, subscribeRuntimeEvents, type RuntimeSessionState, type RuntimeTranscriptMessage } from '../api/runtime-client';
 import { createSessionViaRuntime, deleteSessionViaRuntime, deleteTaskViaRuntime, listSessionsViaRuntime, listTasksViaRuntime, renameSessionViaRuntime, renameTaskViaRuntime } from '../api/runtime-client';
 import { translate, useLanguage } from '../context/LanguageContext';
 import { cleanSessionTitle } from '../utils/session-title';
 import { getErrorMessage } from '../utils/errors';
+import { DEFAULT_TRANSCRIPT_CACHE_LIMIT, deleteCachedTranscripts, setCachedTranscript, touchCachedTranscript } from './transcript-cache';
 
 export interface Task {
     id: string;
@@ -29,15 +30,30 @@ const CURRENT_SESSION_STORAGE_KEY = 'data-agent:current-session';
 const DEFAULT_TASK_NAMES = new Set(['New task', 'New Task', translate('zh', 'task.new')]);
 const DEFAULT_SESSION_NAMES = new Set(['New session', 'New Session', translate('zh', 'session.new')]);
 
-type SessionTranscriptStore = Record<string, SessionSnapshotMessage[]>;
+type SessionTranscriptStore = Map<string, SessionSnapshotMessage[]>;
 type SessionAttachedFilesStore = Record<string, string[]>;
 
-interface SessionContextType {
+export interface InitialSessionState {
+    readonly sessionId: string;
+    readonly state: RuntimeSessionState;
+}
+
+function normalizeTranscriptMessages(messages: RuntimeTranscriptMessage[]): SessionSnapshotMessage[] {
+    return messages.map((message) => ({
+        ...message,
+        role: message.role === 'agent' ? 'agent' : 'user',
+        visitedStages: message.visitedStages || [],
+    }));
+}
+
+export interface SessionContextType {
     tasks: Task[];
     sessions: Session[];
     currentTask: Task | null;
     currentSession: Session | null;
     currentTranscript: SessionSnapshotMessage[];
+    /** Full run state fetched when SessionProvider loaded the active session from the server, or null on cached switches. */
+    initialSessionState?: InitialSessionState | null;
     attachedFiles: string[];
     loadError: string | null;
     retryLoad: () => void;
@@ -94,7 +110,13 @@ function writeCurrentSessionId(sessionId: string) {
     else window.localStorage.removeItem(CURRENT_SESSION_STORAGE_KEY);
 }
 
-export function SessionProvider({ children }: { children: ReactNode }) {
+export function SessionProvider({
+    children,
+    transcriptCacheLimit = DEFAULT_TRANSCRIPT_CACHE_LIMIT,
+}: {
+    children: ReactNode;
+    transcriptCacheLimit?: number;
+}) {
     const { t } = useLanguage();
     const [isLoaded, setIsLoaded] = useState(false);
     const [loadError, setLoadError] = useState<string | null>(null);
@@ -105,11 +127,14 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     const [sessions, setSessions] = useState<Session[]>([]);
     const [currentTaskId, setCurrentTaskId] = useState('');
     const [currentSessionId, setCurrentSessionId] = useState('');
-    const [transcriptsBySession, setTranscriptsBySession] = useState<SessionTranscriptStore>({});
+    const [transcriptsBySession, setTranscriptsBySession] = useState<SessionTranscriptStore>(() => new Map());
+    const [initialSessionState, setInitialSessionState] = useState<InitialSessionState | null>(null);
     const [attachedFilesBySession, setAttachedFilesBySession] = useState<SessionAttachedFilesStore>({});
     const [runActivity, setRunActivity] = useState<RunActivity | null>(null);
     const titleSaveRequestedRef = useRef<Set<string>>(new Set());
     const sessionNamesRef = useRef<Record<string, string>>({});
+    const switchRequestSeqRef = useRef(0);
+    const pendingLoadSessionIdRef = useRef<string | null>(null);
 
     const showErrorToast = useCallback((prefix: string, error: unknown) => {
         const detail = getErrorMessage(error, '');
@@ -175,22 +200,32 @@ export function SessionProvider({ children }: { children: ReactNode }) {
                         || null
                     : null;
 
-                let transcripts: SessionTranscriptStore = {};
+                let transcripts: SessionTranscriptStore = new Map();
+                let loadedInitialState: InitialSessionState | null = null;
                 const attached: SessionAttachedFilesStore = {};
                 if (selectedSession) {
-                    const transcriptMessages = await getTranscriptViaRuntime(selectedSession.id);
+                    const sessionState = await getSessionStateViaRuntime(selectedSession.id);
                     if (cancelled) return;
-                    transcripts = { [selectedSession.id]: transcriptMessages.map((message) => ({
-                        ...message,
-                        role: message.role === 'agent' ? 'agent' : 'user',
-                        visitedStages: message.visitedStages || [],
-                    })) };
+                    const normalizedMessages = normalizeTranscriptMessages(sessionState.messages);
+                    transcripts = setCachedTranscript(
+                        new Map(),
+                        selectedSession.id,
+                        normalizedMessages,
+                        selectedSession.id,
+                        transcriptCacheLimit,
+                    );
+                    loadedInitialState = {
+                        sessionId: selectedSession.id,
+                        state: { ...sessionState, messages: normalizedMessages },
+                    };
                     warmSession(selectedSession.id);
                 }
 
                 setTasks(loadedTasks);
                 setFoundNoTasks(loadedTasks.length === 0);
                 setSessions(loadedSessions);
+                switchRequestSeqRef.current += 1;
+                pendingLoadSessionIdRef.current = null;
                 selectionSeqRef.current += 1;
                 currentTaskIdRef.current = selectedTask?.id || '';
                 currentSessionIdRef.current = selectedSession?.id || '';
@@ -199,6 +234,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
                 writeCurrentTaskId(selectedTask?.id || '');
                 writeCurrentSessionId(selectedSession?.id || '');
                 setTranscriptsBySession(transcripts);
+                setInitialSessionState(loadedInitialState);
                 setAttachedFilesBySession(attached);
                 setLoadError(null);
             } catch (error) {
@@ -215,7 +251,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         return () => {
             cancelled = true;
         };
-    }, [loadAttempt, t, toSession, toTask, warmSession]);
+    }, [loadAttempt, t, toSession, toTask, transcriptCacheLimit, warmSession]);
 
     /*
      * Conversations also change outside this view: a phone through Feishu or WeChat, or another
@@ -261,12 +297,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
             if (!sessionId || (type !== 'agent.message_started' && type !== 'agent.completed')) return;
             if (!sessionsRef.current.some((session) => session.id === sessionId)) scheduleRefresh();
             if (type === 'agent.completed' && sessionId !== currentSessionIdRef.current) {
-                setTranscriptsBySession((prev) => {
-                    if (prev[sessionId] === undefined) return prev;
-                    const next = { ...prev };
-                    delete next[sessionId];
-                    return next;
-                });
+                setTranscriptsBySession((prev) => deleteCachedTranscripts(prev, [sessionId]));
             }
             seq += 1;
             setRunActivity({ sessionId, phase: type === 'agent.completed' ? 'finished' : 'started', seq });
@@ -287,7 +318,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     );
 
     const currentTranscript = useMemo(
-        () => currentSession ? transcriptsBySession[currentSession.id] || [] : [],
+        () => currentSession ? transcriptsBySession.get(currentSession.id) || [] : [],
         [currentSession, transcriptsBySession],
     );
     const attachedFiles = useMemo(
@@ -296,6 +327,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     );
 
     const setSelection = useCallback((taskId: string, sessionId: string): number => {
+        switchRequestSeqRef.current += 1;
+        pendingLoadSessionIdRef.current = null;
         selectionSeqRef.current += 1;
         currentTaskIdRef.current = taskId;
         currentSessionIdRef.current = sessionId;
@@ -324,7 +357,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
                 createdAt: new Date(created.createdAt ?? Date.now()).toISOString(),
             };
             setSessions((prev) => [session, ...prev.filter((item) => item.id !== session.id)]);
-            setTranscriptsBySession((prev) => ({ ...prev, [session.id]: [] }));
+            setTranscriptsBySession((prev) => setCachedTranscript(prev, session.id, [], session.id, transcriptCacheLimit));
+            setInitialSessionState(null);
             setAttachedFilesBySession((prev) => ({ ...prev, [session.id]: [] }));
             setSelection(session.taskId, session.id);
             warmSession(session.id);
@@ -334,7 +368,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
             showErrorToast(t('session.createFailed'), error);
             return false;
         }
-    }, [defaultSessionName, setSelection, showErrorToast, t, warmSession]);
+    }, [defaultSessionName, setSelection, showErrorToast, t, transcriptCacheLimit, warmSession]);
 
     const createSession = useCallback(async (taskId = currentTask?.id || ''): Promise<boolean> => {
         if (!taskId) return false;
@@ -372,24 +406,60 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     }, [createTask, foundNoTasks]);
 
 
+    const loadUncachedSession = useCallback((
+        sessionId: string,
+        options: { selectOnLoad: boolean },
+    ) => {
+        const requestSeq = ++switchRequestSeqRef.current;
+        pendingLoadSessionIdRef.current = sessionId;
+        void getSessionStateViaRuntime(sessionId).then((sessionState) => {
+            if (switchRequestSeqRef.current !== requestSeq) return;
+            pendingLoadSessionIdRef.current = null;
+            if (!sessionsRef.current.some((item) => item.id === sessionId)) return;
+            const normalizedMessages = normalizeTranscriptMessages(sessionState.messages);
+            setTranscriptsBySession((prev) => setCachedTranscript(
+                prev,
+                sessionId,
+                normalizedMessages,
+                sessionId,
+                transcriptCacheLimit,
+            ));
+            setInitialSessionState({
+                sessionId,
+                state: { ...sessionState, messages: normalizedMessages },
+            });
+            if (options.selectOnLoad) {
+                selectSession(sessionId);
+            }
+        }).catch((error: unknown) => {
+            if (switchRequestSeqRef.current !== requestSeq) return;
+            pendingLoadSessionIdRef.current = null;
+            console.warn('Failed to load session:', error);
+            showErrorToast(t('session.switchFailed'), error);
+        });
+    }, [selectSession, showErrorToast, t, transcriptCacheLimit]);
+
+    const activateAutoSwitchedSession = useCallback((nextSession: Session): number => {
+        const expectedSelectionSeq = setSelection(nextSession.taskId, nextSession.id);
+        warmSession(nextSession.id);
+        if (!transcriptsBySession.has(nextSession.id)) {
+            loadUncachedSession(nextSession.id, { selectOnLoad: false });
+        } else {
+            setTranscriptsBySession((prev) => touchCachedTranscript(prev, nextSession.id, nextSession.id, transcriptCacheLimit));
+        }
+        return expectedSelectionSeq;
+    }, [loadUncachedSession, setSelection, transcriptCacheLimit, transcriptsBySession, warmSession]);
+
     const switchSession = useCallback((sessionId: string) => {
         if (!sessions.some((session) => session.id === sessionId)) return;
-        if (transcriptsBySession[sessionId] === undefined) {
-            void getTranscriptViaRuntime(sessionId).then((transcriptMessages) => {
-                setTranscriptsBySession((prev) => ({ ...prev, [sessionId]: transcriptMessages.map((message) => ({
-                    ...message,
-                    role: message.role === 'agent' ? 'agent' : 'user',
-                    visitedStages: message.visitedStages || [],
-                })) }));
-                selectSession(sessionId);
-            }).catch((error: unknown) => {
-                console.warn('Failed to load session:', error);
-                showErrorToast(t('session.switchFailed'), error);
-            });
+        if (!transcriptsBySession.has(sessionId)) {
+            loadUncachedSession(sessionId, { selectOnLoad: true });
             return;
         }
+        setTranscriptsBySession((prev) => touchCachedTranscript(prev, sessionId, sessionId, transcriptCacheLimit));
+        setInitialSessionState(null);
         selectSession(sessionId);
-    }, [selectSession, sessions, showErrorToast, t, transcriptsBySession]);
+    }, [loadUncachedSession, selectSession, sessions, transcriptCacheLimit, transcriptsBySession]);
 
     const switchTask = useCallback((taskId: string) => {
         if (!tasks.some((task) => task.id === taskId)) return;
@@ -405,20 +475,19 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         const targetIndex = sessions.findIndex((session) => session.id === sessionId);
         if (targetIndex === -1) return;
         const target = sessions[targetIndex];
-        const previousTranscript = transcriptsBySession[sessionId];
+        const previousTranscript = transcriptsBySession.get(sessionId);
         const previousAttached = attachedFilesBySession[sessionId];
         const previousTaskId = currentTaskIdRef.current;
         const previousSessionId = currentSessionIdRef.current;
         const wasCurrentSession = sessionId === previousSessionId;
 
         const nextSessions = sessions.filter((session) => session.id !== sessionId);
+        if (pendingLoadSessionIdRef.current === sessionId) {
+            switchRequestSeqRef.current += 1;
+            pendingLoadSessionIdRef.current = null;
+        }
         setSessions((prev) => prev.filter((session) => session.id !== sessionId));
-        setTranscriptsBySession((prev) => {
-            if (prev[sessionId] === undefined) return prev;
-            const next = { ...prev };
-            delete next[sessionId];
-            return next;
-        });
+        setTranscriptsBySession((prev) => deleteCachedTranscripts(prev, [sessionId]));
         setAttachedFilesBySession((prev) => {
             if (prev[sessionId] === undefined) return prev;
             const next = { ...prev };
@@ -428,24 +497,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         let expectedSelectionSeq: number | null = null;
         if (wasCurrentSession) {
             const next = nextSessions.find((session) => session.taskId === target.taskId);
+            setInitialSessionState(null);
             if (next) {
-                expectedSelectionSeq = setSelection(next.taskId, next.id);
-                warmSession(next.id);
-                if (transcriptsBySession[next.id] === undefined) {
-                    void getTranscriptViaRuntime(next.id).then((transcriptMessages) => {
-                        setTranscriptsBySession((prev) => ({
-                            ...prev,
-                            [next.id]: transcriptMessages.map((message) => ({
-                                ...message,
-                                role: message.role === 'agent' ? 'agent' : 'user',
-                                visitedStages: message.visitedStages || [],
-                            })),
-                        }));
-                    }).catch((error: unknown) => {
-                        console.warn('Failed to load session:', error);
-                        showErrorToast(t('session.switchFailed'), error);
-                    });
-                }
+                expectedSelectionSeq = activateAutoSwitchedSession(next);
             } else {
                 expectedSelectionSeq = setSelection(previousTaskId, '');
             }
@@ -460,7 +514,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
             });
             if (previousTranscript !== undefined) {
                 setTranscriptsBySession((prev) => (
-                    prev[sessionId] === undefined ? { ...prev, [sessionId]: previousTranscript } : prev
+                    prev.has(sessionId)
+                        ? prev
+                        : setCachedTranscript(prev, sessionId, previousTranscript, currentSessionIdRef.current, transcriptCacheLimit)
                 ));
             }
             if (previousAttached !== undefined) {
@@ -477,7 +533,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
             }
             showErrorToast(t('session.deleteFailed'), error);
         });
-    }, [attachedFilesBySession, sessions, setSelection, showErrorToast, t, transcriptsBySession, warmSession]);
+    }, [activateAutoSwitchedSession, attachedFilesBySession, sessions, setSelection, showErrorToast, t, transcriptCacheLimit, transcriptsBySession]);
 
     const deleteTask = useCallback((taskId: string) => {
         const targetTaskIndex = tasks.findIndex((task) => task.id === taskId);
@@ -494,8 +550,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         const removedTranscripts: Array<[string, SessionSnapshotMessage[]]> = [];
         const removedAttached: Array<[string, string[]]> = [];
         for (const id of removedSessionIds) {
-            if (transcriptsBySession[id] !== undefined) {
-                removedTranscripts.push([id, transcriptsBySession[id]]);
+            const cached = transcriptsBySession.get(id);
+            if (cached !== undefined) {
+                removedTranscripts.push([id, cached]);
             }
             if (attachedFilesBySession[id] !== undefined) {
                 removedAttached.push([id, attachedFilesBySession[id]]);
@@ -507,19 +564,13 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
         const nextTasks = tasks.filter((task) => task.id !== taskId);
         const nextSessions = sessions.filter((session) => session.taskId !== taskId);
+        if (pendingLoadSessionIdRef.current && removedSessionIds.has(pendingLoadSessionIdRef.current)) {
+            switchRequestSeqRef.current += 1;
+            pendingLoadSessionIdRef.current = null;
+        }
         setTasks((prev) => prev.filter((task) => task.id !== taskId));
         setSessions((prev) => prev.filter((session) => session.taskId !== taskId));
-        setTranscriptsBySession((prev) => {
-            let changed = false;
-            const next = { ...prev };
-            for (const id of removedSessionIds) {
-                if (id in next) {
-                    delete next[id];
-                    changed = true;
-                }
-            }
-            return changed ? next : prev;
-        });
+        setTranscriptsBySession((prev) => deleteCachedTranscripts(prev, removedSessionIds));
         setAttachedFilesBySession((prev) => {
             let changed = false;
             const next = { ...prev };
@@ -533,10 +584,14 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         });
         let expectedSelectionSeq: number | null = null;
         if (wasCurrentTask) {
+            setInitialSessionState(null);
             const nextTask = nextTasks[0] || null;
             const nextSession = nextTask ? nextSessions.find((session) => session.taskId === nextTask.id) || null : null;
-            expectedSelectionSeq = setSelection(nextTask?.id || '', nextSession?.id || '');
-            if (nextSession) warmSession(nextSession.id);
+            if (nextSession) {
+                expectedSelectionSeq = activateAutoSwitchedSession(nextSession);
+            } else {
+                expectedSelectionSeq = setSelection(nextTask?.id || '', '');
+            }
         }
         void deleteTaskViaRuntime(taskId).catch((error: unknown) => {
             console.warn('Failed to delete task:', error);
@@ -559,9 +614,11 @@ export function SessionProvider({ children }: { children: ReactNode }) {
             }
             if (removedTranscripts.length > 0) {
                 setTranscriptsBySession((prev) => {
-                    const next = { ...prev };
+                    let next = prev;
                     for (const [id, messages] of removedTranscripts) {
-                        if (next[id] === undefined) next[id] = messages;
+                        if (!next.has(id)) {
+                            next = setCachedTranscript(next, id, messages, currentSessionIdRef.current, transcriptCacheLimit);
+                        }
                     }
                     return next;
                 });
@@ -584,7 +641,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
             }
             showErrorToast(t('task.deleteFailed'), error);
         });
-    }, [attachedFilesBySession, sessions, setSelection, showErrorToast, t, tasks, transcriptsBySession, warmSession]);
+    }, [activateAutoSwitchedSession, attachedFilesBySession, sessions, setSelection, showErrorToast, t, tasks, transcriptCacheLimit, transcriptsBySession]);
 
     const updateTaskName = useCallback((taskId: string, name: string) => {
         const previousName = tasksRef.current.find((task) => task.id === taskId)?.name;
@@ -615,7 +672,13 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     }, [defaultSessionName, showErrorToast, t]);
 
     const setCurrentTranscript = useCallback((sessionId: string, messages: SessionSnapshotMessage[]) => {
-        setTranscriptsBySession((prev) => ({ ...prev, [sessionId]: messages }));
+        setTranscriptsBySession((prev) => setCachedTranscript(
+            prev,
+            sessionId,
+            messages,
+            currentSessionIdRef.current,
+            transcriptCacheLimit,
+        ));
         const sessionName = sessionNamesRef.current[sessionId];
         const isUntitled = DEFAULT_SESSION_NAMES.has(sessionName);
         const firstUserMessage = messages.find((message) => message.role === 'user');
@@ -638,7 +701,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
                 updateTaskName(parentTask.id, title);
             }
         }
-    }, [defaultTaskName, updateTaskName]);
+    }, [defaultTaskName, transcriptCacheLimit, updateTaskName]);
 
     const setAttachedFiles = useCallback((
         files: string[] | ((prev: string[]) => string[]),
@@ -675,6 +738,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     const isFileAttached = useCallback((filePath: string) => attachedFiles.includes(filePath), [attachedFiles]);
 
     const contextValue = useMemo<SessionContextType>(() => ({
+        initialSessionState,
         tasks,
         sessions,
         currentTask,
@@ -698,6 +762,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         isFileAttached,
         runActivity,
     }), [
+        initialSessionState,
         tasks,
         sessions,
         currentTask,

@@ -19,7 +19,7 @@ import {
     type AgentProgressStage,
     type AgentTerminalReason,
 } from '../api/client';
-import { answerClarificationViaRuntime, getSessionStateViaRuntime, getTranscriptViaRuntime, steerAgentViaRuntime, stopAgentViaRuntime, type RuntimeResyncReason, type RuntimeSessionState } from '../api/runtime-client';
+import { answerClarificationViaRuntime, getSessionRunStateViaRuntime, getSessionStateViaRuntime, getTranscriptViaRuntime, steerAgentViaRuntime, stopAgentViaRuntime, type RuntimeResyncReason, type RuntimeSessionState } from '../api/runtime-client';
 import { attachRunViaRuntime, sendChatViaRuntime, type ChatStreamOptions, type RuntimeChatHandle } from '../api/chat-events';
 import { isModelNotConfiguredError } from './ModelSetupPrompt';
 import { getErrorMessage } from '../utils/errors';
@@ -393,11 +393,13 @@ function areToolListsEqual(prev: ToolData[], next: ToolData[]): boolean {
 interface ActiveChatAreaProps extends ChatAreaProps {
     activeTask: Task;
     activeSession: Session;
+    initialSessionState?: RuntimeSessionState | null;
 }
 
 const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
     activeTask: currentTask,
     activeSession: currentSession,
+    initialSessionState = null,
     onUpdateTools,
     onOpenToolPanel,
     onToggleToolPanel,
@@ -466,6 +468,10 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
     const streamHandleRef = useRef<RuntimeChatHandle | null>(null);
     const isRestoringRef = useRef(false);
     const prevSetupDoneRef = useRef(setupDone);
+    const initialSessionStateRef = useRef<RuntimeSessionState | null>(initialSessionState);
+    initialSessionStateRef.current = initialSessionState;
+    const appliedInitialStateRef = useRef<RuntimeSessionState | null>(null);
+    const applyServerSessionStateRef = useRef<(sessionId: string, state: RuntimeSessionState, replaceMessages: boolean) => void>(() => undefined);
 
     // Focus the composer as soon as onboarding finishes and unlocks the chat input.
     useEffect(() => {
@@ -529,31 +535,59 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
     const followedRunEndRef = useRef<{ sessionId: string; at: number } | null>(null);
 
     /**
-     * Reads the session's state on the server and, when a run is in progress there, shows what it has
-     * committed and follows the rest live; a clarification it waits on is shown either way.
-     * Nothing happens once `superseded` says the view moved on or a stream is already followed.
+     * Applies a full session snapshot/run state from the server: shows any pending clarification
+     * and, when a run is in progress, attaches to its event stream.
      */
-    const resumeServerRun = (sessionId: string, superseded: () => boolean) => {
-        void getSessionStateViaRuntime(sessionId).then((state) => {
-            if (superseded() || currentSessionIdRef.current !== sessionId || streamHandleRef.current) return;
-            const clarification = state.pendingClarification ? {
-                clarification_id: state.pendingClarification.clarificationId,
-                question: state.pendingClarification.question,
-                options: state.pendingClarification.options,
-            } : undefined;
-            if (!state.inProgressRun) {
-                if (clarification) dispatchRun({ type: 'clarification_requested', request: clarification });
-                return;
-            }
-            const runId = state.inProgressRun.runId;
+    const applyServerSessionState = (sessionId: string, state: RuntimeSessionState, replaceMessages: boolean) => {
+        const clarification = state.pendingClarification ? {
+            clarification_id: state.pendingClarification.clarificationId,
+            question: state.pendingClarification.question,
+            options: state.pendingClarification.options,
+        } : undefined;
+        if (replaceMessages) {
             replaceWithSnapshot(state.messages);
             dirtyTranscriptRef.current = false;
             setCurrentTranscriptRef.current(sessionId, state.messages);
-            dispatchRun({ type: 'run_started' });
+        }
+        if (!state.inProgressRun) {
             if (clarification) dispatchRun({ type: 'clarification_requested', request: clarification });
-            followRun(sessionId, (onEvent, onError, onFinish, streamSessionId, stream) => (
-                attachRunViaRuntime(runId, { sequence: state.eventSequence, ...(state.eventInstance ? { instance: state.eventInstance } : {}) }, onEvent, onError, onFinish, streamSessionId, stream)
-            ), true);
+            return;
+        }
+        const runId = state.inProgressRun.runId;
+        dispatchRun({ type: 'run_started' });
+        if (clarification) dispatchRun({ type: 'clarification_requested', request: clarification });
+        followRun(sessionId, (onEvent, onError, onFinish, streamSessionId, stream) => (
+            attachRunViaRuntime(runId, { sequence: state.eventSequence, ...(state.eventInstance ? { instance: state.eventInstance } : {}) }, onEvent, onError, onFinish, streamSessionId, stream)
+        ), true);
+    };
+
+    /**
+     * Checks the session's lightweight run state on the server and, only when a run is in progress,
+     * fetches the full transcript snapshot and follows the rest live; a pending clarification is
+     * shown either way. Nothing happens once `superseded` says the view moved on or a stream is
+     * already followed.
+     */
+    applyServerSessionStateRef.current = applyServerSessionState;
+
+    const resumeServerRun = (sessionId: string, superseded: () => boolean) => {
+        void getSessionRunStateViaRuntime(sessionId).then(async (runState) => {
+            if (superseded() || currentSessionIdRef.current !== sessionId || streamHandleRef.current) return;
+            if (!runState.inProgressRun) {
+                if (runState.pendingClarification) {
+                    dispatchRun({
+                        type: 'clarification_requested',
+                        request: {
+                            clarification_id: runState.pendingClarification.clarificationId,
+                            question: runState.pendingClarification.question,
+                            options: runState.pendingClarification.options,
+                        },
+                    });
+                }
+                return;
+            }
+            const fullState = await getSessionStateViaRuntime(sessionId);
+            if (superseded() || currentSessionIdRef.current !== sessionId || streamHandleRef.current) return;
+            applyServerSessionState(sessionId, fullState, true);
         }).catch((error) => console.error('Failed to read the session state', error));
     };
 
@@ -574,10 +608,18 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
             onUpdateToolsRef.current?.([]);
         }
 
-        // A run may still be going (or waiting on a clarification): resume following it.
+        // A run may still be going (or waiting on a clarification): consume freshly fetched state
+        // directly when SessionProvider just loaded this session, or probe lightweight session.state.
         const sessionId = currentSession.id;
         let superseded = false;
-        resumeServerRun(sessionId, () => superseded);
+        const initial = initialSessionStateRef.current;
+        if (initial) {
+            appliedInitialStateRef.current = initial;
+            applyServerSessionState(sessionId, initial, false);
+        } else {
+            appliedInitialStateRef.current = null;
+            resumeServerRun(sessionId, () => superseded);
+        }
         return () => {
             superseded = true;
             if (dirtyTranscriptRef.current) {
@@ -586,6 +628,13 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
             }
         };
     }, [currentSession.id, replaceWithSnapshot]);
+
+    useEffect(() => {
+        if (!initialSessionState || appliedInitialStateRef.current === initialSessionState) return;
+        if (currentSessionIdRef.current !== currentSession.id || streamHandleRef.current) return;
+        appliedInitialStateRef.current = initialSessionState;
+        applyServerSessionStateRef.current(currentSession.id, initialSessionState, true);
+    }, [currentSession.id, initialSessionState]);
 
     // A run this view did not follow (a phone through a message channel, another window) began or
     // ended in the open session: follow it as on opening the session, or load what it committed.
@@ -1702,11 +1751,21 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
 };
 
 const ChatArea: React.FC<ChatAreaProps> = (props) => {
-    const { currentTask, currentSession, createSession, createTask, loadError, retryLoad } = useSession();
+    const { currentTask, currentSession, initialSessionState, createSession, createTask, loadError, retryLoad } = useSession();
     const { t } = useLanguage();
 
     if (currentTask && currentSession) {
-        return <ActiveChatArea {...props} activeTask={currentTask} activeSession={currentSession} />;
+        const matchedInitialState = initialSessionState?.sessionId === currentSession.id
+            ? initialSessionState.state
+            : null;
+        return (
+            <ActiveChatArea
+                {...props}
+                activeTask={currentTask}
+                activeSession={currentSession}
+                initialSessionState={matchedInitialState}
+            />
+        );
     }
 
     return (
