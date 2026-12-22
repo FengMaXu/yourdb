@@ -1,5 +1,5 @@
 import { createReadStream } from "node:fs";
-import { lstat, mkdir, open, readFile, readdir, realpath, rename, rm, stat } from "node:fs/promises";
+import { lstat, mkdir, open, readFile, readdir, realpath, rename, rm, stat, unlink } from "node:fs/promises";
 import { createHash, randomUUID } from "node:crypto";
 import path from "node:path";
 import { boundTextByLines, type BoundedReadResult, type LineRange } from "./bounded-read.js";
@@ -104,7 +104,26 @@ export class WorkspaceStore {
   async write(relativePath: string, content: string): Promise<void> {
     await this.writeStream(relativePath, async (write) => { await write(content); });
   }
-  async delete(relativePath: string): Promise<void> { this.assertReadable(relativePath); await rm(await this.safeExisting(relativePath), { force: true, recursive: true }); }
+  async delete(relativePath: string): Promise<void> {
+    this.assertReadable(relativePath);
+    const lexicalTarget = this.resolve(relativePath);
+    const root = await realpath(this.root);
+    const lexicalInfo = await lstat(lexicalTarget);
+    if (lexicalInfo.isSymbolicLink() || !lexicalInfo.isFile()) {
+      throw new Error("WORKSPACE_DELETE_NOT_FILE");
+    }
+    const target = await this.safeExisting(relativePath);
+    const canonicalRelative = path.relative(root, target).split(path.sep).join("/");
+    if (!canonicalRelative || canonicalRelative === ".") {
+      throw new Error("WORKSPACE_DELETE_NOT_FILE");
+    }
+    this.assertReadable(canonicalRelative);
+    const targetInfo = await lstat(target);
+    if (targetInfo.isSymbolicLink() || !targetInfo.isFile()) {
+      throw new Error("WORKSPACE_DELETE_NOT_FILE");
+    }
+    await unlink(target);
+  }
   async upload(sourcePath: string, relativePath: string): Promise<WorkspaceArtifact> {
     await this.writeStream(relativePath, async (write) => {
       for await (const chunk of createReadStream(sourcePath)) await write(chunk);

@@ -4,6 +4,7 @@ import { useState } from 'react';
 import type { RuntimeWorkspaceFile } from '../../api/runtime-client';
 
 const mocks = vi.hoisted(() => ({
+    currentSession: { id: 'session-1', taskId: 'task-1', name: 'Q4 Revenue', createdAt: '' },
     files: [] as RuntimeWorkspaceFile[],
     listWorkspaceFilesViaRuntime: vi.fn(),
     deleteWorkspaceFileViaRuntime: vi.fn(),
@@ -38,7 +39,7 @@ vi.mock('../../hooks/useSession', () => ({
     useSession: () => {
         const [attachedFiles, setAttachedFiles] = useState<string[]>(['reports/q4_sales_report.md']);
         return {
-            currentSession: { id: 'session-1', taskId: 'task-1', name: 'Q4 Revenue', createdAt: '' },
+            currentSession: mocks.currentSession,
             attachedFiles,
             setAttachedFiles,
             toggleAttachedFile: (filePath: string) => {
@@ -64,6 +65,7 @@ const renderDrawer = (onClose = vi.fn()) => {
 describe('WorkspaceFilesDrawer', () => {
     beforeEach(() => {
         const now = Date.now();
+        mocks.currentSession = { id: 'session-1', taskId: 'task-1', name: 'Q4 Revenue', createdAt: '' };
         mocks.files = [
             { path: 'dashboards/monthly_sales_dashboard.html', size: 49_152, modifiedAt: now - 120_000 },
             { path: 'reports/q4_sales_report.md', size: 14_336, modifiedAt: now - 300_000 },
@@ -154,5 +156,121 @@ describe('WorkspaceFilesDrawer', () => {
             expect(mocks.deleteWorkspaceFileViaRuntime).toHaveBeenCalledWith('reports/q4_sales_report.md', 'session-1');
             expect(screen.queryByText('q4_sales_report.md')).not.toBeInTheDocument();
         });
+    });
+
+    it('clears stale files and pending delete dialog immediately when switching sessions while the new session list is delayed', async () => {
+        const now = Date.now();
+        const sessionAFiles: RuntimeWorkspaceFile[] = [
+            { path: 'reports/shared.md', size: 1024, modifiedAt: now - 60_000 },
+            { path: 'session_a_only.txt', size: 512, modifiedAt: now - 120_000 },
+        ];
+        const sessionBFiles: RuntimeWorkspaceFile[] = [
+            { path: 'reports/shared.md', size: 2048, modifiedAt: now - 30_000 },
+            { path: 'session_b_only.csv', size: 4096, modifiedAt: now - 45_000 },
+        ];
+
+        let resolveSessionB!: (files: RuntimeWorkspaceFile[]) => void;
+        const sessionBPromise = new Promise<RuntimeWorkspaceFile[]>((resolve) => {
+            resolveSessionB = resolve;
+        });
+
+        mocks.currentSession = { id: 'session-a', taskId: 'task-1', name: 'Session A', createdAt: '' };
+        mocks.listWorkspaceFilesViaRuntime.mockImplementation(async (sessionId: string) => {
+            if (sessionId === 'session-a') return [...sessionAFiles];
+            if (sessionId === 'session-b') return sessionBPromise;
+            return [];
+        });
+        mocks.deleteWorkspaceFileViaRuntime.mockReset().mockResolvedValue(undefined);
+
+        const onClose = vi.fn();
+        const { rerender } = renderDrawer(onClose);
+
+        // Session A files load and are visible
+        expect(await screen.findByText('shared.md')).toBeInTheDocument();
+        expect(screen.getByText('session_a_only.txt')).toBeInTheDocument();
+
+        // Open delete confirmation for session A's shared.md
+        const sharedRowA = screen.getByText('shared.md').closest('li') as HTMLElement;
+        fireEvent.click(within(sharedRowA).getByRole('button', { name: 'Delete shared.md' }));
+        expect(await screen.findByRole('dialog')).toBeInTheDocument();
+
+        // Switch to session B while session B's list request is still pending
+        mocks.currentSession = { id: 'session-b', taskId: 'task-1', name: 'Session B', createdAt: '' };
+        rerender(
+            <LanguageProvider>
+                <WorkspaceFilesDrawer onClose={onClose} />
+            </LanguageProvider>,
+        );
+
+        // Session A's files and delete dialog must disappear immediately so nothing can be deleted under session B's ID
+        expect(screen.queryByText('shared.md')).not.toBeInTheDocument();
+        expect(screen.queryByText('session_a_only.txt')).not.toBeInTheDocument();
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+        expect(screen.getByText('Loading…')).toBeInTheDocument();
+        expect(mocks.deleteWorkspaceFileViaRuntime).not.toHaveBeenCalled();
+
+        // Once session B's delayed list resolves, session B's files appear and delete uses session-b
+        resolveSessionB([...sessionBFiles]);
+        expect(await screen.findByText('session_b_only.csv')).toBeInTheDocument();
+        expect(screen.getByText('shared.md')).toBeInTheDocument();
+        expect(screen.queryByText('session_a_only.txt')).not.toBeInTheDocument();
+
+        const sharedRowB = screen.getByText('shared.md').closest('li') as HTMLElement;
+        fireEvent.click(within(sharedRowB).getByRole('button', { name: 'Delete shared.md' }));
+        const dialogB = await screen.findByRole('dialog');
+        fireEvent.click(within(dialogB).getByRole('button', { name: 'Delete' }));
+
+        await waitFor(() => {
+            expect(mocks.deleteWorkspaceFileViaRuntime).toHaveBeenCalledTimes(1);
+            expect(mocks.deleteWorkspaceFileViaRuntime).toHaveBeenCalledWith('reports/shared.md', 'session-b');
+        });
+    });
+
+    it('ignores delayed list responses from a previous session after switching back', async () => {
+        const now = Date.now();
+        let resolveSessionB!: (files: RuntimeWorkspaceFile[]) => void;
+        const sessionBPromise = new Promise<RuntimeWorkspaceFile[]>((resolve) => {
+            resolveSessionB = resolve;
+        });
+
+        mocks.currentSession = { id: 'session-a', taskId: 'task-1', name: 'Session A', createdAt: '' };
+        mocks.listWorkspaceFilesViaRuntime.mockImplementation(async (sessionId: string) => {
+            if (sessionId === 'session-a') {
+                return [{ path: 'session_a_file.md', size: 128, modifiedAt: now }];
+            }
+            if (sessionId === 'session-b') {
+                return sessionBPromise;
+            }
+            return [];
+        });
+
+        const onClose = vi.fn();
+        const { rerender } = renderDrawer(onClose);
+        expect(await screen.findByText('session_a_file.md')).toBeInTheDocument();
+
+        // Switch A -> B (B is delayed)
+        mocks.currentSession = { id: 'session-b', taskId: 'task-1', name: 'Session B', createdAt: '' };
+        rerender(
+            <LanguageProvider>
+                <WorkspaceFilesDrawer onClose={onClose} />
+            </LanguageProvider>,
+        );
+        expect(screen.queryByText('session_a_file.md')).not.toBeInTheDocument();
+
+        // Switch B -> A before B resolves
+        mocks.currentSession = { id: 'session-a', taskId: 'task-1', name: 'Session A', createdAt: '' };
+        rerender(
+            <LanguageProvider>
+                <WorkspaceFilesDrawer onClose={onClose} />
+            </LanguageProvider>,
+        );
+        expect(await screen.findByText('session_a_file.md')).toBeInTheDocument();
+
+        // Stale response for session B resolves late -> must be ignored
+        resolveSessionB([{ path: 'stale_session_b_file.csv', size: 256, modifiedAt: now }]);
+        await waitFor(() => {
+            expect(screen.getByText('session_a_file.md')).toBeInTheDocument();
+        });
+        expect(screen.queryByText('stale_session_b_file.csv')).not.toBeInTheDocument();
     });
 });

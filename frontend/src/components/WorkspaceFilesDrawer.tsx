@@ -90,6 +90,18 @@ function resolveScopedDownloadHref(filePath: string, sessionId: string): string 
     return resolveWorkspacePreviewUrl(`/workspace/files/preview?path=${encodeURIComponent(`${sessionId}/${filePath}`)}`, sessionId);
 }
 
+interface SessionFileState {
+    sessionId: string;
+    items: RuntimeWorkspaceFile[];
+    loaded: boolean;
+    loadError: boolean;
+}
+
+interface PendingDeleteTarget {
+    sessionId: string;
+    file: RuntimeWorkspaceFile;
+}
+
 interface WorkspaceFilesDrawerProps {
     onClose: () => void;
 }
@@ -106,41 +118,61 @@ const WorkspaceFilesDrawer: React.FC<WorkspaceFilesDrawerProps> = ({ onClose }) 
     } = useSession();
 
     const sessionId = currentSession?.id ?? '';
-    const [files, setFiles] = useState<RuntimeWorkspaceFile[]>([]);
+    const [sessionState, setSessionState] = useState<SessionFileState>({
+        sessionId: '',
+        items: [],
+        loaded: false,
+        loadError: false,
+    });
     const [activeCategory, setActiveCategory] = useState<WorkspaceFileCategory>('all');
     const [isLoading, setIsLoading] = useState(false);
-    const [loadError, setLoadError] = useState(false);
     const [isUploading, setIsUploading] = useState(false);
     const [uploadError, setUploadError] = useState(false);
     const [deleteError, setDeleteError] = useState(false);
-    const [pendingDelete, setPendingDelete] = useState<RuntimeWorkspaceFile | null>(null);
+    const [pendingDelete, setPendingDelete] = useState<PendingDeleteTarget | null>(null);
     const [isDeleting, setIsDeleting] = useState(false);
     const [isDraggingOver, setIsDraggingOver] = useState(false);
 
     const fileInputRef = useRef<HTMLInputElement>(null);
     const dragDepthRef = useRef(0);
     const fetchSeqRef = useRef(0);
+    const activeSessionIdRef = useRef(sessionId);
+    activeSessionIdRef.current = sessionId;
+
+    const isCurrentSessionState = sessionState.sessionId === sessionId;
+    const files = useMemo(
+        () => (isCurrentSessionState ? sessionState.items : []),
+        [isCurrentSessionState, sessionState.items],
+    );
+    const loadError = isCurrentSessionState ? sessionState.loadError : false;
+    const activePendingDelete = pendingDelete && pendingDelete.sessionId === sessionId ? pendingDelete : null;
+    const isSessionLoading = Boolean(sessionId) && (!isCurrentSessionState || (isLoading && !sessionState.loaded));
 
     const loadFiles = useCallback(async (targetSessionId: string) => {
+        const seq = ++fetchSeqRef.current;
         if (!targetSessionId) {
-            setFiles([]);
+            setSessionState({ sessionId: '', items: [], loaded: true, loadError: false });
             setIsLoading(false);
-            setLoadError(false);
             return;
         }
-        const seq = ++fetchSeqRef.current;
         setIsLoading(true);
-        setLoadError(false);
+        setSessionState((prev) =>
+            prev.sessionId === targetSessionId
+                ? { ...prev, loadError: false }
+                : { sessionId: targetSessionId, items: [], loaded: false, loadError: false },
+        );
         try {
             const list = await listWorkspaceFilesViaRuntime(targetSessionId);
-            if (fetchSeqRef.current !== seq) return;
-            setFiles(list);
+            if (fetchSeqRef.current !== seq || activeSessionIdRef.current !== targetSessionId) return;
+            setSessionState({ sessionId: targetSessionId, items: list, loaded: true, loadError: false });
         } catch (error) {
-            if (fetchSeqRef.current !== seq) return;
+            if (fetchSeqRef.current !== seq || activeSessionIdRef.current !== targetSessionId) return;
             console.error('Failed to load session files:', error);
-            setLoadError(true);
+            setSessionState({ sessionId: targetSessionId, items: [], loaded: true, loadError: true });
         } finally {
-            if (fetchSeqRef.current === seq) setIsLoading(false);
+            if (fetchSeqRef.current === seq && activeSessionIdRef.current === targetSessionId) {
+                setIsLoading(false);
+            }
         }
     }, []);
 
@@ -149,13 +181,18 @@ const WorkspaceFilesDrawer: React.FC<WorkspaceFilesDrawerProps> = ({ onClose }) 
         setUploadError(false);
         setDeleteError(false);
         setPendingDelete(null);
+        setIsDeleting(false);
+        setIsUploading(false);
+        setSessionState({ sessionId, items: [], loaded: false, loadError: false });
         void loadFiles(sessionId);
     }, [loadFiles, sessionId]);
 
     useEffect(() => {
         if (!sessionId) return;
         const handleWorkspaceUpdated = () => {
-            void loadFiles(sessionId);
+            if (activeSessionIdRef.current === sessionId) {
+                void loadFiles(sessionId);
+            }
         };
         window.addEventListener('workspace_updated', handleWorkspaceUpdated);
         return () => window.removeEventListener('workspace_updated', handleWorkspaceUpdated);
@@ -167,26 +204,34 @@ const WorkspaceFilesDrawer: React.FC<WorkspaceFilesDrawerProps> = ({ onClose }) 
     }, [activeCategory, files]);
 
     const handleUploadFiles = useCallback(async (selectedFiles: File[]) => {
-        if (!sessionId || selectedFiles.length === 0 || isUploading) return;
+        const targetSessionId = activeSessionIdRef.current;
+        if (!targetSessionId || selectedFiles.length === 0 || isUploading) return;
         setIsUploading(true);
         setUploadError(false);
         let uploadedAny = false;
         try {
             for (const file of selectedFiles) {
-                await uploadWorkspaceFile(file, sessionId);
+                if (activeSessionIdRef.current !== targetSessionId) break;
+                await uploadWorkspaceFile(file, targetSessionId);
                 uploadedAny = true;
             }
         } catch (error) {
-            console.error('Failed to upload workspace files:', error);
-            setUploadError(true);
+            if (activeSessionIdRef.current === targetSessionId) {
+                console.error('Failed to upload workspace files:', error);
+                setUploadError(true);
+            }
         } finally {
-            setIsUploading(false);
-            if (uploadedAny) {
-                await loadFiles(sessionId);
-                window.dispatchEvent(new CustomEvent('workspace_updated'));
+            if (activeSessionIdRef.current === targetSessionId) {
+                setIsUploading(false);
+                if (uploadedAny) {
+                    await loadFiles(targetSessionId);
+                    if (activeSessionIdRef.current === targetSessionId) {
+                        window.dispatchEvent(new CustomEvent('workspace_updated'));
+                    }
+                }
             }
         }
-    }, [isUploading, loadFiles, sessionId]);
+    }, [isUploading, loadFiles]);
 
     const handleFileInputChange = (event: React.ChangeEvent<HTMLInputElement>) => {
         const selected = event.target.files ? Array.from(event.target.files) : [];
@@ -227,17 +272,17 @@ const WorkspaceFilesDrawer: React.FC<WorkspaceFilesDrawerProps> = ({ onClose }) 
         }
     };
 
-    const handlePreview = (file: RuntimeWorkspaceFile) => {
-        if (!sessionId) return;
+    const handlePreview = (file: RuntimeWorkspaceFile, ownerSessionId: string) => {
+        if (!ownerSessionId || ownerSessionId !== sessionId || activeSessionIdRef.current !== ownerSessionId) return;
         const name = getFileName(file.path);
         const ext = getFileExtension(name);
-        const previewUrl = resolveWorkspacePreviewUrl(file.path, sessionId);
+        const previewUrl = resolveWorkspacePreviewUrl(file.path, ownerSessionId);
         if (previewUrl) openPreview(previewUrl, name, ext);
     };
 
-    const handleDownload = (file: RuntimeWorkspaceFile) => {
-        if (!sessionId) return;
-        const href = resolveScopedDownloadHref(file.path, sessionId);
+    const handleDownload = (file: RuntimeWorkspaceFile, ownerSessionId: string) => {
+        if (!ownerSessionId || ownerSessionId !== sessionId || activeSessionIdRef.current !== ownerSessionId) return;
+        const href = resolveScopedDownloadHref(file.path, ownerSessionId);
         const link = document.createElement('a');
         link.href = href;
         link.download = getFileName(file.path);
@@ -246,24 +291,46 @@ const WorkspaceFilesDrawer: React.FC<WorkspaceFilesDrawerProps> = ({ onClose }) 
         link.remove();
     };
 
+    const handleToggleAttach = (filePath: string, ownerSessionId: string) => {
+        if (!ownerSessionId || ownerSessionId !== sessionId || activeSessionIdRef.current !== ownerSessionId) return;
+        toggleAttachedFile(filePath);
+    };
+
+    const handleRequestDelete = (file: RuntimeWorkspaceFile, ownerSessionId: string) => {
+        if (!ownerSessionId || ownerSessionId !== sessionId || activeSessionIdRef.current !== ownerSessionId) return;
+        setDeleteError(false);
+        setPendingDelete({ sessionId: ownerSessionId, file });
+    };
+
     const handleConfirmDelete = async () => {
-        if (!pendingDelete || !sessionId || isDeleting) return;
-        const targetPath = pendingDelete.path;
+        if (!activePendingDelete || !sessionId || isDeleting) return;
+        const targetSessionId = activePendingDelete.sessionId;
+        const targetPath = activePendingDelete.file.path;
+        if (targetSessionId !== sessionId || activeSessionIdRef.current !== targetSessionId) {
+            setPendingDelete(null);
+            return;
+        }
         setIsDeleting(true);
         setDeleteError(false);
         try {
-            await deleteWorkspaceFileViaRuntime(targetPath, sessionId);
+            await deleteWorkspaceFileViaRuntime(targetPath, targetSessionId);
+            if (activeSessionIdRef.current !== targetSessionId) return;
             if (isFileAttached(targetPath)) {
                 setAttachedFiles(attachedFiles.filter((item) => item !== targetPath));
             }
             setPendingDelete(null);
-            await loadFiles(sessionId);
-            window.dispatchEvent(new CustomEvent('workspace_updated'));
+            await loadFiles(targetSessionId);
+            if (activeSessionIdRef.current === targetSessionId) {
+                window.dispatchEvent(new CustomEvent('workspace_updated'));
+            }
         } catch (error) {
+            if (activeSessionIdRef.current !== targetSessionId) return;
             console.error('Failed to delete workspace file:', error);
             setDeleteError(true);
         } finally {
-            setIsDeleting(false);
+            if (activeSessionIdRef.current === targetSessionId) {
+                setIsDeleting(false);
+            }
         }
     };
 
@@ -369,7 +436,7 @@ const WorkspaceFilesDrawer: React.FC<WorkspaceFilesDrawerProps> = ({ onClose }) 
 
             {/* File list */}
             <div className="scrollable-area flex-1 bg-paper/40">
-                {isLoading && files.length === 0 ? (
+                {isSessionLoading ? (
                     <div className="flex items-center justify-center gap-2 px-4 py-10 text-xs text-muted-foreground">
                         <Loader2 className="size-4 animate-spin" aria-hidden="true" />
                         <span>{t('common.loading')}</span>
@@ -399,6 +466,7 @@ const WorkspaceFilesDrawer: React.FC<WorkspaceFilesDrawerProps> = ({ onClose }) 
                 ) : (
                     <ul className="m-0 list-none divide-y divide-border p-0">
                         {filteredFiles.map((file) => {
+                            const ownerSessionId = sessionState.sessionId;
                             const fileName = getFileName(file.path);
                             const ext = getFileExtension(fileName);
                             const canPreview = PREVIEWABLE_EXTENSIONS.has(ext);
@@ -409,7 +477,7 @@ const WorkspaceFilesDrawer: React.FC<WorkspaceFilesDrawerProps> = ({ onClose }) 
 
                             return (
                                 <li
-                                    key={file.path}
+                                    key={`${ownerSessionId}:${file.path}`}
                                     className="px-4 py-3 transition-colors hover:bg-hover/60"
                                 >
                                     <div className="flex items-start gap-2.5">
@@ -446,7 +514,7 @@ const WorkspaceFilesDrawer: React.FC<WorkspaceFilesDrawerProps> = ({ onClose }) 
                                                     <button
                                                         type="button"
                                                         className="cursor-pointer rounded-md border border-input bg-white px-2 py-0.5 text-[11px] font-medium text-body-strong transition-colors hover:bg-hover focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand"
-                                                        onClick={() => handlePreview(file)}
+                                                        onClick={() => handlePreview(file, ownerSessionId)}
                                                     >
                                                         {t('files.preview')}
                                                     </button>
@@ -454,7 +522,7 @@ const WorkspaceFilesDrawer: React.FC<WorkspaceFilesDrawerProps> = ({ onClose }) 
                                                 <button
                                                     type="button"
                                                     className="cursor-pointer rounded-md border-0 bg-transparent px-2 py-0.5 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand"
-                                                    onClick={() => handleDownload(file)}
+                                                    onClick={() => handleDownload(file, ownerSessionId)}
                                                 >
                                                     {t('files.download')}
                                                 </button>
@@ -467,7 +535,7 @@ const WorkspaceFilesDrawer: React.FC<WorkspaceFilesDrawerProps> = ({ onClose }) 
                                                             ? 'text-brand hover:bg-brand-soft'
                                                             : 'text-muted-foreground hover:bg-hover hover:text-foreground',
                                                     )}
-                                                    onClick={() => toggleAttachedFile(file.path)}
+                                                    onClick={() => handleToggleAttach(file.path, ownerSessionId)}
                                                 >
                                                     <Paperclip className="size-3" aria-hidden="true" />
                                                     <span>{attached ? t('files.detach') : t('files.attach')}</span>
@@ -475,10 +543,7 @@ const WorkspaceFilesDrawer: React.FC<WorkspaceFilesDrawerProps> = ({ onClose }) 
                                                 <button
                                                     type="button"
                                                     className="ml-auto inline-flex size-6 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-muted-foreground transition-colors hover:bg-destructive-soft hover:text-destructive focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand"
-                                                    onClick={() => {
-                                                        setDeleteError(false);
-                                                        setPendingDelete(file);
-                                                    }}
+                                                    onClick={() => handleRequestDelete(file, ownerSessionId)}
                                                     aria-label={t('files.deleteFile').replace('{name}', fileName)}
                                                     title={t('files.delete')}
                                                 >
@@ -503,13 +568,13 @@ const WorkspaceFilesDrawer: React.FC<WorkspaceFilesDrawerProps> = ({ onClose }) 
             )}
 
             {/* Delete confirmation dialog */}
-            <Dialog open={Boolean(pendingDelete)} onOpenChange={(open) => { if (!open && !isDeleting) setPendingDelete(null); }}>
+            <Dialog open={Boolean(activePendingDelete)} onOpenChange={(open) => { if (!open && !isDeleting) setPendingDelete(null); }}>
                 <DialogContent showCloseButton={!isDeleting} className="sm:max-w-[400px]">
                     <DialogHeader>
                         <DialogTitle>{t('common.confirmDeleteTitle')}</DialogTitle>
                         <DialogDescription>
-                            {pendingDelete
-                                ? t('files.confirmDelete').replace('{name}', getFileName(pendingDelete.path))
+                            {activePendingDelete
+                                ? t('files.confirmDelete').replace('{name}', getFileName(activePendingDelete.file.path))
                                 : ''}
                         </DialogDescription>
                     </DialogHeader>
