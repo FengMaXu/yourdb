@@ -60,6 +60,37 @@ describe("resolveRuntimePaths", () => {
     expect(await published?.text()).toBe("value\n1\n");
   });
 
+  it("isolates workspace .html, .htm, and .svg protocol responses with security headers", async () => {
+    let handler: ((request: { url: string }) => Promise<Response>) | undefined;
+    await registerApplicationProtocol({
+      handle: async (_scheme, next) => { handler = next; },
+      unhandle: () => undefined,
+    }, {
+      writeBytes: async () => undefined,
+      readBytesWithRootFallback: async (relativePath) => new TextEncoder().encode(`body:${relativePath}`),
+    });
+
+    for (const [file, expectedType] of [
+      ["dashboards/report.html", "text/html"],
+      ["legacy.htm", "text/html"],
+      ["charts/sales.svg", "image/svg+xml"],
+    ] as const) {
+      const response = await handler?.({ url: `data-agent://workspace/workspace/files/preview?path=${encodeURIComponent(file)}` });
+      expect(response?.status).toBe(200);
+      expect(response?.headers.get("content-type")).toContain(expectedType);
+      expect(response?.headers.get("x-content-type-options")).toBe("nosniff");
+      expect(response?.headers.get("content-security-policy")).toMatch(/\bsandbox\b/);
+      expect(response?.headers.get("content-security-policy")).toContain("default-src 'none'");
+      expect(response?.headers.get("content-disposition")).toContain("attachment; filename=");
+    }
+
+    const pngResponse = await handler?.({ url: "data-agent://workspace/workspace/files/preview?path=charts%2Fplot.png" });
+    expect(pngResponse?.status).toBe(200);
+    expect(pngResponse?.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(pngResponse?.headers.get("content-security-policy")).toMatch(/\bsandbox\b/);
+    expect(pngResponse?.headers.get("content-disposition")).toBeNull();
+  });
+
   it("starts the desktop Application with a workspace and host testers", async () => {
     const root = await mkdtemp(path.join(tmpdir(), "electron-start-"));
     const metadata = new MetadataStore(path.join(root, "metadata", "app.db"));

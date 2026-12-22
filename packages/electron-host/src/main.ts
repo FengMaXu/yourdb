@@ -256,12 +256,54 @@ export async function registerApplicationProtocol(
       const parts = relativePath.replaceAll("\\", "/").split("/").filter(Boolean);
       if (parts.length >= 2 && authorizeSession && !(await authorizeSession("local", parts[0]))) return new Response("Not found", { status: 404 });
       const bytes = await workspace.readBytesWithRootFallback(relativePath);
-      return new Response(Buffer.from(bytes), { headers: { "Content-Type": contentTypeFor(relativePath), "Cache-Control": "no-store" } });
+      const headers: Record<string, string> = {
+        "Content-Type": contentTypeFor(relativePath),
+        "Cache-Control": "no-store",
+        "X-Content-Type-Options": "nosniff",
+        "Content-Security-Policy": WORKSPACE_PROTOCOL_CSP,
+      };
+      if (requiresAttachmentDisposition(relativePath)) {
+        headers["Content-Disposition"] = buildAttachmentDisposition(relativePath);
+      }
+      return new Response(Buffer.from(bytes), { headers });
     } catch {
       return new Response("Not found", { status: 404 });
     }
   });
   return () => protocol.unhandle?.("data-agent");
+}
+
+const WORKSPACE_PROTOCOL_CSP = "sandbox; default-src 'none'";
+const SAFE_INLINE_WORKSPACE_EXTENSIONS = new Set([
+  ".csv",
+  ".json",
+  ".txt",
+  ".log",
+  ".md",
+  ".png",
+  ".jpg",
+  ".jpeg",
+  ".gif",
+  ".webp",
+  ".pdf",
+]);
+
+function requiresAttachmentDisposition(relativePath: string): boolean {
+  const extension = path.extname(relativePath).toLowerCase();
+  return !SAFE_INLINE_WORKSPACE_EXTENSIONS.has(extension);
+}
+
+function buildAttachmentDisposition(relativePath: string): string {
+  const rawName = path.posix.basename(relativePath.replaceAll("\\", "/"));
+  const cleaned = rawName.replace(/[\x00-\x1f\x7f"\\;/]/g, "").trim();
+  const safeName = !cleaned || cleaned === "." || cleaned === ".." ? "download" : cleaned;
+  const asciiOnly = safeName.replace(/[^\x20-\x7e]/g, "_");
+  const extension = path.posix.extname(safeName).replace(/[^\x20-\x7e]/g, "");
+  const asciiStem = asciiOnly.slice(0, asciiOnly.length - extension.length);
+  const asciiFallback = /[A-Za-z0-9]/.test(asciiStem) ? asciiOnly : `download${extension}`;
+  if (asciiFallback === safeName) return `attachment; filename="${asciiFallback}"`;
+  const encoded = encodeURIComponent(safeName).replace(/[!'()*]/g, (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`);
+  return `attachment; filename="${asciiFallback}"; filename*=UTF-8''${encoded}`;
 }
 
 function contentTypeFor(relativePath: string): string {

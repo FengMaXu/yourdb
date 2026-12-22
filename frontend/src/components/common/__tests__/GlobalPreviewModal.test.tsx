@@ -417,3 +417,74 @@ describe('GlobalPreviewModal accessibility and Dialog migration', () => {
         }
     });
 });
+
+describe('GlobalPreviewModal security isolation', () => {
+    beforeEach(() => {
+        localStorage.setItem('app_language', 'en');
+    });
+
+    afterEach(() => {
+        vi.restoreAllMocks();
+    });
+
+    it('renders HTML inside a sandboxed srcDoc iframe and downloads instead of window.open on external action', async () => {
+        vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+            new Response('<!doctype html><html><body><h1>Report</h1></body></html>', {
+                status: 200,
+                headers: {
+                    'content-type': 'text/html; charset=utf-8',
+                    'content-disposition': 'attachment; filename="report.html"',
+                    'content-security-policy': "sandbox; default-src 'none'",
+                    'x-content-type-options': 'nosniff',
+                },
+            }),
+        );
+        const openSpy = vi.spyOn(window, 'open').mockImplementation(() => null);
+        const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
+
+        renderModal('/api/workspace/download?path=session-1%2Freport.html', 'report.html', 'html');
+
+        await waitFor(() => {
+            const iframe = screen.getByTitle('report.html');
+            expect(iframe.tagName).toBe('IFRAME');
+            expect(iframe.getAttribute('sandbox')).toBe('allow-scripts allow-downloads allow-forms allow-popups');
+            expect(iframe.getAttribute('srcdoc')).toContain('<h1>Report</h1>');
+        });
+
+        fireEvent.click(screen.getByRole('button', { name: 'Open in browser' }));
+
+        expect(openSpy).not.toHaveBeenCalled();
+        expect(clickSpy).toHaveBeenCalledTimes(1);
+    });
+
+    it('renders SVG via <img> and downloads instead of window.open on external action', async () => {
+        const openSpy = vi.spyOn(window, 'open').mockImplementation(() => null);
+        const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
+
+        renderModal('/api/workspace/download?path=session-1%2Fchart.svg', 'chart.svg', 'svg');
+
+        const img = await screen.findByAltText('chart.svg');
+        expect(img.tagName).toBe('IMG');
+        expect(img.getAttribute('src')).toBe('/api/workspace/download?path=session-1%2Fchart.svg');
+
+        fireEvent.click(screen.getByRole('button', { name: 'Open in browser' }));
+
+        expect(openSpy).not.toHaveBeenCalled();
+        expect(clickSpy).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps window.open for non-active image previews like PNG', async () => {
+        const openSpy = vi.spyOn(window, 'open').mockImplementation(() => null);
+
+        renderModal('/api/workspace/download?path=session-1%2Fchart.png', 'chart.png', 'png');
+
+        const externalButton = await screen.findByRole('button', { name: 'Open in browser' });
+        fireEvent.click(externalButton);
+
+        expect(openSpy).toHaveBeenCalledWith(
+            '/api/workspace/download?path=session-1%2Fchart.png',
+            '_blank',
+            'noopener,noreferrer',
+        );
+    });
+});
