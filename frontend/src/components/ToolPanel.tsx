@@ -427,13 +427,13 @@ const BasisAuditView: React.FC<{
             <div className="flex flex-col gap-3">
                 {turnSelector}
                 <div className="flex flex-col items-center gap-2 rounded-xl border border-border bg-paper/70 px-4 py-6 text-center text-[12.5px] text-muted-foreground">
-                    <div>{isEn ? 'No SQL or Answer Spec captured for this turn yet.' : '本轮对话未产生数据库查询或结构化口径记录。'}</div>
+                    <div>{t('audit.panel.empty')}</div>
                     <button
                         type="button"
                         onClick={onSwitchToTrace}
                         className="cursor-pointer rounded-md border border-border bg-white px-3 py-1.5 text-[12px] font-medium text-foreground hover:bg-hover"
                     >
-                        {isEn ? 'Inspect Tool Trace' : '查看调用链路详情'}
+                        {t('audit.panel.inspectTrace')}
                     </button>
                 </div>
             </div>
@@ -444,16 +444,16 @@ const BasisAuditView: React.FC<{
         <div className="flex flex-col gap-3">
             {turnSelector}
 
-            {(audit.publicationReceipt || audit.fanoutFinding) && <BasisDisclosureCard audit={audit} isEn={isEn} />}
+            {(audit.publicationReceipt || audit.fanoutFinding) && <BasisDisclosureCard audit={audit} />}
 
             {audit.specItems.length > 0 && (
                 <section className="flex flex-col gap-2">
                     <div className="flex items-center justify-between">
                         <span className="font-mono text-[11px] font-semibold tracking-[0.06em] text-muted-foreground uppercase">
-                            {isEn ? 'Answer Spec Tree' : 'Answer Spec 口径树'}
+                            {t('audit.panel.specTree')}
                         </span>
                         <span className="font-mono text-[11px] text-faint">
-                            {isEn ? `${audit.specItems.length} clauses` : `${audit.specItems.length} 项口径`}
+                            {t('audit.panel.clauses').replace('{count}', String(audit.specItems.length))}
                         </span>
                     </div>
                     <div className="overflow-hidden rounded-xl border border-border bg-white">
@@ -510,7 +510,7 @@ const BasisAuditView: React.FC<{
             {audit.knowledgeEvidence.length > 0 && audit.specItems.length === 0 && (
                 <section className="flex flex-col gap-2">
                     <span className="font-mono text-[11px] font-semibold tracking-[0.06em] text-muted-foreground uppercase">
-                        {isEn ? 'Knowledge Evidence' : '参考文档依据'}
+                        {t('audit.panel.knowledgeEvidence')}
                     </span>
                     <div className="flex flex-col gap-2">
                         {audit.knowledgeEvidence.map((item, idx) => (
@@ -527,7 +527,7 @@ const BasisAuditView: React.FC<{
                 <section className="flex flex-col gap-2">
                     <div className="flex items-center justify-between">
                         <span className="font-mono text-[11px] font-semibold tracking-[0.06em] text-muted-foreground uppercase">
-                            {isEn ? 'Executed SQL' : '执行 SQL 语句'}
+                            {t('audit.panel.executedSql')}
                         </span>
                         {audit.rowCountText && (
                             <span className="font-mono text-[11px] text-muted-foreground">{audit.rowCountText}</span>
@@ -553,7 +553,7 @@ const BasisAuditView: React.FC<{
             {audit.tabularDetails && (
                 <section className="flex flex-col gap-2">
                     <span className="font-mono text-[11px] font-semibold tracking-[0.06em] text-muted-foreground uppercase">
-                        {isEn ? 'Query Output Snapshot' : '查询结果快照'}
+                        {t('audit.panel.outputSnapshot')}
                     </span>
                     <div className="overflow-hidden rounded-xl border border-border bg-white">
                         <TabularDetailsPreview columns={audit.tabularDetails.columns} rows={audit.tabularDetails.rows} />
@@ -565,7 +565,8 @@ const BasisAuditView: React.FC<{
 };
 
 /** What to watch for in this turn: notes for clauses not in the tree, and how many are marked in it. */
-const BasisDisclosureCard: React.FC<{ audit: BasisAuditData; isEn: boolean }> = ({ audit, isEn }) => {
+const BasisDisclosureCard: React.FC<{ audit: BasisAuditData }> = ({ audit }) => {
+    const { t } = useLanguage();
     const flagged = Boolean(audit.publicationReceipt?.disclosed || audit.fanoutFinding);
     const generalLines = [...audit.generalNotes, ...(audit.fanoutFinding ? [audit.fanoutFinding] : [])];
     const notedRows = audit.specItems.filter((item) => (item.notes?.length ?? 0) > 0 || item.status === 'assumed').length;
@@ -586,8 +587,8 @@ const BasisDisclosureCard: React.FC<{ audit: BasisAuditData; isEn: boolean }> = 
                     <ShieldCheck className="size-3.5 text-success" aria-hidden="true" />
                 )}
                 {flagged
-                    ? (isEn ? 'Points to check' : '需要留意')
-                    : (isEn ? 'All clauses verified' : '口径均已核实')}
+                    ? t('audit.panel.pointsToCheck')
+                    : t('audit.panel.allVerified')}
             </span>
             {generalLines.length > 0 && (
                 <ul className="m-0 flex list-disc flex-col gap-0.5 pl-4 leading-[1.5] text-body">
@@ -596,9 +597,7 @@ const BasisDisclosureCard: React.FC<{ audit: BasisAuditData; isEn: boolean }> = 
             )}
             {flagged && notedRows > 0 && (
                 <div className="leading-[1.5] text-muted-foreground">
-                    {isEn
-                        ? `${notedRows} clause${notedRows === 1 ? '' : 's'} below ${notedRows === 1 ? 'is' : 'are'} marked where they apply.`
-                        : `下方口径树中有 ${notedRows} 项已就地标注。`}
+                    {t(notedRows === 1 ? 'audit.panel.notedRowOne' : 'audit.panel.notedRowOther').replace('{count}', String(notedRows))}
                 </div>
             )}
         </div>
@@ -606,8 +605,7 @@ const BasisDisclosureCard: React.FC<{ audit: BasisAuditData; isEn: boolean }> = 
 };
 
 const ToolPanel: React.FC<ToolPanelProps> = ({ tools = [], focusTarget, onClose }) => {
-    const { t, language } = useLanguage();
-    const isEn = language === 'en';
+    const { t } = useLanguage();
     const { copiedKey, copy } = useCopy();
     const contentRef = useRef<HTMLDivElement>(null);
     const [activeTab, setActiveTab] = useState<'basis' | 'trace'>('basis');
@@ -716,13 +714,13 @@ const ToolPanel: React.FC<ToolPanelProps> = ({ tools = [], focusTarget, onClose 
                                 value="basis"
                                 className="h-auto flex-none rounded-none border-0 px-0 py-2.5 text-[12.5px] font-medium text-muted-foreground hover:text-foreground data-active:font-semibold data-active:text-foreground group-data-horizontal/tabs:after:bottom-0 group-data-horizontal/tabs:after:h-0.5"
                             >
-                                {isEn ? 'Basis & Audit' : '口径与依据'}
+                                {t('audit.panel.tabBasis')}
                             </TabsTrigger>
                             <TabsTrigger
                                 value="trace"
                                 className="h-auto flex-none rounded-none border-0 px-0 py-2.5 text-[12.5px] font-medium text-muted-foreground hover:text-foreground data-active:font-semibold data-active:text-foreground group-data-horizontal/tabs:after:bottom-0 group-data-horizontal/tabs:after:h-0.5"
                             >
-                                {isEn ? `Tool Trace (${tools.length})` : `调用链路 (${tools.length})`}
+                                {t('audit.panel.tabTrace').replace('{count}', String(tools.length))}
                             </TabsTrigger>
                         </TabsList>
                     </Tabs>

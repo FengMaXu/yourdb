@@ -47,8 +47,7 @@ const BasisDisclosureFooter: React.FC<BasisDisclosureFooterProps> = ({
     verified = true,
     assumedCount,
 }) => {
-    const { language } = useLanguage();
-    const isEn = language === 'en';
+    const { t } = useLanguage();
 
     const hasAssumptions = declaredFields.length > 0 || (assumedCount ?? 0) > 0;
     // Missing data or a check finding is not an assumption; it still is not "verified".
@@ -75,14 +74,14 @@ const BasisDisclosureFooter: React.FC<BasisDisclosureFooterProps> = ({
                     {hasAssumptions || needsAttention ? (
                         <span className="shrink-0 rounded border border-warning-border bg-warning-soft px-1.5 py-0.5 font-mono text-[10.5px] font-medium text-warning">
                             {assumedCount
-                                ? (isEn ? `${assumedCount} assumed` : `含 ${assumedCount} 项模型假设`)
+                                ? t('audit.footer.assumedCount').replace('{count}', String(assumedCount))
                                 : hasAssumptions
-                                    ? (isEn ? 'Assumed' : '含模型假设')
-                                    : (isEn ? 'Check' : '需留意')}
+                                    ? t('audit.footer.assumed')
+                                    : t('audit.footer.check')}
                         </span>
                     ) : isVerified ? (
                         <span className="shrink-0 rounded border border-success-border bg-success-soft px-1.5 py-0.5 font-mono text-[10.5px] font-medium text-success">
-                            {isEn ? 'Verified' : '已核实'}
+                            {t('audit.footer.verified')}
                         </span>
                     ) : null}
                 </div>
@@ -102,7 +101,7 @@ const BasisDisclosureFooter: React.FC<BasisDisclosureFooterProps> = ({
                         onClick={onOpenAudit}
                         className="order-2 ml-auto shrink-0 cursor-pointer border-0 bg-transparent p-0 font-mono text-[11.5px] font-medium text-brand hover:underline focus-visible:rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand min-[721px]:order-3 min-[721px]:ml-0"
                     >
-                        {isEn ? 'Basis & SQL ->' : '口径与 SQL 依据 →'}
+                        {t('audit.footer.openAudit')}
                     </button>
                 )}
             </div>
@@ -112,7 +111,7 @@ const BasisDisclosureFooter: React.FC<BasisDisclosureFooterProps> = ({
                     <details open className="group/disclosure">
                         <summary className="flex cursor-pointer list-none items-center gap-1.5 font-mono text-[11px] font-semibold tracking-[0.06em] text-muted-foreground select-none hover:text-foreground [&::-webkit-details-marker]:hidden">
                             <ChevronDown className="size-3.5 transition-transform group-open/disclosure:rotate-0 -rotate-90" aria-hidden="true" />
-                            <span>{isEn ? '-- DISCLOSURE · Checks & Assumptions' : '-- DISCLOSURE · 披露与数据校验'}</span>
+                            <span>{t('audit.footer.disclosureHeading')}</span>
                         </summary>
                         <div className="mt-1.5 grid gap-1 pl-0.5">
                             {notices.map((notice) => (
@@ -132,9 +131,7 @@ const BasisDisclosureFooter: React.FC<BasisDisclosureFooterProps> = ({
                             )}
                             {declaredFields.length > 0 && (
                                 <div className="text-[12px] text-muted-foreground">
-                                    {isEn
-                                        ? `Field semantics declared by model without business doc verification: ${declaredFields.join(', ')}`
-                                        : `字段语义来自模型声明，未经业务定义核实：${declaredFields.join('、')}`}
+                                    {t('audit.declaredFieldsLong').replace('{fields}', declaredFields.join(t('audit.listSep')))}
                                 </div>
                             )}
                         </div>

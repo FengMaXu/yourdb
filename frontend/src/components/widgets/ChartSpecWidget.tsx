@@ -102,7 +102,7 @@ const ChartSpecWidget: React.FC<{ widget: ChartSpecWidgetData }> = ({ widget }) 
     const declared = widget.declaredFields ?? [];
     const isEn = language === 'en';
     const headline = formatNotesHeadline(items, isEn, declared.length > 0
-        ? [isEn ? `field meanings declared by the model: ${declared.join(', ')}` : `字段含义由模型声明，未经业务定义核实：${declared.join('、')}`]
+        ? [t('audit.declaredFieldsShort').replace('{fields}', declared.join(t('audit.listSep')))]
         : [],
     // A chart has no link to the Basis panel, so nothing is folded into "N more".
     Number.POSITIVE_INFINITY);

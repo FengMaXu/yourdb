@@ -28,12 +28,7 @@ const DB_DRIVERS: readonly DatabaseDriver[] = ['mysql', 'postgres', 'sqlite'];
 
 export type SettingsSection = 'model' | 'database' | 'environment' | 'channels';
 
-const SECTION_MENU: Record<SettingsSection, string> = {
-    model: '模型',
-    database: '数据库',
-    environment: '环境',
-    channels: '消息渠道',
-};
+const MODEL_OVERVIEW_TAB = 'overview';
 
 interface SettingsPanelProps {
     section: SettingsSection;
@@ -45,22 +40,22 @@ const SUB_PAGE = 'mx-auto w-full max-w-[640px] pt-2';
 
 const SettingsPanel: React.FC<SettingsPanelProps> = ({ section }) => {
     const { t } = useLanguage();
-    const activeMenu = SECTION_MENU[section];
+    const activeMenu = section;
 
-    const [modelProvider, setModelProvider] = useState('模型设置');
+    const [modelProvider, setModelProvider] = useState(MODEL_OVERVIEW_TAB);
     const [showPassword, setShowPassword] = useState(false);
 
     const PROVIDER_REGISTRY: Record<string, { label: string; letter: string; baseUrl: string; models: string[]; apiKeyUrl: string }> = {
-        'DeepSeek':    { letter: 'D', label: 'DeepSeek',               baseUrl: 'https://api.deepseek.com',                   models: ['deepseek-chat', 'deepseek-reasoner'],                                                              apiKeyUrl: 'https://platform.deepseek.com/api_keys' },
-        'OpenAI':      { letter: 'O', label: 'OpenAI',                 baseUrl: 'https://api.openai.com/v1',                  models: ['gpt-4o', 'gpt-4o-mini', 'gpt-4-turbo', 'o1', 'o1-mini', 'o3-mini'],                               apiKeyUrl: 'https://platform.openai.com/api-keys' },
-        'Anthropic':   { letter: 'A', label: 'Anthropic',              baseUrl: 'https://api.anthropic.com/v1',               models: ['claude-sonnet-4-20250514', 'claude-3-5-haiku-20241022', 'claude-3-opus-20240229'],                   apiKeyUrl: 'https://console.anthropic.com/settings/keys' },
-        'Google':      { letter: 'G', label: 'Google',                 baseUrl: 'https://generativelanguage.googleapis.com/v1beta', models: ['gemini-2.5-flash', 'gemini-2.5-pro', 'gemini-2.0-flash'],                                     apiKeyUrl: 'https://aistudio.google.com/apikey' },
-        'Qwen':        { letter: 'Q', label: 'Qwen (阿里巴巴)',        baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1', models: ['qwen-max', 'qwen-plus', 'qwen-turbo', 'qwen-long'],                                         apiKeyUrl: 'https://bailian.console.aliyun.com/' },
-        'Z-AI':        { letter: 'Z', label: 'Z-AI / GLM (智谱AI)',    baseUrl: 'https://open.bigmodel.cn/api/paas/v4',       models: ['glm-4-plus', 'glm-4-flash', 'glm-4-long', 'glm-4'],                                               apiKeyUrl: 'https://open.bigmodel.cn/usercenter/apikeys' },
-        'Moonshot AI': { letter: 'M', label: 'Moonshot AI',            baseUrl: 'https://api.moonshot.cn/v1',                 models: ['moonshot-v1-128k', 'moonshot-v1-32k', 'moonshot-v1-8k'],                                           apiKeyUrl: 'https://platform.moonshot.cn/console/api-keys' },
-        'MiniMax':     { letter: 'M', label: 'MiniMax',                baseUrl: 'https://api.minimax.chat/v1',                models: ['MiniMax-M1', 'abab6.5s-chat', 'abab5.5-chat'],                                                     apiKeyUrl: 'https://platform.minimaxi.com/user-center/basic-information/interface-key' },
-        'xAI':         { letter: 'X', label: 'xAI',                    baseUrl: 'https://api.x.ai/v1',                       models: ['grok-3', 'grok-3-mini', 'grok-2'],                                                                 apiKeyUrl: 'https://console.x.ai/' },
-        'SiliconFlow': { letter: 'S', label: 'SiliconFlow (硅基流动)',  baseUrl: 'https://api.siliconflow.cn/v1',              models: ['Qwen/Qwen3-235B-A22B', 'deepseek-ai/DeepSeek-V3', 'deepseek-ai/DeepSeek-R1'],                      apiKeyUrl: 'https://cloud.siliconflow.cn/account/ak' },
+        'DeepSeek':    { letter: 'D', label: 'DeepSeek',                       baseUrl: 'https://api.deepseek.com',                   models: ['deepseek-chat', 'deepseek-reasoner'],                                                              apiKeyUrl: 'https://platform.deepseek.com/api_keys' },
+        'OpenAI':      { letter: 'O', label: 'OpenAI',                         baseUrl: 'https://api.openai.com/v1',                  models: ['gpt-4o', 'gpt-4o-mini', 'gpt-4-turbo', 'o1', 'o1-mini', 'o3-mini'],                               apiKeyUrl: 'https://platform.openai.com/api-keys' },
+        'Anthropic':   { letter: 'A', label: 'Anthropic',                      baseUrl: 'https://api.anthropic.com/v1',               models: ['claude-sonnet-4-20250514', 'claude-3-5-haiku-20241022', 'claude-3-opus-20240229'],                   apiKeyUrl: 'https://console.anthropic.com/settings/keys' },
+        'Google':      { letter: 'G', label: 'Google',                         baseUrl: 'https://generativelanguage.googleapis.com/v1beta', models: ['gemini-2.5-flash', 'gemini-2.5-pro', 'gemini-2.0-flash'],                                     apiKeyUrl: 'https://aistudio.google.com/apikey' },
+        'Qwen':        { letter: 'Q', label: t('settings.provider.qwen'),      baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1', models: ['qwen-max', 'qwen-plus', 'qwen-turbo', 'qwen-long'],                                         apiKeyUrl: 'https://bailian.console.aliyun.com/' },
+        'Z-AI':        { letter: 'Z', label: t('settings.provider.zai'),       baseUrl: 'https://open.bigmodel.cn/api/paas/v4',       models: ['glm-4-plus', 'glm-4-flash', 'glm-4-long', 'glm-4'],                                               apiKeyUrl: 'https://open.bigmodel.cn/usercenter/apikeys' },
+        'Moonshot AI': { letter: 'M', label: 'Moonshot AI',                    baseUrl: 'https://api.moonshot.cn/v1',                 models: ['moonshot-v1-128k', 'moonshot-v1-32k', 'moonshot-v1-8k'],                                           apiKeyUrl: 'https://platform.moonshot.cn/console/api-keys' },
+        'MiniMax':     { letter: 'M', label: 'MiniMax',                        baseUrl: 'https://api.minimax.chat/v1',                models: ['MiniMax-M1', 'abab6.5s-chat', 'abab5.5-chat'],                                                     apiKeyUrl: 'https://platform.minimaxi.com/user-center/basic-information/interface-key' },
+        'xAI':         { letter: 'X', label: 'xAI',                            baseUrl: 'https://api.x.ai/v1',                       models: ['grok-3', 'grok-3-mini', 'grok-2'],                                                                 apiKeyUrl: 'https://console.x.ai/' },
+        'SiliconFlow': { letter: 'S', label: t('settings.provider.siliconflow'), baseUrl: 'https://api.siliconflow.cn/v1',            models: ['Qwen/Qwen3-235B-A22B', 'deepseek-ai/DeepSeek-V3', 'deepseek-ai/DeepSeek-R1'],                      apiKeyUrl: 'https://cloud.siliconflow.cn/account/ak' },
     };
     const providerIds = Object.keys(PROVIDER_REGISTRY);
 
@@ -475,17 +470,17 @@ const SettingsPanel: React.FC<SettingsPanelProps> = ({ section }) => {
                 <h1 id="settings-page-title">{t(`settings.${section}`)}</h1>
             </header>
 
-            <div className={cn('scrollable-area flex min-h-0 flex-auto flex-col overflow-y-auto', activeMenu === '模型' ? 'overflow-hidden p-0' : 'p-8 max-[720px]:p-4 [&>*]:w-full')}>
-                {/* 模型 (Model) */}
-                {activeMenu === '模型' && (
+            <div className={cn('scrollable-area flex min-h-0 flex-auto flex-col overflow-y-auto', activeMenu === 'model' ? 'overflow-hidden p-0' : 'p-8 max-[720px]:p-4 [&>*]:w-full')}>
+                {/* Model */}
+                {activeMenu === 'model' && (
                     <div className="flex min-h-0 flex-1 max-[720px]:flex-col">
                         {/* Internal Sidebar for Model */}
                         <nav className="flex w-[216px] flex-[0_0_216px] flex-col gap-px overflow-y-auto border-r border-border bg-paper px-3 py-4 max-[720px]:max-h-40 max-[720px]:w-full max-[720px]:flex-none max-[720px]:flex-row max-[720px]:gap-1 max-[720px]:overflow-x-auto max-[720px]:border-r-0 max-[720px]:border-b max-[720px]:p-2" aria-label={t('settings.providers')}>
                             <button
                                 type="button"
-                                className={cn('relative flex w-full cursor-pointer items-center gap-2.5 rounded-md border-0 bg-transparent px-2.5 py-2 text-left text-[0.85rem] font-medium text-body transition-[background-color,color,box-shadow] hover:bg-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand max-[720px]:inline-flex max-[720px]:w-auto max-[720px]:flex-none max-[720px]:whitespace-nowrap mb-3.5 max-[720px]:mb-0', modelProvider === '模型设置' && 'bg-white font-semibold text-foreground shadow-[0_0_0_1px_var(--border),0_1px_2px_rgba(28,25,23,0.05),0_4px_12px_-8px_rgba(28,25,23,0.16)] hover:bg-white')}
-                                aria-current={modelProvider === '模型设置' ? 'page' : undefined}
-                                onClick={() => { setModelProvider('模型设置'); setLlmTestResult(null); setSaveFeedback(null); }}
+                                className={cn('relative flex w-full cursor-pointer items-center gap-2.5 rounded-md border-0 bg-transparent px-2.5 py-2 text-left text-[0.85rem] font-medium text-body transition-[background-color,color,box-shadow] hover:bg-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand max-[720px]:inline-flex max-[720px]:w-auto max-[720px]:flex-none max-[720px]:whitespace-nowrap mb-3.5 max-[720px]:mb-0', modelProvider === MODEL_OVERVIEW_TAB && 'bg-white font-semibold text-foreground shadow-[0_0_0_1px_var(--border),0_1px_2px_rgba(28,25,23,0.05),0_4px_12px_-8px_rgba(28,25,23,0.16)] hover:bg-white')}
+                                aria-current={modelProvider === MODEL_OVERVIEW_TAB ? 'page' : undefined}
+                                onClick={() => { setModelProvider(MODEL_OVERVIEW_TAB); setLlmTestResult(null); setSaveFeedback(null); }}
                             >
                                 <SettingsIcon size={16} />
                                 <span>{t('settings.modelSettings')}</span>
@@ -508,7 +503,7 @@ const SettingsPanel: React.FC<SettingsPanelProps> = ({ section }) => {
 
                         {/* Model Content */}
                         <div className="min-w-0 flex-1 overflow-y-auto px-9 pt-7 pb-10 max-[720px]:p-4 [&>*]:max-w-[720px]">
-                            {modelProvider === '模型设置' ? (() => {
+                            {modelProvider === MODEL_OVERVIEW_TAB ? (() => {
                                 const activeProviderId = providers.find((p) => providerConfigs[p.id]?.enabled)?.id ?? detectActiveProvider(config?.base_url, config?.provider);
                                 const activeProviderLabel = providers.find((p) => p.id === activeProviderId)?.label || activeProviderId;
                                 const modelActive = Boolean(config?.model && config?.llm_enabled !== false);
@@ -600,7 +595,7 @@ const SettingsPanel: React.FC<SettingsPanelProps> = ({ section }) => {
                                             role="switch"
                                             className={UI.switch}
                                             aria-checked={!!providerConfigs[modelProvider]?.enabled}
-                                            aria-label={providerConfigs[modelProvider]?.enabled ? '停用提供商' : '启用提供商'}
+                                            aria-label={providerConfigs[modelProvider]?.enabled ? t('settings.disableProviderLabel') : t('settings.enableProviderLabel')}
                                             onClick={() => toggleProvider(modelProvider)}
                                             disabled={isSavingLLM}
                                         />
@@ -646,7 +641,7 @@ const SettingsPanel: React.FC<SettingsPanelProps> = ({ section }) => {
                                             spellCheck={false}
                                             value={providerConfigs[modelProvider]?.baseUrl || ''}
                                             onChange={e => updateProviderConfig(modelProvider, { baseUrl: e.target.value })}
-                                            placeholder="例如: https://api.openai.com/v1"
+                                            placeholder={t('settings.apiBaseUrlPlaceholder')}
                                         />
                                     </div>
 
@@ -661,7 +656,7 @@ const SettingsPanel: React.FC<SettingsPanelProps> = ({ section }) => {
                                             spellCheck={false}
                                             value={providerConfigs[modelProvider]?.selectedModel || ''}
                                             onChange={e => updateProviderConfig(modelProvider, { selectedModel: e.target.value })}
-                                            placeholder="例如: deepseek-chat"
+                                            placeholder={t('settings.modelNamePlaceholder')}
                                         />
                                         <datalist id={`provider-models-${modelProvider}`}>
                                             {(providerConfigs[modelProvider]?.models || []).map((model) => (
@@ -693,8 +688,8 @@ const SettingsPanel: React.FC<SettingsPanelProps> = ({ section }) => {
                     </div>
                 )}
 
-                {/* 数据库 (Database) */}
-                {activeMenu === '数据库' && (
+                {/* Database */}
+                {activeMenu === 'database' && (
                     <div className={cn(UI.stack, UI.enter, SUB_PAGE)}>
                         <section className={cn(UI.stack, 'gap-5')} aria-labelledby="settings-db-heading">
                             <div className={UI.cardHead}>
@@ -796,11 +791,11 @@ const SettingsPanel: React.FC<SettingsPanelProps> = ({ section }) => {
                 )}
 
 
-                {/* 消息渠道 (Channels) */}
-                {activeMenu === '消息渠道' && <ChannelsSettings />}
+                {/* Channels */}
+                {activeMenu === 'channels' && <ChannelsSettings />}
 
-                {/* 环境 (Environment) */}
-                {activeMenu === '环境' && (
+                {/* Environment */}
+                {activeMenu === 'environment' && (
                     <div className={cn(UI.stack, UI.enter, SUB_PAGE)}>
                         <section className={cn(UI.stack, 'gap-5')} aria-labelledby="settings-python-heading">
                             <div className={UI.cardHead}>
@@ -819,7 +814,7 @@ const SettingsPanel: React.FC<SettingsPanelProps> = ({ section }) => {
                             <div className={UI.field}>
                                 <label className={UI.label} htmlFor="settings-python-executable">{t('settings.pythonExecutable')}</label>
                                 <div className={UI.inputGroup}>
-                                    <input id="settings-python-executable" className={cn(UI.input, UI.mono)} type="text" spellCheck={false} value={pythonRuntime.mode === 'bundled' ? (pythonRuntime.label || t('settings.bundledPython')) : pythonExecutable} onChange={e => setPythonExecutable(e.target.value)} readOnly={pythonRuntime.mode === 'bundled'} placeholder="例如: D:\\data_agent\\.venv\\Scripts\\python.exe" />
+                                    <input id="settings-python-executable" className={cn(UI.input, UI.mono)} type="text" spellCheck={false} value={pythonRuntime.mode === 'bundled' ? (pythonRuntime.label || t('settings.bundledPython')) : pythonExecutable} onChange={e => setPythonExecutable(e.target.value)} readOnly={pythonRuntime.mode === 'bundled'} placeholder={t('settings.pythonExecutablePlaceholder')} />
                                     <button type="button" className={UI.btn} onClick={handleChoosePython} disabled={pythonRuntime.mode !== 'external'}>{t('settings.choose')}</button>
                                 </div>
                             </div>

@@ -68,44 +68,31 @@ type SectionId = typeof SECTIONS[number]['id'];
  * workbench's own widgets. The figures add up: the categories sum to the total, and each change
  * is against last week's figure the total's +6.2% implies.
  */
-const DEMO = {
-    zh: {
-        crumbs: ['任务', '经营分析', '华东区周报'],
-        ask: '华东区本周销售额怎么样？按品类拆开看',
-        running: '正在查询 sales_weekly',
-        done: '查询了 sales_weekly，核对了口径',
-        took: '8.2 秒',
-        answer: '华东区本周销售额 1,284 万元，环比 +6.2%。电子产品贡献了约四分之三的增长，家居是唯一下滑的品类。',
-        metricsTitle: '核心指标',
+function buildDemo(t: (key: string) => string) {
+    return {
+        crumbs: [t('landing.demo.crumb1'), t('landing.demo.crumb2'), t('landing.demo.crumb3')],
+        ask: t('landing.demo.ask'),
+        running: t('landing.demo.running'),
+        done: t('landing.demo.done'),
+        took: t('landing.demo.took'),
+        answer: t('landing.demo.answer'),
+        metricsTitle: t('landing.demo.metricsTitle'),
         metrics: [
-            { label: '本周销售额', value: '1,284 万元', change: '环比 +6.2%' },
-            { label: '增长最快', value: '电子产品', change: '环比 +13.4%' },
-            { label: '唯一下滑', value: '家居', change: '环比 -1.2%' },
+            { label: t('landing.demo.metric1.label'), value: t('landing.demo.metric1.value'), change: t('landing.demo.metric1.change') },
+            { label: t('landing.demo.metric2.label'), value: t('landing.demo.metric2.value'), change: t('landing.demo.metric2.change') },
+            { label: t('landing.demo.metric3.label'), value: t('landing.demo.metric3.value'), change: t('landing.demo.metric3.change') },
         ],
-        tableTitle: '分品类明细',
-        columns: ['品类', '销售额（万元）', '环比'],
-        rows: [['电子产品', '486', '+13.4%'], ['服装', '312', '+4.0%'], ['食品饮料', '268', '+3.1%'], ['家居', '218', '-1.2%']],
-        basis: '口径：sales_weekly.amount，含税，按下单时间统计。',
-    },
-    en: {
-        crumbs: ['Tasks', 'Business review', 'East region weekly'],
-        ask: 'How did the East region sell this week? Break it down by category',
-        running: 'Querying sales_weekly',
-        done: 'Queried sales_weekly and checked the definition',
-        took: '8.2 s',
-        answer: 'East region sales this week were ¥12.84M, up 6.2% on last week. Electronics drove about three quarters of the growth; home goods was the only category that fell.',
-        metricsTitle: 'Key figures',
-        metrics: [
-            { label: 'Sales this week', value: '¥12.84M', change: '+6.2% week on week' },
-            { label: 'Fastest growing', value: 'Electronics', change: '+13.4% week on week' },
-            { label: 'Only decline', value: 'Home goods', change: '-1.2% week on week' },
+        tableTitle: t('landing.demo.tableTitle'),
+        columns: [t('landing.demo.col1'), t('landing.demo.col2'), t('landing.demo.col3')],
+        rows: [
+            [t('landing.demo.row1'), '486', '+13.4%'],
+            [t('landing.demo.row2'), '312', '+4.0%'],
+            [t('landing.demo.row3'), '268', '+3.1%'],
+            [t('landing.demo.row4'), '218', '-1.2%'],
         ],
-        tableTitle: 'By category',
-        columns: ['Category', 'Sales (¥10k)', 'Change'],
-        rows: [['Electronics', '486', '+13.4%'], ['Apparel', '312', '+4.0%'], ['Food & drink', '268', '+3.1%'], ['Home goods', '218', '-1.2%']],
-        basis: 'Definition: sales_weekly.amount, tax included, by order date.',
-    },
-};
+        basis: t('landing.demo.basis'),
+    };
+}
 
 function prefersReducedMotion(): boolean {
     return typeof window !== 'undefined' && typeof window.matchMedia === 'function'
@@ -131,8 +118,8 @@ const RISE = 'animate-rise-sm motion-reduce:animate-none';
 
 /** The workbench, answering one question: its rail, breadcrumb, the turn and the composer. */
 const WorkbenchDemo: React.FC = () => {
-    const { t, language } = useLanguage();
-    const demo = DEMO[language === 'en' ? 'en' : 'zh'];
+    const { t } = useLanguage();
+    const demo = buildDemo(t);
     const stage = useDemoStage();
 
     const metrics: WidgetSpec = { widget_id: 'demo-metrics', kind: 'metric_cards', title: demo.metricsTitle, data: demo.metrics };
@@ -507,7 +494,7 @@ const DownloadDialog: React.FC<{ open: boolean; onOpenChange: (open: boolean) =>
 };
 
 const LandingPage: React.FC = () => {
-    const { t, language, toggleLanguage } = useLanguage();
+    const { t, toggleLanguage } = useLanguage();
     const [downloadOpen, setDownloadOpen] = useState(false);
 
     const getStarted = (className: string, children: React.ReactNode) => (
@@ -533,7 +520,7 @@ const LandingPage: React.FC = () => {
                     </nav>
                     <div className="flex items-center gap-1.5">
                         <Button variant="ghost" className="h-9 gap-1.5 px-3 text-body" onClick={toggleLanguage}>
-                            <Languages />{language === 'zh' ? 'EN' : '中文'}
+                            <Languages />{t('landing.langSwitch')}
                         </Button>
                         {getStarted('h-9 px-4', t('landing.enterApp'))}
                     </div>

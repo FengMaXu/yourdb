@@ -1,4 +1,5 @@
 import type { SubagentChildProgress } from '@data-agent/contracts';
+import { translate } from '../context/LanguageContext';
 
 function formatElapsed(ms: number): string {
     const seconds = Math.max(0, Math.floor(ms / 1000));
@@ -15,8 +16,14 @@ export function formatSubagentLine(child: SubagentChildProgress, now: number, t:
         : child.output === 'produced'
             ? t('chat.subagentOutputProduced')
             : t('chat.subagentOutputNone').replace('{status}', t(`chat.subagentStatus.${child.status}`));
-    return t('chat.subagentLine')
-        .replace('{name}', `${child.key}（${child.role}）`)
+    const lineTemplate = t('chat.subagentLine');
+    const rawNameTemplate = t('chat.subagentName');
+    const nameTemplate = rawNameTemplate !== 'chat.subagentName'
+        ? rawNameTemplate
+        : translate(lineTemplate.includes(translate('zh', 'common.colon')) ? 'zh' : 'en', 'chat.subagentName');
+    const name = nameTemplate.replace('{key}', child.key).replace('{role}', child.role);
+    return lineTemplate
+        .replace('{name}', name)
         .replace('{tool}', child.currentTool ?? '—')
         .replace('{count}', String(child.toolCalls))
         .replace('{elapsed}', elapsed)

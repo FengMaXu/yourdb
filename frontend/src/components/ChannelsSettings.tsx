@@ -5,6 +5,7 @@ import { Loader2, Plus, QrCode, Trash2 } from 'lucide-react';
 import QRCode from 'qrcode';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
+import { useLanguage, type Language } from '../context/LanguageContext';
 import {
     configureChannelViaRuntime,
     createChannelBindCodeViaRuntime,
@@ -22,28 +23,49 @@ import {
 /** How often the page asks for news while someone is scanning. */
 const POLL_MS = 2000;
 
-/** What each platform is, as the picker and the bot header describe it. */
-const PLATFORM: Record<string, { name: string; color: string; glyph: string; pitch: string; running: string; scan: string }> = {
+interface PlatformDescriptor {
+    name: string;
+    color: string;
+    glyph: string;
+    pitch: string;
+    running: string;
+    scan: string;
+}
+
+const PLATFORM_BRAND: Record<string, { key: 'weixin' | 'feishu'; color: string }> = {
     weixin: {
-        name: '微信',
+        key: 'weixin',
         // eslint-disable-next-line no-restricted-syntax -- WeChat's own brand colour, not ours.
         color: '#07C160',
-        glyph: '微',
-        pitch: '扫码登录，自动绑定。在微信里和机器人私聊提问。',
-        running: '微信长轮询运行中。',
-        scan: '用手机微信扫码并确认连接。连接后，在微信里和机器人私聊即可提问。',
     },
     feishu: {
-        name: '飞书',
+        key: 'feishu',
         // eslint-disable-next-line no-restricted-syntax -- Feishu's own brand colour, not ours.
         color: '#3370FF',
-        glyph: '飞',
-        pitch: '扫码创建飞书应用。私聊提问，或在群里 @ 机器人。',
-        running: '飞书长连接运行中。',
-        scan: '用手机飞书扫码，按页面提示创建机器人并确认授权。',
     },
 };
-const platformOf = (channel: Pick<ChannelStatusView, 'id' | 'label'>) => PLATFORM[channel.id] ?? { name: channel.label, color: 'var(--muted-foreground)', glyph: channel.label.slice(0, 1), pitch: `扫码接入${channel.label}。`, running: '运行中。', scan: `用手机${channel.label}扫码接入。` };
+
+const platformOf = (channel: Pick<ChannelStatusView, 'id' | 'label'>, t: (key: string) => string): PlatformDescriptor => {
+    const brand = PLATFORM_BRAND[channel.id];
+    if (brand) {
+        return {
+            name: t(`channels.platform.${brand.key}.name`),
+            color: brand.color,
+            glyph: t(`channels.platform.${brand.key}.glyph`),
+            pitch: t(`channels.platform.${brand.key}.pitch`),
+            running: t(`channels.platform.${brand.key}.running`),
+            scan: t(`channels.platform.${brand.key}.scan`),
+        };
+    }
+    return {
+        name: channel.label,
+        color: 'var(--muted-foreground)',
+        glyph: channel.label.slice(0, 1),
+        pitch: t('channels.platform.fallback.pitch').replace('{label}', channel.label),
+        running: t('channels.platform.fallback.running'),
+        scan: t('channels.platform.fallback.scan').replace('{label}', channel.label),
+    };
+};
 
 const DOT: Record<ChannelStatusView['state'], string> = {
     connected: 'bg-success',
@@ -52,32 +74,15 @@ const DOT: Record<ChannelStatusView['state'], string> = {
     failed: 'bg-destructive',
     unconfigured: 'bg-border-strong',
 };
-const STATE_TEXT: Record<ChannelStatusView['state'], string> = {
-    connected: '运行中',
-    paused: '已停用',
-    provisioning: '等待扫码',
-    failed: '连接失败',
-    unconfigured: '未接入',
-};
 
-const REPLY_DETAIL: Array<{ value: ReplyDetailView; label: string; hint: string }> = [
-    { value: 'summary', label: '摘要', hint: '只在完成后发最终答案，消息最少。' },
-    { value: 'standard', label: '标准', hint: '边写边发，并显示正在做的步骤。' },
-    { value: 'full', label: '完整', hint: '标准之外，在答案下列出做过的步骤，便于核对。' },
-];
+const REPLY_DETAIL_VALUES: ReplyDetailView[] = ['summary', 'standard', 'full'];
 
-const COMMANDS: Array<[string, string]> = [
-    ['/new', '开始新对话'],
-    ['/status', '查看机器人和你的状态'],
-    ['/detail 摘要|标准|完整', '调整回复详细度（账号成员）'],
-    ['/help', '查看可用命令'],
-];
-
-/** A set-up bot shows in the list; a platform that was never connected is only offered under 新建机器人. */
+/** A set-up bot shows in the list; a platform that was never connected is only offered under New bot. */
 const isBot = (channel: ChannelStatusView) => channel.state !== 'unconfigured';
 
 const Mark: React.FC<{ channel: Pick<ChannelStatusView, 'id' | 'label'>; size?: number }> = ({ channel, size = 36 }) => {
-    const platform = platformOf(channel);
+    const { t } = useLanguage();
+    const platform = platformOf(channel, t);
     return (
         <span aria-hidden="true" className="grid flex-none place-items-center rounded-lg font-semibold text-white" style={{ width: size, height: size, background: platform.color, fontSize: size * 0.42 }}>
             {platform.glyph}
@@ -86,9 +91,10 @@ const Mark: React.FC<{ channel: Pick<ChannelStatusView, 'id' | 'label'>; size?: 
 };
 
 const QrLink: React.FC<{ channel: ChannelStatusView; url: string; expiresAt: number }> = ({ channel, url, expiresAt }) => {
+    const { t } = useLanguage();
     const [image, setImage] = useState<string>();
     const [now, setNow] = useState(() => Date.now());
-    const platform = platformOf(channel);
+    const platform = platformOf(channel, t);
     useEffect(() => {
         let cancelled = false;
         QRCode.toDataURL(url, { margin: 1, width: 200 }).then((data) => { if (!cancelled) setImage(data); }).catch(() => undefined);
@@ -99,13 +105,25 @@ const QrLink: React.FC<{ channel: ChannelStatusView; url: string; expiresAt: num
         return () => clearInterval(timer);
     }, []);
     const seconds = Math.max(0, Math.round((expiresAt - now) / 1000));
+    const minutes = Math.floor(seconds / 60);
+    const remainingSeconds = seconds % 60;
     return (
         <div className="flex items-center gap-6 rounded-xl bg-paper p-4 max-[720px]:flex-col max-[720px]:items-start [&_img]:flex-none [&_img]:rounded-lg [&_img]:bg-white [&_img]:shadow-[0_0_0_1px_var(--border),0_8px_24px_-16px_rgba(28,25,23,0.3)]">
-            {image ? <img src={image} width={168} height={168} alt={`用${platform.name}扫码接入`} /> : <Loader2 size={24} className="animate-spin" />}
+            {image ? <img src={image} width={168} height={168} alt={t('channels.qr.alt').replace('{name}', platform.name)} /> : <Loader2 size={24} className="animate-spin" />}
             <div className="grid gap-1 text-[0.875rem] leading-[1.7] text-body-strong [&_a]:text-brand">
                 <div>{platform.scan}</div>
-                {channel.id === 'feishu' && <div>也可以 <a href={url} target="_blank" rel="noreferrer">在本机飞书中打开</a>。</div>}
-                <div className="text-[0.8rem] text-muted-foreground">{seconds > 0 ? `二维码 ${Math.floor(seconds / 60)} 分 ${seconds % 60} 秒后过期` : '二维码已过期，请重新扫码'}</div>
+                {channel.id === 'feishu' && (
+                    <div>
+                        {t('channels.qr.openFeishuPrefix')}
+                        <a href={url} target="_blank" rel="noreferrer">{t('channels.qr.openFeishuLink')}</a>
+                        {t('channels.qr.openFeishuSuffix')}
+                    </div>
+                )}
+                <div className="text-[0.8rem] text-muted-foreground">
+                    {seconds > 0
+                        ? t('channels.qr.expiresIn').replace('{minutes}', String(minutes)).replace('{seconds}', String(remainingSeconds))
+                        : t('channels.qr.expired')}
+                </div>
             </div>
         </div>
     );
@@ -131,6 +149,7 @@ const Panel: React.FC<{ label: string; children: React.ReactNode; className?: st
  * sends it, in a private chat with the bot, to the account signed in here.
  */
 const LinkAccount: React.FC = () => {
+    const { t } = useLanguage();
     const [link, setLink] = useState<{ code: string; expiresAt: number }>();
     const [failed, setFailed] = useState(false);
     const [now, setNow] = useState(() => Date.now());
@@ -149,19 +168,28 @@ const LinkAccount: React.FC = () => {
         }
     };
     const seconds = link ? Math.max(0, Math.round((link.expiresAt - now) / 1000)) : 0;
+    const minutes = Math.floor(seconds / 60);
+    const remainingSeconds = seconds % 60;
     return (
-        <Row title="用另一个 IM 账号使用" desc="扫码的人已自动绑定，不需要这一步。想用另一个账号使用时，在与机器人的私聊里发送绑定码。绑定任何人都等于让他能查询本应用的数据。">
-            <button type="button" className={UI.btn} onClick={() => { void issue(); }}>{link ? '重新获取' : '获取绑定码'}</button>
+        <Row title={t('channels.link.title')} desc={t('channels.link.desc')}>
+            <button type="button" className={UI.btn} onClick={() => { void issue(); }}>{link ? t('channels.link.reissue') : t('channels.link.issue')}</button>
             {(link || failed) && (
                 <div className="basis-full max-[720px]:basis-auto">
                     {link && seconds > 0 && (
                         <div className="grid gap-1.5 rounded-xl bg-paper px-4 py-3.5 text-[0.9rem] leading-[1.7] text-body-strong">
-                            <div>在与机器人的<strong>私聊</strong>中发送：<code className={cn(UI.code, 'text-[1.05rem] font-semibold tracking-[0.02em]')}>/bind {link.code}</code></div>
-                            <div className="text-[0.8rem] text-muted-foreground">绑定码只能用一次，{Math.floor(seconds / 60)} 分 {seconds % 60} 秒后过期。不要发到群里。</div>
+                            <div>
+                                {t('channels.link.sendPrefix')}
+                                <strong>{t('channels.link.privateChat')}</strong>
+                                {t('channels.link.sendSuffix')}
+                                <code className={cn(UI.code, 'text-[1.05rem] font-semibold tracking-[0.02em]')}>/bind {link.code}</code>
+                            </div>
+                            <div className="text-[0.8rem] text-muted-foreground">
+                                {t('channels.link.expiresIn').replace('{minutes}', String(minutes)).replace('{seconds}', String(remainingSeconds))}
+                            </div>
                         </div>
                     )}
-                    {link && seconds === 0 && <p className={UI.empty}>绑定码已过期，请重新获取。</p>}
-                    {failed && <div role="alert" className={UI.alert} data-tone="error">无法获取绑定码，请稍后重试。</div>}
+                    {link && seconds === 0 && <p className={UI.empty}>{t('channels.link.expired')}</p>}
+                    {failed && <div role="alert" className={UI.alert} data-tone="error">{t('channels.link.failed')}</div>}
                 </div>
             )}
         </Row>
@@ -170,10 +198,14 @@ const LinkAccount: React.FC = () => {
 
 /** IM ids are long and opaque; a short form is enough to tell people apart. */
 const shortId = (id: string) => id.length > 12 ? `${id.slice(0, 7)}…${id.slice(-4)}` : id;
-const when = (at: number) => new Date(at).toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
+const when = (at: number, language: Language) => new Date(at).toLocaleString(
+    language === 'zh' ? 'zh-CN' : 'en-US',
+    { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' },
+);
 
 /** Who may use this bot, and who is waiting. Deciding here is the same as tapping the card in the IM. */
 const AccessList: React.FC<{ channelId: string; access: ChannelAccessView | undefined; failed: boolean; apply: (action: () => Promise<ChannelAccessView>) => Promise<void> }> = ({ channelId, access, failed, apply }) => {
+    const { t, language } = useLanguage();
     const [pendingAction, setPendingAction] = useState<{
         title: string;
         description: string;
@@ -186,65 +218,65 @@ const AccessList: React.FC<{ channelId: string; access: ChannelAccessView | unde
     const requests = access?.requests.filter((request) => request.requester.channel === channelId) ?? [];
     const members = access?.members.filter((member) => member.actor.channel === channelId) ?? [];
     return (
-        <Panel label="授权名单">
-            <Row title="授权名单" desc="扫码的人可以直接使用。其他人给机器人发消息时，会向账号成员申请；账号成员可以审批，访客只能使用。重新扫码或删除机器人后，名单会清空。">
-                <button type="button" className={UI.btn} onClick={() => { void apply(listChannelAccessViaRuntime); }}>刷新</button>
+        <Panel label={t('channels.access.title')}>
+            <Row title={t('channels.access.title')} desc={t('channels.access.desc')}>
+                <button type="button" className={UI.btn} onClick={() => { void apply(listChannelAccessViaRuntime); }}>{t('channels.access.refresh')}</button>
             </Row>
             <div className="grid gap-4 border-t border-border px-5 py-4">
                 {!access ? <Loader2 size={20} className="animate-spin" /> : (
                     <>
                         <div>
-                            <h4 className={UI.subhead}>待处理的申请</h4>
-                            {requests.length === 0 ? <p className={UI.empty}>没有待处理的申请。</p> : (
+                            <h4 className={UI.subhead}>{t('channels.access.pendingHeading')}</h4>
+                            {requests.length === 0 ? <p className={UI.empty}>{t('channels.access.pendingEmpty')}</p> : (
                                 <div className="grid gap-2">
                                     {requests.map((request) => (
-                                        <div key={request.id} role="group" aria-label={`申请 ${shortId(request.requester.externalUserId)}`} className="flex items-center gap-2.5 rounded-xl border border-warning-border bg-warning-soft px-3.5 py-3 max-[720px]:flex-wrap">
+                                        <div key={request.id} role="group" aria-label={t('channels.access.requestAria').replace('{id}', shortId(request.requester.externalUserId))} className="flex items-center gap-2.5 rounded-xl border border-warning-border bg-warning-soft px-3.5 py-3 max-[720px]:flex-wrap">
                                             <div className="min-w-0 flex-1 text-[0.85rem] text-body-strong">
-                                                <div>{shortId(request.requester.externalUserId)} · {request.audience === 'group' ? '群聊' : '私聊'} · {when(request.at)}</div>
-                                                {request.text && <div className="mt-1 break-all text-muted-foreground">“{request.text}”</div>}
+                                                <div>{shortId(request.requester.externalUserId)} · {request.audience === 'group' ? t('channels.access.audienceGroup') : t('channels.access.audienceDirect')} · {when(request.at, language)}</div>
+                                                {request.text && <div className="mt-1 break-all text-muted-foreground">{t('channels.access.quote').replace('{text}', request.text)}</div>}
                                             </div>
                                             <button
                                                 type="button"
                                                 className={cn(UI.btn, UI.btnPrimary, UI.btnSm)}
                                                 onClick={() => setPendingAction({
-                                                    title: '确认允许访问',
-                                                    description: '允许后，对方能查询本应用可以访问的全部数据。确定允许？',
-                                                    confirmLabel: '允许',
+                                                    title: t('channels.access.allowConfirmTitle'),
+                                                    description: t('channels.access.allowConfirmDesc'),
+                                                    confirmLabel: t('channels.access.allow'),
                                                     onConfirm: () => { void apply(() => decideChannelAccessViaRuntime(request.id, 'allow')); },
                                                 })}
                                             >
-                                                允许
+                                                {t('channels.access.allow')}
                                             </button>
-                                            <button type="button" className={cn(UI.btn, UI.btnSm)} onClick={() => { void apply(() => decideChannelAccessViaRuntime(request.id, 'deny')); }}>拒绝</button>
+                                            <button type="button" className={cn(UI.btn, UI.btnSm)} onClick={() => { void apply(() => decideChannelAccessViaRuntime(request.id, 'deny')); }}>{t('channels.access.deny')}</button>
                                         </div>
                                     ))}
                                 </div>
                             )}
                         </div>
                         <div>
-                            <h4 className={UI.subhead}>可以使用的人</h4>
-                            {members.length === 0 ? <p className={UI.empty}>还没有人。给机器人发第一条消息后就会出现在这里。</p> : (
+                            <h4 className={UI.subhead}>{t('channels.access.membersHeading')}</h4>
+                            {members.length === 0 ? <p className={UI.empty}>{t('channels.access.membersEmpty')}</p> : (
                                 <table className={UI.table}>
-                                    <thead><tr><th>IM 账号</th><th>身份</th><th>开始时间</th><th aria-label="操作" /></tr></thead>
+                                    <thead><tr><th>{t('channels.access.colAccount')}</th><th>{t('channels.access.colRole')}</th><th>{t('channels.access.colSince')}</th><th aria-label={t('channels.access.colAction')} /></tr></thead>
                                     <tbody>
                                         {members.map((member) => (
                                             <tr key={`${member.actor.tenant}|${member.actor.externalUserId}`}>
                                                 <td className={UI.mono} title={member.actor.externalUserId}>{shortId(member.actor.externalUserId)}</td>
-                                                <td><span className={UI.pill}>{member.role === 'account' ? '账号成员' : '访客'}</span></td>
-                                                <td>{when(member.since)}</td>
+                                                <td><span className={UI.pill}>{member.role === 'account' ? t('channels.access.roleAccount') : t('channels.access.roleGuest')}</span></td>
+                                                <td>{when(member.since, language)}</td>
                                                 <td className={UI.tableAction}>
                                                     <button
                                                         type="button"
                                                         className={cn(UI.btn, UI.btnQuiet, UI.btnDanger, UI.btnSm)}
                                                         onClick={() => setPendingAction({
-                                                            title: '确认撤销权限',
-                                                            description: '撤销后，对方再发消息需要重新申请。确定撤销？',
-                                                            confirmLabel: '撤销',
+                                                            title: t('channels.access.revokeConfirmTitle'),
+                                                            description: t('channels.access.revokeConfirmDesc'),
+                                                            confirmLabel: t('channels.access.revoke'),
                                                             destructive: true,
                                                             onConfirm: () => { void apply(() => revokeChannelAccessViaRuntime(member.actor)); },
                                                         })}
                                                     >
-                                                        撤销
+                                                        {t('channels.access.revoke')}
                                                     </button>
                                                 </td>
                                             </tr>
@@ -253,7 +285,7 @@ const AccessList: React.FC<{ channelId: string; access: ChannelAccessView | unde
                                 </table>
                             )}
                         </div>
-                        {failed && <div role="alert" className={UI.alert} data-tone="error">操作没有成功，请刷新后重试。</div>}
+                        {failed && <div role="alert" className={UI.alert} data-tone="error">{t('channels.access.failed')}</div>}
                     </>
                 )}
             </div>
@@ -266,7 +298,7 @@ const AccessList: React.FC<{ channelId: string; access: ChannelAccessView | unde
                                 <DialogDescription>{pendingAction.description}</DialogDescription>
                             </DialogHeader>
                             <DialogFooter>
-                                <Button type="button" variant="outline" onClick={() => setPendingAction(null)}>取消</Button>
+                                <Button type="button" variant="outline" onClick={() => setPendingAction(null)}>{t('common.cancel')}</Button>
                                 <Button
                                     type="button"
                                     variant={pendingAction.destructive ? 'destructive' : 'default'}
@@ -287,39 +319,42 @@ const AccessList: React.FC<{ channelId: string; access: ChannelAccessView | unde
     );
 };
 
-/** Under 新建机器人: one card per platform; a platform that already has a bot says so. */
-const Picker: React.FC<{ channels: ChannelStatusView[]; busy: string | undefined; onPick: (channelId: string) => void }> = ({ channels, busy, onPick }) => (
-    <div className={UI.stack}>
-        <div>
-            <h3 className="m-0 text-[1.05rem] font-[650] text-foreground">新建机器人</h3>
-            <p className={cn(UI.cardDesc, 'mt-1')}>选择聊天工具，扫码后即可在手机上向数据智能体提问、接收结果和看板。每个聊天工具接入一个机器人。</p>
+/** Under New bot: one card per platform; a platform that already has a bot says so. */
+const Picker: React.FC<{ channels: ChannelStatusView[]; busy: string | undefined; onPick: (channelId: string) => void }> = ({ channels, busy, onPick }) => {
+    const { t } = useLanguage();
+    return (
+        <div className={UI.stack}>
+            <div>
+                <h3 className="m-0 text-[1.05rem] font-[650] text-foreground">{t('channels.picker.title')}</h3>
+                <p className={cn(UI.cardDesc, 'mt-1')}>{t('channels.picker.desc')}</p>
+            </div>
+            <div className="grid gap-3">
+                {channels.filter((channel) => channel.provisionable).map((channel) => {
+                    const platform = platformOf(channel, t);
+                    const exists = isBot(channel);
+                    return (
+                        <button
+                            key={channel.id}
+                            type="button"
+                            disabled={exists || busy === channel.id}
+                            onClick={() => onPick(channel.id)}
+                            className="flex cursor-pointer items-center gap-4 rounded-xl border border-border bg-white px-5 py-4 text-left [font:inherit] transition-[border-color,box-shadow] enabled:hover:border-border-strong enabled:hover:shadow-[0_8px_24px_-18px_rgba(28,25,23,0.35)] disabled:cursor-default disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+                        >
+                            <Mark channel={channel} size={40} />
+                            <span className="min-w-0 flex-1">
+                                <span className="block text-[0.95rem] font-semibold text-foreground">{platform.name}</span>
+                                <span className="mt-0.5 block text-[0.82rem] leading-[1.6] text-muted-foreground">{platform.pitch}</span>
+                            </span>
+                            <span className="flex-none text-[0.82rem] font-semibold text-brand">
+                                {busy === channel.id ? <Loader2 size={16} className="animate-spin" /> : exists ? <span className="text-muted-foreground">{t('channels.picker.added')}</span> : t('channels.picker.scanToConnect')}
+                            </span>
+                        </button>
+                    );
+                })}
+            </div>
         </div>
-        <div className="grid gap-3">
-            {channels.filter((channel) => channel.provisionable).map((channel) => {
-                const platform = platformOf(channel);
-                const exists = isBot(channel);
-                return (
-                    <button
-                        key={channel.id}
-                        type="button"
-                        disabled={exists || busy === channel.id}
-                        onClick={() => onPick(channel.id)}
-                        className="flex cursor-pointer items-center gap-4 rounded-xl border border-border bg-white px-5 py-4 text-left [font:inherit] transition-[border-color,box-shadow] enabled:hover:border-border-strong enabled:hover:shadow-[0_8px_24px_-18px_rgba(28,25,23,0.35)] disabled:cursor-default disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
-                    >
-                        <Mark channel={channel} size={40} />
-                        <span className="min-w-0 flex-1">
-                            <span className="block text-[0.95rem] font-semibold text-foreground">{platform.name}</span>
-                            <span className="mt-0.5 block text-[0.82rem] leading-[1.6] text-muted-foreground">{platform.pitch}</span>
-                        </span>
-                        <span className="flex-none text-[0.82rem] font-semibold text-brand">
-                            {busy === channel.id ? <Loader2 size={16} className="animate-spin" /> : exists ? <span className="text-muted-foreground">已添加</span> : '扫码接入'}
-                        </span>
-                    </button>
-                );
-            })}
-        </div>
-    </div>
-);
+    );
+};
 
 const BotDetail: React.FC<{
     channel: ChannelStatusView;
@@ -331,19 +366,31 @@ const BotDetail: React.FC<{
     onDelete: () => void;
     onConfigure: (settings: { enabled?: boolean; replyDetail?: ReplyDetailView }) => void;
 }> = ({ channel, busy, access, accessFailed, applyAccess, onRescan, onDelete, onConfigure }) => {
-    const platform = platformOf(channel);
+    const { t } = useLanguage();
+    const platform = platformOf(channel, t);
     const settings = channel.settings;
     const statusLine = channel.state === 'connected' ? platform.running
-        : channel.state === 'paused' ? '已停用：不再接收消息，凭据和授权名单都保留。'
-            : channel.state === 'provisioning' ? '等待扫码。'
-                : channel.state === 'failed' ? '连接失败。' : '未接入。';
-    const detail = REPLY_DETAIL.find((item) => item.value === settings?.replyDetail) ?? REPLY_DETAIL[1]!;
+        : channel.state === 'paused' ? t('channels.statusLine.paused')
+            : channel.state === 'provisioning' ? t('channels.statusLine.provisioning')
+                : channel.state === 'failed' ? t('channels.statusLine.failed') : t('channels.statusLine.unconfigured');
+    const replyDetails = REPLY_DETAIL_VALUES.map((value) => ({
+        value,
+        label: t(`channels.replyDetail.${value}.label`),
+        hint: t(`channels.replyDetail.${value}.hint`),
+    }));
+    const detail = replyDetails.find((item) => item.value === settings?.replyDetail) ?? replyDetails[1]!;
+    const commands: Array<[string, string]> = [
+        ['/new', t('channels.command.new')],
+        ['/status', t('channels.command.status')],
+        [t('channels.command.detailArgs'), t('channels.command.detail')],
+        ['/help', t('channels.command.help')],
+    ];
     return (
         <div className={cn(UI.stack, UI.enter)}>
             <div className="flex items-center gap-4 px-1">
                 <Mark channel={channel} size={44} />
                 <div className="min-w-0 flex-1">
-                    <h3 className="m-0 text-[1.05rem] font-[650] text-foreground">{platform.name}机器人</h3>
+                    <h3 className="m-0 text-[1.05rem] font-[650] text-foreground">{t('channels.botTitle').replace('{name}', platform.name)}</h3>
                     <p className="m-0 mt-1 flex items-center gap-2 text-[0.84rem] text-muted-foreground">
                         <span className={cn('size-[7px] flex-none rounded-full', DOT[channel.state])} aria-hidden="true" />
                         {statusLine}
@@ -354,8 +401,8 @@ const BotDetail: React.FC<{
                         type="button"
                         role="switch"
                         aria-checked={settings.enabled}
-                        aria-label={settings.enabled ? '停用机器人' : '启用机器人'}
-                        title={settings.enabled ? '停用机器人' : '启用机器人'}
+                        aria-label={settings.enabled ? t('channels.detail.disableBot') : t('channels.detail.enableBot')}
+                        title={settings.enabled ? t('channels.detail.disableBot') : t('channels.detail.enableBot')}
                         className={UI.switch}
                         disabled={busy}
                         onClick={() => onConfigure({ enabled: !settings.enabled })}
@@ -363,16 +410,16 @@ const BotDetail: React.FC<{
                 )}
             </div>
 
-            <Panel label="关联机器人">
-                <Row title="关联机器人" desc="扫码后自动保存凭据；重新扫码会换成新的机器人。">
+            <Panel label={t('channels.detail.linkedTitle')}>
+                <Row title={t('channels.detail.linkedTitle')} desc={t('channels.detail.linkedDesc')}>
                     <div className="flex items-center gap-2.5">
-                        {channel.state === 'connected' && <span className={UI.pill} data-tone="ok">已连通</span>}
-                        {channel.state === 'paused' && <span className={UI.pill} data-tone="idle">已停用</span>}
-                        {channel.state === 'failed' && <span className={UI.pill} data-tone="error">连接失败</span>}
+                        {channel.state === 'connected' && <span className={UI.pill} data-tone="ok">{t('channels.detail.pillConnected')}</span>}
+                        {channel.state === 'paused' && <span className={UI.pill} data-tone="idle">{t('channels.detail.pillPaused')}</span>}
+                        {channel.state === 'failed' && <span className={UI.pill} data-tone="error">{t('channels.detail.pillFailed')}</span>}
                         {channel.provisionable && (
                             <button type="button" className={UI.btn} disabled={busy} onClick={onRescan}>
                                 {busy ? <Loader2 size={15} className="animate-spin" /> : <QrCode size={15} aria-hidden="true" />}
-                                重新扫码
+                                {t('channels.detail.rescan')}
                             </button>
                         )}
                     </div>
@@ -381,32 +428,32 @@ const BotDetail: React.FC<{
                     {channel.provisioning && channel.state === 'provisioning' && <QrLink channel={channel} url={channel.provisioning.url} expiresAt={channel.provisioning.expiresAt} />}
                     {channel.state !== 'provisioning' && (
                         <div className="rounded-xl bg-paper px-4 py-3 text-[0.85rem] leading-[1.7] text-body-strong">
-                            请在{platform.name}里向机器人发送任意消息；第一条消息会收到欢迎和命令说明。
+                            {t('channels.detail.firstMessageHint').replace('{name}', platform.name)}
                         </div>
                     )}
                     {channel.message && <div role="alert" className={UI.alert} data-tone="error">{channel.message}</div>}
                     {channel.warnings?.map((warning) => (
-                        <div key={warning} role="status" className={UI.alert} data-tone="warn">还差一步：{warning}</div>
+                        <div key={warning} role="status" className={UI.alert} data-tone="warn">{t('channels.detail.warningPrefix').replace('{warning}', warning)}</div>
                     ))}
                 </div>
             </Panel>
 
             {settings && (
-                <Panel label="回复设置">
-                    <Row title="回复详细度" desc={detail.hint}>
+                <Panel label={t('channels.detail.replySettings')}>
+                    <Row title={t('channels.detail.replyDetail')} desc={detail.hint}>
                         <select
-                            aria-label="回复详细度"
+                            aria-label={t('channels.detail.replyDetail')}
                             className={cn(UI.input, UI.select, 'w-[180px] max-[720px]:w-full')}
                             value={settings.replyDetail}
                             disabled={busy}
                             onChange={(event) => onConfigure({ replyDetail: event.target.value as ReplyDetailView })}
                         >
-                            {REPLY_DETAIL.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
+                            {replyDetails.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
                         </select>
                     </Row>
-                    <Row title="聊天里可用的命令" desc={(
+                    <Row title={t('channels.detail.commands')} desc={(
                         <span className="mt-1.5 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
-                            {COMMANDS.map(([command, meaning]) => (
+                            {commands.map(([command, meaning]) => (
                                 <React.Fragment key={command}>
                                     <code className={cn(UI.code, 'w-fit')}>{command}</code>
                                     <span>{meaning}</span>
@@ -420,11 +467,11 @@ const BotDetail: React.FC<{
 
             {settings && <AccessList channelId={channel.id} access={access} failed={accessFailed} apply={applyAccess} />}
 
-            <Panel label="删除机器人">
-                <Row title="删除机器人" desc="删除凭据并清空授权名单。之后要用，需要重新扫码。">
+            <Panel label={t('channels.detail.deleteTitle')}>
+                <Row title={t('channels.detail.deleteTitle')} desc={t('channels.detail.deleteDesc')}>
                     <button type="button" className={cn(UI.btn, 'border-destructive-border bg-destructive-soft text-destructive enabled:hover:border-destructive-border enabled:hover:bg-destructive-soft')} disabled={busy} onClick={onDelete}>
                         <Trash2 size={15} aria-hidden="true" />
-                        删除机器人
+                        {t('channels.detail.deleteTitle')}
                     </button>
                 </Row>
             </Panel>
@@ -432,8 +479,9 @@ const BotDetail: React.FC<{
     );
 };
 
-/** Settings page for chat bots: a list of bots, one bot's details beside it, and 新建机器人 for the platforms not yet connected. Credentials never reach the page. */
+/** Settings page for chat bots: a list of bots, one bot's details beside it, and New bot for the platforms not yet connected. Credentials never reach the page. */
 const ChannelsSettings: React.FC = () => {
+    const { t } = useLanguage();
     const [channels, setChannels] = useState<ChannelStatusView[]>();
     const [unavailable, setUnavailable] = useState(false);
     const [busy, setBusy] = useState<string>();
@@ -478,7 +526,7 @@ const ChannelsSettings: React.FC = () => {
         try {
             setChannels(await action());
         } catch {
-            setFailure('操作没有成功，请稍后重试。');
+            setFailure(t('channels.actionFailed'));
             await refresh();
         } finally {
             setBusy(undefined);
@@ -486,7 +534,7 @@ const ChannelsSettings: React.FC = () => {
     };
 
     if (unavailable) {
-        return <p className={cn(UI.lead, 'mx-auto w-full max-w-[640px]')}>当前运行方式没有启用消息渠道，或暂时无法读取渠道状态。</p>;
+        return <p className={cn(UI.lead, 'mx-auto w-full max-w-[640px]')}>{t('channels.unavailable')}</p>;
     }
     if (!channels) return <Loader2 size={20} className="mx-auto animate-spin" />;
 
@@ -495,9 +543,9 @@ const ChannelsSettings: React.FC = () => {
 
     return (
         <div className="mx-auto flex w-full max-w-[1040px] flex-col gap-4">
-            <p className={UI.lead}>把飞书、微信接入数据智能体：在手机上直接提问，接收查询结果和看板。</p>
+            <p className={UI.lead}>{t('channels.lead')}</p>
             <div className="grid grid-cols-[248px_minmax(0,1fr)] items-start gap-4 max-[900px]:grid-cols-1">
-                <nav aria-label="机器人列表" className="grid gap-1.5 rounded-xl border border-border bg-paper p-2">
+                <nav aria-label={t('channels.navLabel')} className="grid gap-1.5 rounded-xl border border-border bg-paper p-2">
                     <button
                         type="button"
                         className={cn(UI.btn, 'w-full justify-start', !current && 'border-border-strong bg-white')}
@@ -505,9 +553,9 @@ const ChannelsSettings: React.FC = () => {
                         onClick={() => setSelected('new')}
                     >
                         <Plus size={15} aria-hidden="true" />
-                        新建机器人
+                        {t('channels.newBot')}
                     </button>
-                    {bots.length === 0 && <p className="m-0 px-2.5 py-3 text-[0.8rem] leading-[1.6] text-muted-foreground">还没有机器人。</p>}
+                    {bots.length === 0 && <p className="m-0 px-2.5 py-3 text-[0.8rem] leading-[1.6] text-muted-foreground">{t('channels.noBots')}</p>}
                     {bots.map((bot) => {
                         const active = current?.id === bot.id;
                         return (
@@ -523,8 +571,8 @@ const ChannelsSettings: React.FC = () => {
                             >
                                 <Mark channel={bot} size={32} />
                                 <span className="min-w-0 flex-1">
-                                    <span className="block truncate text-[0.875rem] font-semibold text-foreground">{platformOf(bot).name}机器人</span>
-                                    <span className="block text-[0.76rem] text-muted-foreground">{STATE_TEXT[bot.state]}</span>
+                                    <span className="block truncate text-[0.875rem] font-semibold text-foreground">{t('channels.botTitle').replace('{name}', platformOf(bot, t).name)}</span>
+                                    <span className="block text-[0.76rem] text-muted-foreground">{t(`channels.state.${bot.state}`)}</span>
                                 </span>
                                 <span className={cn('size-2 flex-none rounded-full', DOT[bot.state])} aria-hidden="true" />
                             </button>
@@ -563,11 +611,11 @@ const ChannelsSettings: React.FC = () => {
                     {pendingDeleteChannel && (
                         <>
                             <DialogHeader>
-                                <DialogTitle>确认删除{platformOf(pendingDeleteChannel).name}机器人</DialogTitle>
-                                <DialogDescription>删除{platformOf(pendingDeleteChannel).name}机器人后，已保存的凭据和授权名单会被清除。确定删除？</DialogDescription>
+                                <DialogTitle>{t('channels.deleteDialog.title').replace('{name}', platformOf(pendingDeleteChannel, t).name)}</DialogTitle>
+                                <DialogDescription>{t('channels.deleteDialog.desc').replace('{name}', platformOf(pendingDeleteChannel, t).name)}</DialogDescription>
                             </DialogHeader>
                             <DialogFooter>
-                                <Button type="button" variant="outline" onClick={() => setPendingDeleteChannel(null)}>取消</Button>
+                                <Button type="button" variant="outline" onClick={() => setPendingDeleteChannel(null)}>{t('common.cancel')}</Button>
                                 <Button
                                     type="button"
                                     variant="destructive"
@@ -582,7 +630,7 @@ const ChannelsSettings: React.FC = () => {
                                         });
                                     }}
                                 >
-                                    确认删除
+                                    {t('channels.deleteDialog.confirm')}
                                 </Button>
                             </DialogFooter>
                         </>

@@ -74,8 +74,10 @@ interface KnowledgeFileNode {
 }
 
 /** A knowledge document is named by its catalog name and knowledgeId, as the prompts name it. */
-const knowledgeLabel = (file: KnowledgeFile): string => (
-    file.knowledgeId ? `${file.title ?? file.name}（${file.knowledgeId}）` : file.name
+const knowledgeLabel = (file: KnowledgeFile, t: (key: string) => string): string => (
+    file.knowledgeId
+        ? t('common.knowledgeLabel').replace('{title}', file.title ?? file.name).replace('{id}', file.knowledgeId)
+        : file.name
 );
 
 /** Strips leading YAML frontmatter from a knowledge Markdown file and extracts its description. */
@@ -165,7 +167,7 @@ const Sidebar: React.FC<SidebarProps> = ({ activeView, onNavigate, collapsed = f
             })) };
             setKnowledgeFiles(response.files);
         } catch {
-            showToast(t('knowledge.loadFailed') || '加载知识库失败', 'error');
+            showToast(t('knowledge.loadFailed'), 'error');
         } finally {
             setLoadingKnowledge(false);
         }
@@ -277,7 +279,7 @@ const Sidebar: React.FC<SidebarProps> = ({ activeView, onNavigate, collapsed = f
         setSaving(true);
         try {
             await saveKnowledgeViaRuntime(selectedFile.path, fileContent);
-            showToast(`${knowledgeLabel(selectedFile)} 已保存`);
+            showToast(t('common.knowledgeSaved').replace('{name}', knowledgeLabel(selectedFile, t)));
             setIsEditing(false);
         } catch (error) {
             console.error('Failed to save knowledge file:', error);
@@ -353,7 +355,7 @@ const Sidebar: React.FC<SidebarProps> = ({ activeView, onNavigate, collapsed = f
                     icon={isDirectory ? <Folder size={15} /> : <FileText size={15} />}
                     label={item.knowledgeId ? (item.title ?? item.name) : item.name}
                     secondary={item.readOnly ? `${item.knowledgeId} · ${t('common.knowledgeBuiltin')}` : item.hasContent === false ? `${item.knowledgeId} · ${t('common.knowledgePlaceholder')}` : item.knowledgeId}
-                    title={isDirectory ? item.path : [knowledgeLabel(item), item.description, item.path, item.readOnly ? t('common.knowledgeBuiltinHint') : item.hasContent === false ? t('common.knowledgePlaceholderHint') : ''].filter(Boolean).join('\n')}
+                    title={isDirectory ? item.path : [knowledgeLabel(item, t), item.description, item.path, item.readOnly ? t('common.knowledgeBuiltinHint') : item.hasContent === false ? t('common.knowledgePlaceholderHint') : ''].filter(Boolean).join('\n')}
                     expanded={hasChildren ? expanded : undefined}
                     active={!isDirectory && editorOpen && selectedFile?.path === item.path}
                     onSelect={() => hasChildren ? toggleKnowledgePath(item.path) : void openKnowledgeFile(item)}
@@ -405,7 +407,7 @@ const Sidebar: React.FC<SidebarProps> = ({ activeView, onNavigate, collapsed = f
                             createTask();
                             onNavigate(CHAT_VIEW);
                             onCloseMobile?.();
-                            showToast(t('task.created') || '新任务创建成功');
+                            showToast(t('task.created'));
                         }}>
                             <SquareCheck className="shrink-0" size={18} />
                             <span className={NAV_TEXT}>{t('sidebar.newTask')}</span>
@@ -641,7 +643,7 @@ const Sidebar: React.FC<SidebarProps> = ({ activeView, onNavigate, collapsed = f
                     >
                         <div className="flex items-start justify-between gap-3 border-b border-border bg-paper px-5 py-4">
                             <div className="min-w-0 flex-1">
-                                <DialogTitle className="flex items-center gap-2 text-[0.9rem] font-medium text-foreground"><FileText size={16} className="shrink-0" aria-hidden="true" /><span>{knowledgeLabel(selectedFile)}</span></DialogTitle>
+                                <DialogTitle className="flex items-center gap-2 text-[0.9rem] font-medium text-foreground"><FileText size={16} className="shrink-0" aria-hidden="true" /><span>{knowledgeLabel(selectedFile, t)}</span></DialogTitle>
                                 {knowledgeDescription && (
                                     <DialogDescription className="mt-1 pl-6 text-xs text-muted-foreground">{knowledgeDescription}</DialogDescription>
                                 )}
@@ -659,7 +661,7 @@ const Sidebar: React.FC<SidebarProps> = ({ activeView, onNavigate, collapsed = f
                                 <div className="min-h-0 flex-1 overflow-auto px-6 py-5"><pre className="m-0 font-mono text-[0.85rem] leading-relaxed break-words whitespace-pre-wrap">{fileContent}</pre></div>
                             ) : (
                                 <textarea
-                                    aria-label={knowledgeLabel(selectedFile)}
+                                    aria-label={knowledgeLabel(selectedFile, t)}
                                     className="min-h-0 w-full flex-1 resize-none overflow-auto border-0 bg-background p-4 font-mono text-[0.85rem] leading-relaxed text-foreground outline-none"
                                     value={fileContent}
                                     onChange={(event) => setFileContent(event.target.value)}

@@ -23,7 +23,7 @@ export const SetupPrompt: React.FC<SetupPromptProps> = ({ remaining, next, onCon
         <div className="flex min-h-[38px] flex-none items-center justify-between gap-3.5 border-b border-[rgba(180,83,9,0.14)] bg-[rgba(255,251,235,0.9)] px-[18px] py-[7px] text-[0.8rem] text-warning max-[720px]:gap-2.5 max-[720px]:px-3" role="status">
             <div className="inline-flex min-w-0 flex-1 items-center gap-2 overflow-hidden max-[720px]:flex-wrap max-[720px]:gap-y-0.5 [&>span]:whitespace-nowrap">
                 <KeyRound size={17} aria-hidden="true" />
-                <strong>{t('setup.remaining').replace('{count}', String(remaining))}</strong>
+                <strong>{t(remaining === 1 ? 'setup.remainingOne' : 'setup.remainingOther').replace('{count}', String(remaining))}</strong>
                 <span className="truncate text-current opacity-72 max-[720px]:max-w-full max-[720px]:basis-full max-[720px]:pl-[25px] max-[720px]:whitespace-normal">{t(`setup.next.${next}`)}</span>
             </div>
             <button type="button" className="inline-flex min-w-0 flex-none cursor-pointer items-center gap-1.5 rounded-md border border-current bg-transparent px-[9px] py-[5px] text-inherit" onClick={onConfigure}>

@@ -26,7 +26,7 @@ import { isModelNotConfiguredError } from './ModelSetupPrompt';
 import type { ToolData, ToolPanelFocusTarget } from './ToolPanel';
 import { asRecord, extractQueryRowCount, specPathLabel } from './tool-audit';
 import { useSession, type Session, type Task } from '../hooks/useSession';
-import { useLanguage, type Language } from '../context/LanguageContext';
+import { translate, useLanguage, type Language } from '../context/LanguageContext';
 import AgentOrbitIcon from './AgentOrbitIcon';
 import { IdCard } from 'lucide-react';
 import { isAgentMessageEmpty } from '../utils/agent-message';
@@ -220,132 +220,117 @@ const dedupeSkillActivations = (skills: SkillActivation[]) => {
 const formatBusinessToolLabel = (tool: ToolCallState, language: Language): string | null => {
     if (tool.status === 'error' || tool.isError) return null;
     const isEn = language === 'en';
+    const tr = (key: string) => translate(language, key);
+    const colon = tr('common.colon');
     const args = asRecord(tool.arguments);
     const details = asRecord(tool.details);
     const done = tool.status === 'done';
 
     if (tool.name === 'search_knowledge') {
         const query = typeof args?.query === 'string' ? args.query.trim() : '';
-        if (isEn) return `${done ? 'Searched knowledge' : 'Searching knowledge'}${query ? `: ${query}` : ''}`;
-        return `${done ? '检索知识库' : '正在检索知识库'}${query ? `：${query}` : ''}`;
+        return `${tr(done ? 'chat.tool.searchKnowledge.done' : 'chat.tool.searchKnowledge.running')}${query ? `${colon}${query}` : ''}`;
     }
     if (tool.name === 'read_knowledge') {
         const path = typeof args?.path === 'string' ? args.path.trim() : '';
-        if (isEn) return `${done ? 'Read knowledge' : 'Reading knowledge'}${path ? `: ${path}` : ''}`;
-        return `${done ? '读取知识文档' : '正在读取知识文档'}${path ? `：${path}` : ''}`;
+        return `${tr(done ? 'chat.tool.readKnowledge.done' : 'chat.tool.readKnowledge.running')}${path ? `${colon}${path}` : ''}`;
     }
     if (tool.name === 'subagent') {
         const tasks = Array.isArray(args?.tasks) ? args.tasks : [];
         const keys = tasks.map((item: any) => item?.key).filter((k: unknown): k is string => typeof k === 'string' && k.trim().length > 0);
         const reviewerOnly = tasks.length > 0 && tasks.every((item: any) => item?.role === 'reviewer');
-        const keySuffix = keys.length > 0 ? (isEn ? ` (${keys.join(', ')})` : `（${keys.join('、')}）`) : '';
-        if (isEn) {
-            if (reviewerOnly) return `${done ? 'Reviewed query candidate' : 'Reviewing query candidate'}${keySuffix}`;
-            return `${done ? 'Collected docs & schema' : 'Collecting docs & schema'}${keySuffix}`;
-        }
-        if (reviewerOnly) return `${done ? '复核查询结果与口径' : '正在复核查询结果'}${keySuffix}`;
-        return `${done ? '并行查阅文档与库表结构' : '正在查阅文档与库表结构'}${keySuffix}`;
+        const keySuffix = keys.length > 0 ? tr('chat.tool.parens').replace('{content}', keys.join(tr('chat.tool.listSep'))) : '';
+        const key = reviewerOnly
+            ? (done ? 'chat.tool.subagent.review.done' : 'chat.tool.subagent.review.running')
+            : (done ? 'chat.tool.subagent.collect.done' : 'chat.tool.subagent.collect.running');
+        return `${tr(key)}${keySuffix}`;
     }
     if (tool.name === 'set_answer_spec') {
         const fieldsArgs = asRecord(args?.fields);
         const argPaths = fieldsArgs ? Object.keys(fieldsArgs) : [];
         if (!done) {
-            const countSuffix = argPaths.length > 0 ? (isEn ? ` (${argPaths.length})` : `（${argPaths.length} 项）`) : '';
-            return isEn ? `Setting Answer Spec${countSuffix}` : `正在设定统计口径${countSuffix}`;
+            const countSuffix = argPaths.length > 0 ? tr('chat.tool.spec.settingCount').replace('{count}', String(argPaths.length)) : '';
+            return `${tr('chat.tool.spec.setting')}${countSuffix}`;
         }
         const openCount = Array.isArray(details?.open) ? details.open.length : 0;
         const undeclaredCount = Array.isArray(details?.undeclared) ? details.undeclared.length : 0;
         if (openCount > 0) {
-            return isEn ? `Identified open spec fields (${openCount} pending probe)` : `梳理口径歧义与待定项（${openCount} 项待验证）`;
+            return tr('chat.tool.spec.open').replace('{count}', String(openCount));
         }
         if (undeclaredCount > 0) {
-            return isEn ? `Set base Answer Spec (${undeclaredCount} remaining)` : `设定统计范围与基础口径（尚余 ${undeclaredCount} 项）`;
+            return tr('chat.tool.spec.base').replace('{count}', String(undeclaredCount));
         }
         const revisionFields = Array.isArray(details?.fields) ? details.fields : [];
         if (argPaths.length === 1) {
             const pathLabel = specPathLabel(argPaths[0], isEn);
-            return isEn ? `Confirmed spec decision: ${pathLabel}` : `确认关键口径决策：${pathLabel}`;
+            return tr('chat.tool.spec.confirmed').replace('{label}', pathLabel);
         }
         const activeCount = revisionFields.filter((f: any) => f?.status && f.status !== 'not_applicable').length;
         if (activeCount > 0) {
-            return isEn ? `Locked Answer Spec (${activeCount} clauses ready)` : `锁定统计口径与指标公式（${activeCount} 项已就绪）`;
+            return tr('chat.tool.spec.locked').replace('{count}', String(activeCount));
         }
-        return isEn ? `Set Answer Spec (${argPaths.length} clauses)` : `设定统计口径（${argPaths.length} 项）`;
+        return tr('chat.tool.spec.set').replace('{count}', String(argPaths.length));
     }
     if (tool.name === 'begin_query_task') {
-        return isEn
-            ? (done ? 'Started query audit task' : 'Starting query audit task')
-            : (done ? '建立查询审计任务' : '正在建立查询审计任务');
+        return tr(done ? 'chat.tool.beginQuery.done' : 'chat.tool.beginQuery.running');
     }
     if (tool.name === 'query_database') {
         const rowInfo = extractQueryRowCount(tool);
         const rows = rowInfo?.count;
         const probe = asRecord(args?.probe);
         const countLabel = rows !== undefined
-            ? (isEn ? ` (${rows}${rowInfo?.truncated ? '+' : ''} rows)` : `（返回 ${rows}${rowInfo?.truncated ? '+' : ''} 行）`)
+            ? tr('chat.tool.query.rows').replace('{rows}', `${rows}${rowInfo?.truncated ? '+' : ''}`)
             : '';
         if (probe && typeof probe.path === 'string') {
             const label = specPathLabel(probe.path, isEn);
-            return isEn
-                ? `${done ? 'Probed candidate spec' : 'Probing candidate spec'}: ${label}${countLabel}`
-                : `${done ? '探针比对候选口径' : '正在探针验证'}：${label}${countLabel}`;
+            return tr(done ? 'chat.tool.query.probe.done' : 'chat.tool.query.probe.running')
+                .replace('{label}', label)
+                .replace('{count}', countLabel);
         }
         if (args?.kind === 'exploration') {
-            return isEn
-                ? `${done ? 'Explored schema & values' : 'Exploring schema & values'}${countLabel}`
-                : `${done ? '探测表结构与数据分布' : '正在探测数据分布'}${countLabel}`;
+            return tr(done ? 'chat.tool.query.explore.done' : 'chat.tool.query.explore.running').replace('{count}', countLabel);
         }
-        if (isEn) {
-            return `${done ? 'Queried database' : 'Querying database'}${countLabel}`;
-        }
-        return `${done ? '执行数据查询' : '正在执行数据查询'}${countLabel}`;
+        return tr(done ? 'chat.tool.query.exec.done' : 'chat.tool.query.exec.running').replace('{count}', countLabel);
     }
     if (tool.name === 'publish_query_result' || tool.name === 'export_query') {
         const isCsv = tool.name === 'export_query' || details?.format === 'csv' || args?.format === 'csv';
         const hasDisclosure = Boolean(details?.disclosure) || Boolean(tool.result?.includes('[DISCLOSURE]'));
         const rowCount = asRecord(details?.physicalProfile)?.rowCount;
         const rowsText = typeof rowCount === 'number'
-            ? (isEn ? ` (${rowCount} rows)` : `（${rowCount} 行）`)
+            ? tr('chat.tool.query.rows').replace('{rows}', String(rowCount))
             : '';
-        if (isEn) {
-            if (isCsv) return `${done ? 'Verified & exported CSV' : 'Exporting CSV'}${rowsText}`;
-            return `${done ? 'Verified & published result' : 'Publishing result'}${hasDisclosure ? ' (with disclosure)' : ''}`;
+        if (isCsv) {
+            return tr(done ? 'chat.tool.publish.csv.done' : 'chat.tool.publish.csv.running').replace('{rows}', rowsText);
         }
-        if (isCsv) return `${done ? '核验并导出完整数据 (CSV)' : '正在导出完整数据 (CSV)'}${rowsText}`;
-        return `${done ? '核验口径并发布查询结果' : '正在核验并发布结果'}${hasDisclosure ? '（附口径披露）' : ''}`;
+        return tr(done ? 'chat.tool.publish.result.done' : 'chat.tool.publish.result.running')
+            .replace('{disclosure}', hasDisclosure ? tr('chat.tool.publish.withDisclosure') : '');
     }
     if (tool.name === 'inspect_answer') {
-        return isEn
-            ? (done ? 'Inspected Answer Spec status' : 'Inspecting Answer Spec status')
-            : (done ? '核查口径修订与发布状态' : '正在核查口径状态');
+        return tr(done ? 'chat.tool.inspect.done' : 'chat.tool.inspect.running');
     }
     if (tool.name === 'ask_user_clarification') {
-        return isEn
-            ? (done ? 'Clarified ambiguity with user' : 'Waiting for user clarification')
-            : (done ? '向用户确认口径歧义' : '等待用户澄清口径');
+        return tr(done ? 'chat.tool.clarify.done' : 'chat.tool.clarify.running');
     }
     if (tool.name === 'list_tables' || tool.name === 'describe_schema') {
-        return isEn
-            ? (done ? 'Inspected database schema' : 'Inspecting database schema')
-            : (done ? '查阅数据库表结构' : '正在查阅数据库表结构');
+        return tr(done ? 'chat.tool.schema.done' : 'chat.tool.schema.running');
     }
     if (tool.name === 'show_widget') {
         const widget = asRecord(details?.widget);
         const kind = (typeof widget?.kind === 'string' ? widget.kind : typeof args?.kind === 'string' ? args.kind : typeof args?.type === 'string' ? args.type : '').toLowerCase();
         const title = typeof widget?.title === 'string' ? widget.title.trim() : typeof args?.title === 'string' ? args.title.trim() : '';
-        if (isEn) {
-            return `${done ? 'Rendered' : 'Rendering'} ${kind || 'widget'}${title ? `: ${title}` : ''}`;
-        }
-        const kindLabel = kind === 'metric_cards' || kind === 'kpi'
-            ? '指标卡'
-            : kind === 'table'
-                ? '数据表'
-                : kind === 'chart'
-                    ? '图表'
-                    : kind === 'file_link'
-                        ? '文件卡片'
-                        : '视图组件';
-        return `${done ? '生成' : '正在生成'}${kindLabel}${title ? `：${title}` : ''}`;
+        const kindLabel = isEn
+            ? (kind || tr('chat.tool.widget.default'))
+            : kind === 'metric_cards' || kind === 'kpi'
+                ? tr('chat.tool.widget.metricCards')
+                : kind === 'table'
+                    ? tr('chat.tool.widget.table')
+                    : kind === 'chart'
+                        ? tr('chat.tool.widget.chart')
+                        : kind === 'file_link'
+                            ? tr('chat.tool.widget.fileLink')
+                            : tr('chat.tool.widget.default');
+        return tr(done ? 'chat.tool.widget.done' : 'chat.tool.widget.running')
+            .replace('{kind}', kindLabel)
+            .replace('{title}', title ? `${colon}${title}` : '');
     }
     return null;
 };
@@ -588,18 +573,18 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
             const { type, dimension, value, chartTitle, targetLevel } = event.data;
 
             if (type === 'drill_down') {
-                // 自动发送下钻查询
-                const drillMessage = `请下钻分析"${chartTitle}"中【${value}】的明细数据，按 ${dimension} 维度展开`;
+                const drillMessage = t('chat.drillDownPrompt')
+                    .replace('{chartTitle}', String(chartTitle ?? ''))
+                    .replace('{value}', String(value ?? ''))
+                    .replace('{dimension}', String(dimension ?? ''));
                 setInputValue(drillMessage);
-                // 自动发送
                 setTimeout(() => {
                     void handleSend(drillMessage);
                 }, 100);
             } else if (type === 'navigate_back') {
-                // 自动发送回退查询
-                const backMessage = `返回查看"${targetLevel}"层级的数据概览`;
+                const backMessage = t('chat.navigateBackPrompt')
+                    .replace('{targetLevel}', String(targetLevel ?? ''));
                 setInputValue(backMessage);
-                // 自动发送
                 setTimeout(() => {
                     void handleSend(backMessage);
                 }, 100);
@@ -1006,7 +991,7 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
                 if (event.type === 'widget_error') {
                     const existing = message.widgetsById[event.widget_id] || {
                         widget_id: event.widget_id,
-                        title: '组件错误',
+                        title: t('widgets.errorTitle'),
                         kind: 'rich_text',
                     };
                     message.widgetsById[event.widget_id] = {
@@ -1493,7 +1478,7 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
                     {uploadError
                         ? <span className="text-destructive" role="alert">{t('chat.uploadFailed')}</span>
                         : <span>{isStreaming ? t('chat.steerHint') : null}</span>}
-                    {runReason && <span>{t('chat.status') || '状态'}：{runReason === 'completed' ? t('tools.statusDone') : runReason === 'stopped' ? t('chat.stopped') || '已停止' : runReason === 'interrupted' || runReason === 'rejected' ? t('chat.interrupted') : t('tools.statusError')}</span>}
+                    {runReason && <span>{t('chat.status')}{t('common.colon')}{runReason === 'completed' ? t('tools.statusDone') : runReason === 'stopped' ? t('chat.stopped') : runReason === 'interrupted' || runReason === 'rejected' ? t('chat.interrupted') : t('tools.statusError')}</span>}
                 </div>
                 <div className="relative flex min-h-14 items-end gap-2 rounded-[20px] border border-border bg-background px-3 py-2 shadow-none transition-[border-color,box-shadow,transform] focus-within:border-[rgba(194,65,12,0.36)] focus-within:shadow-[var(--shadow-ring)] motion-reduce:transition-none">
                     <input
@@ -1516,7 +1501,7 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
                     <textarea
                         ref={textareaRef}
                         className="max-h-40 min-h-10 flex-1 resize-none overflow-y-auto border-0 bg-transparent px-1 py-2 text-[15px] leading-normal wrap-anywhere whitespace-pre-wrap text-foreground outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:opacity-60"
-                        placeholder={mainComposerLocked ? t('chat.clarificationLockedPlaceholder') : isStreaming ? (t('chat.steerPlaceholder') || '执行中补充说明...') : t('chat.placeholder')}
+                        placeholder={mainComposerLocked ? t('chat.clarificationLockedPlaceholder') : isStreaming ? t('chat.steerPlaceholder') : t('chat.placeholder')}
                         value={inputValue}
                         onChange={(e) => setInputValue(e.target.value)}
                         onKeyDown={handleKeyDown}
