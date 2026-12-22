@@ -86,4 +86,149 @@ describe("PiSessionAnsweringStore", () => {
       expect(items).toEqual([["c"], ["b/c"]]);
     });
   });
+
+  it("does not call scanValues after initial hydration across transact, readTaskBundle, list, and listReferencedResultRefs", async () => {
+    await withSession(async (session) => {
+      let scanCalls = 0;
+      const countedSession = {
+        getValue: session.getValue.bind(session),
+        scanValues: (...args: Parameters<typeof session.scanValues>) => {
+          scanCalls += 1;
+          return session.scanValues(...args);
+        },
+        mutate: (fn: Parameters<typeof session.mutate>[0], ctx: Parameters<typeof session.mutate>[1]) => session.mutate((mutator) => {
+          const countedMutator = {
+            ...mutator,
+            getValue: mutator.getValue.bind(mutator),
+            commit: mutator.commit.bind(mutator),
+            scanValues: (...args: Parameters<typeof mutator.scanValues>) => {
+              scanCalls += 1;
+              return mutator.scanValues(...args);
+            },
+          };
+          return fn(countedMutator as typeof mutator);
+        }, ctx),
+      } as unknown as typeof session;
+
+      const store = new PiSessionAnsweringStore(countedSession);
+      // Initial read on empty session hydrates once; subsequent reads do not re-scan.
+      expect(await store.list(context)).toEqual([]);
+      expect(scanCalls).toBe(1);
+      expect(await store.list(context)).toEqual([]);
+      expect(await store.listReferencedResultRefs(context)).toEqual([]);
+      expect(scanCalls).toBe(1);
+
+      // Writes and reads after initial hydration do not re-scan.
+      await store.transact((state) => {
+        state.putTask(task("t1", 1));
+        state.putRevision({ revisionId: "t1-r1", taskId: "t1", requestId: "req-1", fields: {}, state: { state: "draft" }, createdAt: "2026-01-01T00:00:00Z" } as never);
+        state.putCandidate({ candidateId: "c1", taskId: "t1", revisionId: "t1-r1", resultRef: "ref-1", queryHash: "q1", createdByInvocationId: "inv-1" } as never);
+      }, context);
+      await store.transact((state) => state.getTask("t1" as never), context);
+      const bundle = await store.readTaskBundle("t1" as never, context);
+      const tasks = await store.list(context);
+      const refs = await store.listReferencedResultRefs(context);
+
+      expect(bundle?.task.taskId).toBe("t1");
+      expect(tasks.map((item) => item.taskId)).toEqual(["t1"]);
+      expect(refs.map((item) => item.candidateId)).toEqual(["c1"]);
+      expect(scanCalls).toBe(1);
+
+      // Explicit invalidation triggers a single reload on the next operation.
+      store.invalidate();
+      expect((await store.list(context)).map((item) => item.taskId)).toEqual(["t1"]);
+      expect(scanCalls).toBe(2);
+      expect((await store.list(context)).map((item) => item.taskId)).toEqual(["t1"]);
+      expect(scanCalls).toBe(2);
+    });
+  });
+
+  it("leaves both the in-memory delegate and Pi Session unchanged when a transaction callback throws", async () => {
+    await withSession(async (session, root) => {
+      let scanCalls = 0;
+      const countedSession = {
+        getValue: session.getValue.bind(session),
+        scanValues: (...args: Parameters<typeof session.scanValues>) => {
+          scanCalls += 1;
+          return session.scanValues(...args);
+        },
+        mutate: (fn: Parameters<typeof session.mutate>[0], ctx: Parameters<typeof session.mutate>[1]) => session.mutate((mutator) => {
+          const countedMutator = {
+            ...mutator,
+            getValue: mutator.getValue.bind(mutator),
+            commit: mutator.commit.bind(mutator),
+            scanValues: (...args: Parameters<typeof mutator.scanValues>) => {
+              scanCalls += 1;
+              return mutator.scanValues(...args);
+            },
+          };
+          return fn(countedMutator as typeof mutator);
+        }, ctx),
+      } as unknown as typeof session;
+
+      const store = new PiSessionAnsweringStore(countedSession);
+      await store.transact((state) => { state.putTask(task("t1", 1)); }, context);
+      const writesBefore = await answeringWrites(root);
+      expect(scanCalls).toBe(1);
+
+      await expect(store.transact((state) => {
+        state.putTask(task("t1", 2));
+        state.putTask(task("t2", 1));
+        throw new Error("ABORT_TX");
+      }, context)).rejects.toThrow("ABORT_TX");
+
+      expect(await answeringWrites(root)).toEqual(writesBefore);
+      expect((await store.list(context)).map((item) => [item.taskId, item.currentRevisionId])).toEqual([["t1", "t1-r1"]]);
+      // Warm cache stayed intact without forcing a reload.
+      expect(scanCalls).toBe(1);
+
+      const fresh = new PiSessionAnsweringStore(session);
+      expect((await fresh.list(context)).map((item) => [item.taskId, item.currentRevisionId])).toEqual([["t1", "t1-r1"]]);
+    });
+  });
+
+  it("reloads from Pi Session on the next operation after a failed commit", async () => {
+    await withSession(async (session) => {
+      let failNextCommit = false;
+      let scanCalls = 0;
+      const flakySession = {
+        getValue: session.getValue.bind(session),
+        scanValues: (...args: Parameters<typeof session.scanValues>) => {
+          scanCalls += 1;
+          return session.scanValues(...args);
+        },
+        mutate: (fn: Parameters<typeof session.mutate>[0], ctx: Parameters<typeof session.mutate>[1]) => session.mutate((mutator) => {
+          const wrappedMutator = {
+            ...mutator,
+            getValue: mutator.getValue.bind(mutator),
+            scanValues: (...args: Parameters<typeof mutator.scanValues>) => {
+              scanCalls += 1;
+              return mutator.scanValues(...args);
+            },
+            commit: async (...args: Parameters<typeof mutator.commit>) => {
+              if (failNextCommit) {
+                failNextCommit = false;
+                throw new Error("COMMIT_FAILED");
+              }
+              return mutator.commit(...args);
+            },
+          };
+          return fn(wrappedMutator as typeof mutator);
+        }, ctx),
+      } as unknown as typeof session;
+
+      const store = new PiSessionAnsweringStore(flakySession);
+      await store.transact((state) => { state.putTask(task("t1", 1)); }, context);
+      expect(scanCalls).toBe(1);
+
+      failNextCommit = true;
+      await expect(store.transact((state) => {
+        state.putTask(task("t1", 2));
+        state.putTask(task("t2", 1));
+      }, context)).rejects.toThrow("COMMIT_FAILED");
+
+      expect((await store.list(context)).map((item) => [item.taskId, item.currentRevisionId])).toEqual([["t1", "t1-r1"]]);
+      expect(scanCalls).toBe(2);
+    });
+  });
 });

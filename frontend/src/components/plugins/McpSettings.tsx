@@ -4,6 +4,7 @@ import type { MCPPreset, MCPPresetField, MCPServerConfig } from '../../api/clien
 import { Button } from '@/components/ui/button';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { Input } from '@/components/ui/input';
+import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
 import { cn } from '@/lib/utils';
@@ -317,7 +318,11 @@ function serializeKeyValueRows(rows: KeyValueRow[]): string {
 
 const CustomForm: React.FC<{ server: MCPServerConfig; index: number; onField: McpSettingsProps['onField']; onRemove: McpSettingsProps['onRemove']; allowCustomStdio: boolean; allowedStdioCommands?: string[]; t: McpSettingsProps['t'] }> = ({ server, index, onField, onRemove, allowCustomStdio, allowedStdioCommands, t }) => {
     const [advancedOpen, setAdvancedOpen] = useState(false);
-    const [rawJsonMode, setRawJsonMode] = useState(false);
+    const [rawJsonMode, setRawJsonMode] = useState(() => (
+        !parseArgsRows(server).ok
+        || !parseKeyValueRows(server.env_input).ok
+        || !parseKeyValueRows(server.headers_input).ok
+    ));
     const [rawJsonError, setRawJsonError] = useState<string | null>(null);
     const [argRows, setArgRows] = useState<ArgRow[]>(() => {
         const parsed = parseArgsRows(server);
@@ -334,6 +339,8 @@ const CustomForm: React.FC<{ server: MCPServerConfig; index: number; onField: Mc
 
     const stdio = server.transport === 'stdio';
     const stdioBlocked = stdio && !allowCustomStdio;
+    const transportValue: MCPServerConfig['transport'] =
+        server.transport === 'streamable-http' ? 'http' : server.transport;
 
     const syncArgs = (nextRows: ArgRow[]) => {
         setArgRows(nextRows);
@@ -457,31 +464,36 @@ const CustomForm: React.FC<{ server: MCPServerConfig; index: number; onField: Mc
                 {text('mcp-server-name', t('plugins.name'), 'name', 'my-server', true)}
                 <div className={FIELD}>
                     <div className={FIELD_HEAD}><span id="mcp-transport-label">{t('plugins.transport')}</span></div>
-                    <div className="grid grid-cols-3 gap-1 rounded-xl bg-muted p-1" role="radiogroup" aria-labelledby="mcp-transport-label">
+                    <RadioGroup
+                        aria-labelledby="mcp-transport-label"
+                        value={transportValue}
+                        onValueChange={(value) => {
+                            const nextTransport = value as MCPServerConfig['transport'];
+                            if (nextTransport === 'stdio' && !allowCustomStdio) return;
+                            onField(index, 'transport', nextTransport);
+                        }}
+                        className="grid grid-cols-3 gap-1 rounded-xl bg-muted p-1"
+                    >
                         {TRANSPORTS.map((option) => {
                             const disabled = option.value === 'stdio' && !allowCustomStdio;
-                            const checked = server.transport === option.value || (option.value === 'http' && server.transport === 'streamable-http');
                             return (
-                                <button
+                                <RadioGroupItem
                                     key={option.value}
-                                    type="button"
-                                    role="radio"
-                                    aria-checked={checked}
+                                    value={option.value}
                                     disabled={disabled}
                                     className={cn(
-                                        'grid gap-0.5 rounded-md p-2 text-center transition-[background-color,box-shadow] focus-visible:outline-offset-1',
-                                        'not-aria-checked:hover:bg-white/55 aria-checked:bg-white aria-checked:shadow-[0_1px_2px_rgba(28,25,23,0.08),0_0_0_1px_var(--border)]',
+                                        'grid gap-0.5 rounded-md p-2 text-center transition-[background-color,box-shadow] focus-visible:ring-0 focus-visible:outline-offset-1',
+                                        'not-aria-checked:enabled:hover:bg-white/55 aria-checked:bg-white aria-checked:shadow-[0_1px_2px_rgba(28,25,23,0.08),0_0_0_1px_var(--border)]',
                                         'disabled:cursor-not-allowed disabled:opacity-50',
                                         BRAND_FOCUS,
                                     )}
-                                    onClick={() => { if (!disabled) onField(index, 'transport', option.value); }}
                                 >
                                     <span className="text-[0.85rem] font-semibold text-foreground">{option.labelKey}</span>
                                     <small className="text-[0.72rem] text-muted-foreground">{t(option.captionKey)}</small>
-                                </button>
+                                </RadioGroupItem>
                             );
                         })}
-                    </div>
+                    </RadioGroup>
                     {stdioBlocked && (
                         <div role="alert" className="rounded-lg border border-destructive/30 bg-destructive-soft px-3 py-2 text-[0.8rem] leading-relaxed text-destructive">
                             {t('plugins.stdioDisabledByPolicy')}

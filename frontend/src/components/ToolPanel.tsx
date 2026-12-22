@@ -9,7 +9,7 @@ import {
     CodeBlockHeader,
     CodeBlockTitle,
 } from '@/components/ui/code-block';
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useLanguage } from '../context/LanguageContext';
 import {
     asRecord,
@@ -735,9 +735,20 @@ const ToolPanel: React.FC<ToolPanelProps> = ({ tools = [], focusTarget, onClose 
                 </button>
             </div>
 
-            {tools.length > 0 && (
-                <div className="border-b border-border bg-[var(--frame-surface)] px-[22px]">
-                    <Tabs value={activeTab} onValueChange={(next) => selectTab(next === 'trace' ? 'trace' : 'basis')} className="gap-0">
+            {tools.length === 0 ? (
+                <div ref={contentRef} className="scrollable-area flex-1 pt-4 pr-4 pb-7 pl-[22px]">
+                    <div className="flex flex-col gap-1.5 px-3 py-6 text-center text-[length:var(--font-size-caption)] leading-[1.45] text-body">
+                        <strong className="text-[length:var(--font-size-body-sm)] text-foreground">{t('tools.noCalls')}</strong>
+                        <span>{t('tools.noCallsHint')}</span>
+                    </div>
+                </div>
+            ) : (
+                <Tabs
+                    value={activeTab}
+                    onValueChange={(next) => selectTab(next === 'trace' ? 'trace' : 'basis')}
+                    className="flex min-h-0 flex-1 flex-col gap-0"
+                >
+                    <div className="shrink-0 border-b border-border bg-[var(--frame-surface)] px-[22px]">
                         <TabsList variant="line" className="h-auto w-full justify-start gap-6 rounded-none p-0">
                             <TabsTrigger
                                 value="basis"
@@ -752,43 +763,38 @@ const ToolPanel: React.FC<ToolPanelProps> = ({ tools = [], focusTarget, onClose 
                                 {t('audit.panel.tabTrace').replace('{count}', String(tools.length))}
                             </TabsTrigger>
                         </TabsList>
-                    </Tabs>
-                </div>
-            )}
-
-            <div ref={contentRef} className="scrollable-area flex-1 pt-4 pr-4 pb-7 pl-[22px]">
-                {tools.length === 0 ? (
-                    <div className="flex flex-col gap-1.5 px-3 py-6 text-center text-[length:var(--font-size-caption)] leading-[1.45] text-body">
-                        <strong className="text-[length:var(--font-size-body-sm)] text-foreground">{t('tools.noCalls')}</strong>
-                        <span>{t('tools.noCallsHint')}</span>
                     </div>
-                ) : activeTab === 'basis' ? (
-                    <BasisAuditView
-                        tools={activeTurnTools}
-                        turns={turns}
-                        activeTurnKey={activeTurnKey}
-                        onSelectTurn={selectTurn}
-                        onSwitchToTrace={() => selectTab('trace')}
-                    />
-                ) : (
-                    <ol className="m-0 list-none p-0 font-[family-name:var(--font-code)]">
-                        {tools.map((tool, index) => {
-                            const open = openOverrides[tool.toolCallId] ?? (tool.toolCallId === defaultOpenToolId || tool.status === 'error');
-                            return (
-                                <ThreadItem
-                                    key={tool.toolCallId}
-                                    tool={tool}
-                                    index={index}
-                                    open={open}
-                                    onToggle={handleToggleTool}
-                                    copiedKey={copiedKey}
-                                    onCopy={copy}
-                                />
-                            );
-                        })}
-                    </ol>
-                )}
-            </div>
+                    <div ref={contentRef} className="scrollable-area flex-1 pt-4 pr-4 pb-7 pl-[22px]">
+                        <TabsContent value="basis">
+                            <BasisAuditView
+                                tools={activeTurnTools}
+                                turns={turns}
+                                activeTurnKey={activeTurnKey}
+                                onSelectTurn={selectTurn}
+                                onSwitchToTrace={() => selectTab('trace')}
+                            />
+                        </TabsContent>
+                        <TabsContent value="trace">
+                            <ol className="m-0 list-none p-0 font-[family-name:var(--font-code)]">
+                                {tools.map((tool, index) => {
+                                    const open = openOverrides[tool.toolCallId] ?? (tool.toolCallId === defaultOpenToolId || tool.status === 'error');
+                                    return (
+                                        <ThreadItem
+                                            key={tool.toolCallId}
+                                            tool={tool}
+                                            index={index}
+                                            open={open}
+                                            onToggle={handleToggleTool}
+                                            copiedKey={copiedKey}
+                                            onCopy={copy}
+                                        />
+                                    );
+                                })}
+                            </ol>
+                        </TabsContent>
+                    </div>
+                </Tabs>
+            )}
         </aside>
     );
 };
