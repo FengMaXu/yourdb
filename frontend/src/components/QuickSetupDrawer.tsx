@@ -22,6 +22,16 @@ import { UI } from './workspace-ui';
 
 export type SetupDrawerStep = 'model' | 'database';
 
+function normalizeEndpoint(url: string): string {
+    return url.trim().replace(/\/+$/, '').toLowerCase();
+}
+
+function getCredentialScopeKey(providerId: string, baseUrl: string): string {
+    const reg = PROVIDER_REGISTRY[providerId] ?? PROVIDER_REGISTRY.DeepSeek;
+    const resolvedBaseUrl = baseUrl.trim() || reg.baseUrl;
+    return `${providerId}::${normalizeEndpoint(resolvedBaseUrl)}`;
+}
+
 export interface QuickSetupDrawerProps {
     step: SetupDrawerStep;
     onStepChange: (step: SetupDrawerStep) => void;
@@ -42,7 +52,7 @@ export const QuickSetupDrawer: React.FC<QuickSetupDrawerProps> = ({
 
     // Step 1: Model state
     const [providerId, setProviderId] = useState<string>('DeepSeek');
-    const [apiKey, setApiKey] = useState('');
+    const [apiKeysByScope, setApiKeysByScope] = useState<Record<string, string>>({});
     const [baseUrl, setBaseUrl] = useState(PROVIDER_REGISTRY.DeepSeek.baseUrl);
     const [modelName, setModelName] = useState<string>(PROVIDER_REGISTRY.DeepSeek.models[0]);
     const [showApiKey, setShowApiKey] = useState(false);
@@ -95,19 +105,29 @@ export const QuickSetupDrawer: React.FC<QuickSetupDrawerProps> = ({
 
                 const detected = detectActiveProvider(cfg.base_url, cfg.provider) || 'DeepSeek';
                 const reg = PROVIDER_REGISTRY[detected] ?? PROVIDER_REGISTRY.DeepSeek;
+                const loadedBaseUrl = cfg.base_url || reg.baseUrl;
+                const loadedScopeKey = getCredentialScopeKey(detected, loadedBaseUrl);
                 setProviderId(detected);
-                setBaseUrl(cfg.base_url || reg.baseUrl);
+                setBaseUrl(loadedBaseUrl);
                 setModelName(cfg.model || reg.models[0]);
 
                 const desktopSecrets = await window.dataAgent?.getStoredSecrets();
                 if (cancelled) return;
+                let loadedApiKey = '';
                 if (cfg.api_key) {
-                    setApiKey(cfg.api_key);
+                    loadedApiKey = cfg.api_key;
                 } else if (
                     (detected === 'Anthropic' && desktopSecrets?.anthropic_api_key)
                     || (detected !== 'Anthropic' && desktopSecrets?.openai_api_key)
                 ) {
-                    setApiKey('[configured_in_desktop]');
+                    loadedApiKey = '[configured_in_desktop]';
+                }
+                if (loadedApiKey) {
+                    setApiKeysByScope((prev) => (
+                        prev[loadedScopeKey] !== undefined
+                            ? prev
+                            : { ...prev, [loadedScopeKey]: loadedApiKey }
+                    ));
                 }
 
                 const driver: DatabaseDriver = DB_DRIVERS.includes(cfg.driver as DatabaseDriver)
@@ -137,6 +157,16 @@ export const QuickSetupDrawer: React.FC<QuickSetupDrawerProps> = ({
     }, []);
 
     const selectedProvider = PROVIDER_REGISTRY[providerId] ?? PROVIDER_REGISTRY.DeepSeek;
+    const resolvedBaseUrl = baseUrl.trim() || selectedProvider.baseUrl;
+    const credentialScopeKey = getCredentialScopeKey(providerId, resolvedBaseUrl);
+    const apiKey = apiKeysByScope[credentialScopeKey] ?? '';
+
+    const setApiKeyForCurrentScope = (value: string) => {
+        setApiKeysByScope((prev) => ({
+            ...prev,
+            [credentialScopeKey]: value,
+        }));
+    };
 
     const handleProviderChange = (nextId: string) => {
         const reg = PROVIDER_REGISTRY[nextId];
@@ -145,18 +175,25 @@ export const QuickSetupDrawer: React.FC<QuickSetupDrawerProps> = ({
             setBaseUrl(reg.baseUrl);
             setModelName(reg.models[0]);
         }
+        setShowApiKey(false);
+        setModelFeedback(null);
+    };
+
+    const handleBaseUrlChange = (nextBaseUrl: string) => {
+        setBaseUrl(nextBaseUrl);
         setModelFeedback(null);
     };
 
     const handleTestModel = async () => {
+        const rawKey = apiKey.trim();
+        if (!rawKey) return;
         setIsTestingModel(true);
         setModelFeedback(null);
         try {
-            const rawKey = apiKey.trim();
-            const keyToSend = rawKey && !rawKey.startsWith('[') ? rawKey : '';
+            const keyToSend = !rawKey.startsWith('[') ? rawKey : '';
             const res = await testLlmViaRuntime({
                 provider: providerId === 'Anthropic' ? 'anthropic' : 'openai',
-                base_url: baseUrl.trim() || selectedProvider.baseUrl,
+                base_url: resolvedBaseUrl,
                 model: modelName.trim() || selectedProvider.models[0],
                 ...(keyToSend ? { api_key: keyToSend } : {}),
             });
@@ -173,13 +210,13 @@ export const QuickSetupDrawer: React.FC<QuickSetupDrawerProps> = ({
 
     const handleSaveModel = async (event: React.FormEvent) => {
         event.preventDefault();
+        const rawKey = apiKey.trim();
+        if (!rawKey) return;
         setIsSavingModel(true);
         setModelFeedback(null);
         try {
-            const rawKey = apiKey.trim();
-            const keyToSend = rawKey && !rawKey.startsWith('[') ? rawKey : '';
+            const keyToSend = !rawKey.startsWith('[') ? rawKey : '';
             const provider = providerId === 'Anthropic' ? 'anthropic' : 'openai';
-            const resolvedBaseUrl = baseUrl.trim() || selectedProvider.baseUrl;
             const resolvedModel = modelName.trim() || selectedProvider.models[0];
 
             if (window.dataAgent && keyToSend) {
@@ -397,7 +434,7 @@ export const QuickSetupDrawer: React.FC<QuickSetupDrawerProps> = ({
                                         placeholder={t('setup.drawer.apiKeyPlaceholder')}
                                         value={apiKey}
                                         onChange={(e) => {
-                                            setApiKey(e.target.value);
+                                            setApiKeyForCurrentScope(e.target.value);
                                             setModelFeedback(null);
                                         }}
                                         className={cn(UI.input, UI.mono, 'h-9 text-[0.82rem]')}
@@ -460,7 +497,7 @@ export const QuickSetupDrawer: React.FC<QuickSetupDrawerProps> = ({
                                                 type="text"
                                                 spellCheck={false}
                                                 value={baseUrl}
-                                                onChange={(e) => setBaseUrl(e.target.value)}
+                                                onChange={(e) => handleBaseUrlChange(e.target.value)}
                                                 className={cn(UI.input, UI.mono, 'h-8 text-[0.8rem]')}
                                             />
                                         </div>

@@ -133,4 +133,144 @@ describe('QuickSetupDrawer', () => {
             expect(onClose).toHaveBeenCalled();
         });
     });
+
+    it('isolates API keys when switching providers so credentials never leak to test-connection or save paths', async () => {
+        render(<DrawerHarness initialStep="model" />);
+
+        const providerSelect = await screen.findByLabelText('模型提供商');
+        const apiKeyInput = screen.getByLabelText('API 密钥');
+        const testBtn = screen.getByRole('button', { name: '测试连接' });
+        const saveBtn = screen.getByRole('button', { name: '保存并继续' });
+
+        // Enter a key under DeepSeek.
+        expect(providerSelect).toHaveValue('DeepSeek');
+        fireEvent.change(apiKeyInput, { target: { value: 'sk-deepseek-secret' } });
+        expect(apiKeyInput).toHaveValue('sk-deepseek-secret');
+        expect(testBtn).toBeEnabled();
+        expect(saveBtn).toBeEnabled();
+
+        // Switch to OpenAI: key must clear and actions must disable.
+        fireEvent.change(providerSelect, { target: { value: 'OpenAI' } });
+        expect(apiKeyInput).toHaveValue('');
+        expect(testBtn).toBeDisabled();
+        expect(saveBtn).toBeDisabled();
+
+        // Submitting the form while empty must not leak DeepSeek's key to save.
+        fireEvent.submit(apiKeyInput.closest('form')!);
+        expect(runtime.testLlmViaRuntime).not.toHaveBeenCalled();
+        expect(runtime.saveConfigViaRuntime).not.toHaveBeenCalled();
+
+        // Enter an OpenAI-specific key and verify test + save only send the OpenAI key.
+        fireEvent.change(apiKeyInput, { target: { value: 'sk-openai-secret' } });
+        fireEvent.click(testBtn);
+        expect(await screen.findByRole('status')).toHaveTextContent('LLM OK');
+        expect(runtime.testLlmViaRuntime).toHaveBeenCalledWith({
+            provider: 'openai',
+            base_url: 'https://api.openai.com/v1',
+            model: 'gpt-4o',
+            api_key: 'sk-openai-secret',
+        });
+
+        // Switching back to DeepSeek restores only DeepSeek's key (never OpenAI's).
+        fireEvent.change(providerSelect, { target: { value: 'DeepSeek' } });
+        expect(apiKeyInput).toHaveValue('sk-deepseek-secret');
+
+        fireEvent.click(testBtn);
+        await waitFor(() => {
+            expect(runtime.testLlmViaRuntime).toHaveBeenLastCalledWith({
+                provider: 'openai',
+                base_url: 'https://api.deepseek.com',
+                model: 'deepseek-chat',
+                api_key: 'sk-deepseek-secret',
+            });
+        });
+
+        fireEvent.click(saveBtn);
+        await waitFor(() => {
+            expect(runtime.saveConfigViaRuntime).toHaveBeenCalledWith({
+                provider: 'openai',
+                llm_enabled: true,
+                api_key: 'sk-deepseek-secret',
+                base_url: 'https://api.deepseek.com',
+                model: 'deepseek-chat',
+            });
+        });
+    });
+
+    it('isolates API keys when changing the base URL endpoint within the same provider', async () => {
+        render(<DrawerHarness initialStep="model" />);
+
+        const apiKeyInput = await screen.findByLabelText('API 密钥');
+        const testBtn = screen.getByRole('button', { name: '测试连接' });
+        const saveBtn = screen.getByRole('button', { name: '保存并继续' });
+
+        // Enter key for DeepSeek default endpoint.
+        fireEvent.change(apiKeyInput, { target: { value: 'sk-deepseek-default' } });
+        expect(apiKeyInput).toHaveValue('sk-deepseek-default');
+
+        // Expand Model & Base URL and switch to a different endpoint.
+        fireEvent.click(screen.getByRole('button', { name: '模型与接口地址' }));
+        const baseUrlInput = screen.getByLabelText('API 基础地址');
+        fireEvent.change(baseUrlInput, { target: { value: 'https://proxy.example.com/v1' } });
+
+        // Key must be isolated from the default endpoint.
+        expect(apiKeyInput).toHaveValue('');
+        expect(testBtn).toBeDisabled();
+        expect(saveBtn).toBeDisabled();
+        fireEvent.submit(apiKeyInput.closest('form')!);
+        expect(runtime.saveConfigViaRuntime).not.toHaveBeenCalled();
+
+        // Enter endpoint-specific key and verify test + save send only that key.
+        fireEvent.change(apiKeyInput, { target: { value: 'sk-proxy-only' } });
+        fireEvent.click(testBtn);
+        expect(await screen.findByRole('status')).toHaveTextContent('LLM OK');
+        expect(runtime.testLlmViaRuntime).toHaveBeenCalledWith({
+            provider: 'openai',
+            base_url: 'https://proxy.example.com/v1',
+            model: 'deepseek-chat',
+            api_key: 'sk-proxy-only',
+        });
+
+        fireEvent.click(saveBtn);
+        await waitFor(() => {
+            expect(runtime.saveConfigViaRuntime).toHaveBeenCalledWith({
+                provider: 'openai',
+                llm_enabled: true,
+                api_key: 'sk-proxy-only',
+                base_url: 'https://proxy.example.com/v1',
+                model: 'deepseek-chat',
+            });
+        });
+
+        // Returning to the original endpoint restores only its key.
+        fireEvent.click(screen.getByRole('button', { name: '1. 模型' }));
+        fireEvent.change(screen.getByLabelText('API 基础地址'), { target: { value: 'https://api.deepseek.com/' } });
+        expect(screen.getByLabelText('API 密钥')).toHaveValue('sk-deepseek-default');
+    });
+
+    it('does not leak preloaded saved credentials when switching to another provider', async () => {
+        runtime.config = {
+            provider: 'openai',
+            base_url: 'https://api.deepseek.com',
+            model: 'deepseek-chat',
+            api_key: 'sk-saved-deepseek',
+            llm_enabled: true,
+        };
+        render(<DrawerHarness initialStep="model" />);
+
+        const apiKeyInput = await screen.findByLabelText('API 密钥');
+        await waitFor(() => {
+            expect(apiKeyInput).toHaveValue('sk-saved-deepseek');
+        });
+
+        const providerSelect = screen.getByLabelText('模型提供商');
+        fireEvent.change(providerSelect, { target: { value: 'Anthropic' } });
+        expect(apiKeyInput).toHaveValue('');
+        expect(screen.getByRole('button', { name: '测试连接' })).toBeDisabled();
+        expect(screen.getByRole('button', { name: '保存并继续' })).toBeDisabled();
+
+        // Switching back restores the preloaded DeepSeek credential.
+        fireEvent.change(providerSelect, { target: { value: 'DeepSeek' } });
+        expect(apiKeyInput).toHaveValue('sk-saved-deepseek');
+    });
 });
