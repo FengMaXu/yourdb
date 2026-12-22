@@ -189,7 +189,10 @@ def _check(path, write):
         _deny(os.fsdecode(path))
 
 _WRITE_FLAGS = os.O_WRONLY | os.O_RDWR | os.O_APPEND | os.O_CREAT | os.O_TRUNC
-_DENIED_EVENTS = {"subprocess.Popen", "os.system", "os.exec", "os.spawn", "os.posix_spawn", "os.startfile", "os.fork", "os.forkpty", "pty.spawn", "ctypes.dlopen", "ctypes.dlsym", "socket.connect", "socket.bind"}
+# Do not deny ctypes.dlopen/ctypes.dlsym here: numpy, pandas, and stdlib ctypes
+# load system and bundled DLLs/shared libraries during import (e.g. kernel32 on Windows).
+# OS-level isolation via IsolatedPythonRunner is the security boundary on Web Host.
+_DENIED_EVENTS = {"subprocess.Popen", "os.system", "os.exec", "os.spawn", "os.posix_spawn", "os.startfile", "os.fork", "os.forkpty", "pty.spawn", "socket.connect", "socket.bind"}
 _WRITE_PATH_EVENTS = {"os.remove", "os.rmdir", "os.mkdir", "os.chmod", "os.truncate", "os.utime", "shutil.rmtree", "os.symlink", "os.link"}
 
 def _hook(event, args):

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { execFileSync } from "node:child_process";
+import { existsSync } from "node:fs";
 import { chmod, mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -316,19 +317,66 @@ describe("Python executable validation and job isolation", () => {
   });
 
   describe("PYTHON_WORKSPACE_BOOTSTRAP defense-in-depth and isolation runners", () => {
-    it("blocks socket.connect, socket.bind, and ctypes.dlopen inside runPythonJob", async () => {
+    it("blocks socket.connect and socket.bind inside runPythonJob", async () => {
       const workspace = await mkdtemp(path.join(tmpdir(), "data-agent-py-audit-"));
       try {
         const statements = [
           "import socket; s = socket.socket(); s.bind(('127.0.0.1', 0))",
           "import socket; s = socket.socket(); s.connect(('127.0.0.1', 1))",
-          "import ctypes; ctypes.CDLL(None)",
         ];
         for (const code of statements) {
           const result = await runPythonJob(code, { workspace, executable: realPython });
           expect(result.status).toBe("error");
           expect(result.stderr).toContain("WORKSPACE_ACCESS_DENIED");
         }
+      } finally {
+        await rm(workspace, { recursive: true, force: true });
+      }
+    });
+
+    it("allows ctypes loading required by numpy/pandas inside runPythonJob", async () => {
+      const workspace = await mkdtemp(path.join(tmpdir(), "data-agent-py-ctypes-"));
+      try {
+        const code = process.platform === "win32"
+          ? "import ctypes\nprint(ctypes.windll.kernel32 is not None)"
+          : "import ctypes\nprint(ctypes.CDLL(None) is not None)";
+        const result = await runPythonJob(code, { workspace, executable: realPython });
+        expect(result.stderr).toBe("");
+        expect(result.status).toBe("success");
+        expect(result.stdout.trim()).toBe("True");
+      } finally {
+        await rm(workspace, { recursive: true, force: true });
+      }
+    });
+
+    it("imports bundled numpy and pandas and computes Series sum inside runPythonJob", async () => {
+      const bundledPython = path.resolve(
+        import.meta.dirname,
+        "../../../dist/python-runtime",
+        process.platform === "win32" ? "python.exe" : "bin/python",
+      );
+      let executable: string | undefined;
+      if (existsSync(bundledPython)) {
+        executable = bundledPython;
+      } else {
+        try {
+          execFileSync(realPython, ["-c", "import numpy, pandas"], { stdio: "ignore" });
+          executable = realPython;
+        } catch {
+          executable = undefined;
+        }
+      }
+      if (!executable) return;
+
+      const workspace = await mkdtemp(path.join(tmpdir(), "data-agent-py-data-"));
+      try {
+        const result = await runPythonJob(
+          "import numpy, pandas\nprint(pandas.Series([1, 2]).sum())",
+          { workspace, executable },
+        );
+        expect(result.stderr).toBe("");
+        expect(result.status).toBe("success");
+        expect(result.stdout.trim()).toBe("3");
       } finally {
         await rm(workspace, { recursive: true, force: true });
       }
