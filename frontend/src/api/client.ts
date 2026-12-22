@@ -241,8 +241,14 @@ export interface MCPServerConfig {
     field_inputs?: Record<string, string>;
 }
 
+export interface MCPPolicy {
+    allowCustomStdio?: boolean;
+    allowedStdioCommands?: string[];
+}
+
 export interface MCPConfig {
     servers: MCPServerConfig[];
+    policy?: MCPPolicy;
 }
 
 export type MCPServerRequest = Omit<MCPServerConfig, 'headers' | 'env' | 'args_input'> & {
@@ -257,6 +263,7 @@ export interface MCPServerStatus extends MCPServerConfig {
     generation?: number;
     tool_prefix?: string;
     host_managed?: boolean;
+    error?: string;
 }
 
 export interface MCPToolInfo {

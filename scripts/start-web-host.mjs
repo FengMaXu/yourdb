@@ -22,7 +22,7 @@ const { createDataAgentApplication } = await import(toUrl(path.join(root, "packa
 const { createRuntimeServer } = await import(toUrl(path.join(root, "apps/server/dist/index.js")));
 const { createConfiguredQueryExecutor, resolveWebHostSqlitePolicy } = await import(toUrl(path.join(root, "packages/database/dist/index.js")));
 const { createHostTesters } = await import(toUrl(path.join(root, "apps/server/dist/host-testers.js")));
-const { createMcpPluginSupervisor, databaseHostServer } = await import(toUrl(path.join(root, "packages/mcp-plugins/dist/index.js")));
+const { createMcpPluginSupervisor, databaseHostServer, isGeneralPurposeStdioCommand } = await import(toUrl(path.join(root, "packages/mcp-plugins/dist/index.js")));
 
 const databaseServers = {
   mysql: { command: process.execPath, args: [path.join(root, "packages", "mcp-mysql", "dist", "cli.js")] },
@@ -72,10 +72,28 @@ application = await createDataAgentApplication({
   skillRoots,
 });
 application.setHostTesters(createHostTesters({ databaseServers, sqlitePolicy }));
+// Trust boundary: DATA_AGENT_MCP_ALLOWED_STDIO_COMMANDS only restricts the executable name/path;
+// users can still supply arbitrary `script` and `args` for custom stdio plugins. Only allowlist
+// dedicated, self-contained MCP server binaries — never general-purpose interpreters/shells/runners
+// (node, python, sh, npx, etc.). For interpreter-backed stdio plugins on Web Host, register a
+// host-provided fixed startup configuration (hostServers or a fixed McpPreset) instead.
+const allowedMcpStdioCommands = (process.env.DATA_AGENT_MCP_ALLOWED_STDIO_COMMANDS ?? "")
+  .split(",")
+  .map((command) => command.trim())
+  .filter(Boolean);
+const generalPurposeAllowlisted = allowedMcpStdioCommands.filter(isGeneralPurposeStdioCommand);
+if (generalPurposeAllowlisted.length > 0) {
+  console.warn(
+    `[data-agent-web] WARNING: DATA_AGENT_MCP_ALLOWED_STDIO_COMMANDS includes general-purpose interpreter/runner(s) (${generalPurposeAllowlisted.join(", ")}). ` +
+    "Command-name allowlisting still allows arbitrary script/args; prefer host-provided fixed startup configurations (hostServers or fixed presets).",
+  );
+}
 application.setMcpPlugins(createMcpPluginSupervisor({
   readConfig: () => application.getConfig("mcp.config"),
   writeConfig: (config) => application.setConfig("mcp.config", config),
   hostServers: [databaseHostServer(() => queryExecutor.check())],
+  allowCustomStdio: allowedMcpStdioCommands.length > 0,
+  ...(allowedMcpStdioCommands.length > 0 ? { allowedStdioCommands: allowedMcpStdioCommands } : {}),
 }));
 resolveQueryExecutor().catch((error) => console.warn("[data-agent-web] mcp query executor unavailable:", error.message));
 

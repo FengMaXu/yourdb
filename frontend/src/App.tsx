@@ -355,94 +355,100 @@ const AppShell: React.FC<AppShellProps> = ({ startupState, startupError, onRetry
             />
           </div>
 
-          {/* The chat stays mounted behind settings pages so a running turn keeps streaming. */}
-          <div
-            ref={chatPanelShellRef}
-            className="relative flex h-auto w-auto min-w-0 flex-auto items-stretch overflow-hidden rounded-none border-0 bg-[var(--frame-surface)] [&[hidden]]:hidden"
-            hidden={activeView.kind !== 'chat'}
+          <main
+            id="main-content"
+            tabIndex={-1}
+            className="flex min-h-0 min-w-0 flex-auto overflow-hidden focus:outline-none"
           >
+            {/* The chat stays mounted behind settings pages so a running turn keeps streaming. */}
             <div
-              ref={chatMainPaneRef}
-              className="relative flex min-h-0 min-w-[560px] flex-auto overflow-hidden max-[1100px]:min-w-0"
-              style={!isNarrow && isRightPanelOpen && chatPaneWidth ? { flex: `0 0 ${chatPaneWidth}px`, width: chatPaneWidth } : undefined}
+              ref={chatPanelShellRef}
+              className="relative flex h-auto w-auto min-w-0 flex-auto items-stretch overflow-hidden rounded-none border-0 bg-[var(--frame-surface)] [&[hidden]]:hidden"
+              hidden={activeView.kind !== 'chat'}
             >
-              {isRightPanelOpen && !isNarrow && (
+              <div
+                ref={chatMainPaneRef}
+                className="relative flex min-h-0 min-w-[560px] flex-auto overflow-hidden max-[1100px]:min-w-0"
+                style={!isNarrow && isRightPanelOpen && chatPaneWidth ? { flex: `0 0 ${chatPaneWidth}px`, width: chatPaneWidth } : undefined}
+              >
+                {isRightPanelOpen && !isNarrow && (
+                  <div
+                    className={cn(
+                      'group/resize absolute top-[18px] right-0 z-[12] flex h-[calc(100%-36px)] w-4 cursor-ew-resize items-center justify-center focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand',
+                      'after:h-14 after:w-[3px] after:rounded-full after:bg-resize-handle after:opacity-0 after:transition-[opacity,background-color,transform] motion-reduce:after:transition-none',
+                      'hover:after:scale-y-[1.08] hover:after:bg-resize-handle-active hover:after:opacity-100',
+                      isResizingChat && 'after:scale-y-[1.08] after:bg-resize-handle-active after:opacity-100',
+                    )}
+                    role="separator"
+                    aria-orientation="vertical"
+                    aria-valuemin={CHAT_PANEL_MIN_WIDTH}
+                    aria-valuemax={typeof window !== 'undefined' ? getMaxChatPaneWidth() : CHAT_PANEL_MIN_WIDTH}
+                    aria-valuenow={Math.round(chatPaneWidth ?? CHAT_PANEL_MIN_WIDTH)}
+                    aria-label={t('chat.resizeWidth')}
+                    title={t('chat.resizeWidth')}
+                    tabIndex={0}
+                    onMouseDown={handleChatResizeStart}
+                    onKeyDown={handleChatResizeKeyDown}
+                  />
+                )}
+
+                <ErrorBoundary level="panel" resetKeys={[activeView.kind]}>
+                  <ChatArea
+                    onUpdateTools={handleUpdateTools}
+                    onOpenToolPanel={openToolPanel}
+                    onToggleToolPanel={toggleToolPanel}
+                    isToolPanelOpen={isToolPanelOpen}
+                    onToggleFilesDrawer={toggleFilesDrawer}
+                    isFilesDrawerOpen={isFilesDrawerOpen}
+                    hasTools={tools.length > 0}
+                    onModelNotConfigured={onModelMissing}
+                    onStartSetup={openSetupDrawer}
+                  />
+                </ErrorBoundary>
+              </div>
+
+              {isNarrow && isRightPanelOpen && (
                 <div
-                  className={cn(
-                    'group/resize absolute top-[18px] right-0 z-[12] flex h-[calc(100%-36px)] w-4 cursor-ew-resize items-center justify-center focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand',
-                    'after:h-14 after:w-[3px] after:rounded-full after:bg-resize-handle after:opacity-0 after:transition-[opacity,background-color,transform] motion-reduce:after:transition-none',
-                    'hover:after:scale-y-[1.08] hover:after:bg-resize-handle-active hover:after:opacity-100',
-                    isResizingChat && 'after:scale-y-[1.08] after:bg-resize-handle-active after:opacity-100',
-                  )}
-                  role="separator"
-                  aria-orientation="vertical"
-                  aria-valuemin={CHAT_PANEL_MIN_WIDTH}
-                  aria-valuemax={typeof window !== 'undefined' ? getMaxChatPaneWidth() : CHAT_PANEL_MIN_WIDTH}
-                  aria-valuenow={Math.round(chatPaneWidth ?? CHAT_PANEL_MIN_WIDTH)}
-                  aria-label={t('chat.resizeWidth')}
-                  title={t('chat.resizeWidth')}
-                  tabIndex={0}
-                  onMouseDown={handleChatResizeStart}
-                  onKeyDown={handleChatResizeKeyDown}
+                  className="absolute inset-0 z-[15] bg-black/20"
+                  aria-hidden="true"
+                  onClick={closeRightPanel}
                 />
               )}
 
-              <ErrorBoundary level="panel" resetKeys={[activeView.kind]}>
-                <ChatArea
-                  onUpdateTools={handleUpdateTools}
-                  onOpenToolPanel={openToolPanel}
-                  onToggleToolPanel={toggleToolPanel}
-                  isToolPanelOpen={isToolPanelOpen}
-                  onToggleFilesDrawer={toggleFilesDrawer}
-                  isFilesDrawerOpen={isFilesDrawerOpen}
-                  hasTools={tools.length > 0}
-                  onModelNotConfigured={onModelMissing}
-                  onStartSetup={openSetupDrawer}
-                />
-              </ErrorBoundary>
+              {setupDrawerStep !== null && (
+                <ErrorBoundary level="panel" resetKeys={[setupDrawerStep]}>
+                  <QuickSetupDrawer
+                    step={setupDrawerStep}
+                    onStepChange={setSetupDrawerStep}
+                    onClose={closeSetupDrawer}
+                  />
+                </ErrorBoundary>
+              )}
+
+              {isToolPanelOpen && (
+                <ErrorBoundary level="panel" resetKeys={[isToolPanelOpen, toolFocusTarget?.seq, tools.length]}>
+                  <ToolPanel tools={tools} focusTarget={toolFocusTarget} onClose={closeRightPanel} />
+                </ErrorBoundary>
+              )}
+              {isFilesDrawerOpen && (
+                <ErrorBoundary level="panel" resetKeys={[isFilesDrawerOpen]}>
+                  <WorkspaceFilesDrawer onClose={closeRightPanel} />
+                </ErrorBoundary>
+              )}
             </div>
+            {isResizingChat && <div className="fixed inset-0 z-[3000] cursor-ew-resize select-none" aria-hidden="true" />}
 
-            {isNarrow && isRightPanelOpen && (
-              <div
-                className="absolute inset-0 z-[15] bg-black/20"
-                aria-hidden="true"
-                onClick={closeRightPanel}
-              />
+            {activeView.kind === 'settings' && (
+              <div className="flex min-w-0 flex-auto overflow-hidden bg-[var(--frame-surface)]">
+                <ErrorBoundary level="panel" resetKeys={[activeView.kind, activeView.section]}>
+                  <SettingsPanel
+                    section={activeView.section}
+                    onOpenDatabaseSettings={() => setActiveView({ kind: 'settings', section: 'database' })}
+                  />
+                </ErrorBoundary>
+              </div>
             )}
-
-            {setupDrawerStep !== null && (
-              <ErrorBoundary level="panel" resetKeys={[setupDrawerStep]}>
-                <QuickSetupDrawer
-                  step={setupDrawerStep}
-                  onStepChange={setSetupDrawerStep}
-                  onClose={closeSetupDrawer}
-                />
-              </ErrorBoundary>
-            )}
-
-            {isToolPanelOpen && (
-              <ErrorBoundary level="panel" resetKeys={[isToolPanelOpen, toolFocusTarget?.seq, tools.length]}>
-                <ToolPanel tools={tools} focusTarget={toolFocusTarget} onClose={closeRightPanel} />
-              </ErrorBoundary>
-            )}
-            {isFilesDrawerOpen && (
-              <ErrorBoundary level="panel" resetKeys={[isFilesDrawerOpen]}>
-                <WorkspaceFilesDrawer onClose={closeRightPanel} />
-              </ErrorBoundary>
-            )}
-          </div>
-          {isResizingChat && <div className="fixed inset-0 z-[3000] cursor-ew-resize select-none" aria-hidden="true" />}
-
-          {activeView.kind === 'settings' && (
-            <div className="flex min-w-0 flex-auto overflow-hidden bg-[var(--frame-surface)]">
-              <ErrorBoundary level="panel" resetKeys={[activeView.kind, activeView.section]}>
-                <SettingsPanel
-                  section={activeView.section}
-                  onOpenDatabaseSettings={() => setActiveView({ kind: 'settings', section: 'database' })}
-                />
-              </ErrorBoundary>
-            </div>
-          )}
+          </main>
         </div>
       </div>
     </SessionProvider>
