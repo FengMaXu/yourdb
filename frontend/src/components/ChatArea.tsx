@@ -1278,10 +1278,19 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
                         />
                     </span>
                     <span className="shrink-0 font-bold tracking-[-0.02em] whitespace-nowrap text-foreground">{t('chat.breadcrumbRoot')}</span>
-                    <span className="mx-1 shrink-0 text-border-strong">/</span>
-                    <span className="max-w-[180px] truncate text-body max-[480px]:max-w-[76px]">{currentTask.name}</span>
-                    <span className="mx-1 shrink-0 text-border-strong">/</span>
-                    <span className="max-w-[340px] min-w-0 shrink truncate font-medium max-[480px]:max-w-[76px]">{currentSession.name}</span>
+                    {currentTask.name === currentSession.name ? (
+                        <>
+                            <span className="mx-1 shrink-0 text-border-strong">/</span>
+                            <span className="max-w-[340px] min-w-0 shrink truncate font-medium max-[480px]:max-w-[140px]">{currentSession.name}</span>
+                        </>
+                    ) : (
+                        <>
+                            <span className="mx-1 shrink-0 text-border-strong">/</span>
+                            <span className="max-w-[180px] truncate text-body max-[480px]:max-w-[76px]">{currentTask.name}</span>
+                            <span className="mx-1 shrink-0 text-border-strong">/</span>
+                            <span className="max-w-[340px] min-w-0 shrink truncate font-medium max-[480px]:max-w-[76px]">{currentSession.name}</span>
+                        </>
+                    )}
                 </div>
 
                 <div className="flex shrink-0 items-center gap-1">

@@ -1,0 +1,81 @@
+import { describe, expect, it, vi, beforeEach } from 'vitest';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+
+const api = vi.hoisted(() => ({
+    getConfigViaRuntime: vi.fn(),
+    saveConfigViaRuntime: vi.fn(),
+    testDbViaRuntime: vi.fn(),
+    testLlmViaRuntime: vi.fn(),
+    testPythonRuntimeViaRuntime: vi.fn(),
+    getMcpConfigViaRuntime: vi.fn(),
+    getMcpServersViaRuntime: vi.fn(),
+    saveMcpConfigViaRuntime: vi.fn(),
+    testMcpServerViaRuntime: vi.fn(),
+    restartMcpServerViaRuntime: vi.fn(),
+    listSkillsViaRuntime: vi.fn(),
+}));
+vi.mock('../../api/runtime-client', () => api);
+
+import SettingsPanel from '../SettingsPanel';
+
+describe('SettingsPanel simplified model overview and Advanced grouping', () => {
+    beforeEach(() => {
+        vi.clearAllMocks();
+        api.getConfigViaRuntime.mockResolvedValue({
+            provider: 'openai',
+            llm_enabled: false,
+            base_url: '',
+            model: '',
+            driver: 'mysql',
+            host: 'localhost',
+            port: 3306,
+            user: 'root',
+            password: '',
+            database: '',
+            python_runtime: { mode: 'bundled' },
+        });
+        api.getMcpConfigViaRuntime.mockResolvedValue({ servers: [] });
+        api.getMcpServersViaRuntime.mockResolvedValue([]);
+        api.listSkillsViaRuntime.mockResolvedValue([
+            { name: 'sql-analysis', description: 'Run read-only SQL analysis', tools: ['query'] },
+        ]);
+    });
+
+    it('renders the default model overview without static 20 turns or 2,000 tokens cards', async () => {
+        const { container } = render(<SettingsPanel section="model" />);
+
+        expect(await screen.findByText('Agent 工作模型')).toBeInTheDocument();
+        expect(container.querySelector('#settings-max-turns')).toBeNull();
+        expect(container.querySelector('#settings-max-tokens')).toBeNull();
+        expect(screen.queryByText('对话历史限制')).toBeNull();
+        expect(screen.queryByText('2,000')).toBeNull();
+    });
+
+    it('groups MCP, Environment, and Skills tabs under Settings -> Advanced', async () => {
+        render(<SettingsPanel section="advanced" onOpenDatabaseSettings={vi.fn()} />);
+
+        expect(screen.getByRole('heading', { name: '高级' })).toBeInTheDocument();
+
+        const mcpTab = screen.getByRole('tab', { name: 'MCP' });
+        const envTab = screen.getByRole('tab', { name: '环境' });
+        const skillsTab = screen.getByRole('tab', { name: 'Skills' });
+
+        // MCP tab is active by default.
+        expect(await screen.findByText('暂无 MCP 服务器配置')).toBeInTheDocument();
+
+        // Switch to Environment tab (Python runtime settings).
+        fireEvent.click(envTab);
+        expect(await screen.findByText('Python 环境')).toBeInTheDocument();
+        expect(screen.getByLabelText('Python 可执行文件')).toBeInTheDocument();
+
+        // Switch to Skills tab.
+        fireEvent.click(skillsTab);
+        await waitFor(() => {
+            expect(screen.getByText('sql-analysis')).toBeInTheDocument();
+        });
+
+        // Switch back to MCP tab.
+        fireEvent.click(mcpTab);
+        expect(await screen.findByText('暂无 MCP 服务器配置')).toBeInTheDocument();
+    });
+});
