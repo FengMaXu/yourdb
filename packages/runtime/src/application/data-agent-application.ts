@@ -33,7 +33,7 @@ export interface DataAgentApplicationOptions {
   readonly builtinKnowledgeRoots?: readonly string[];
   readonly pythonExecutable?: string | (() => string | undefined);
   readonly bundledPythonExecutable?: string;
-  /** Optional OS-level isolation runner for Python jobs (required for direct `python.run` on Web Host). */
+  /** Optional OS-level isolation runner for Python jobs (required for Python execution on Web Host). */
   readonly isolatedPythonRunner?: IsolatedPythonRunner;
   readonly queryExecutor?: SessionQueryExecutor | (() => SessionQueryExecutor | Promise<SessionQueryExecutor>);
   /** Confinement policy for SQLite database connections (defaults to allowlisting samples/databases on web and always denying metadata). */
@@ -119,6 +119,7 @@ export class DataAgentApplication implements ApplicationCommandHost {
     const defaultPythonExecutable = typeof options.pythonExecutable === "function" ? options.pythonExecutable() : options.pythonExecutable;
     const initialPythonExecutable = configuredPython || defaultPythonExecutable || options.bundledPythonExecutable;
     const isolatedPythonRunner = options.isolatedPythonRunner ?? (options.host === "web" ? resolveIsolatedPythonRunner() : undefined);
+    const allowSessionPython = options.host === "electron" || Boolean(isolatedPythonRunner && initialPythonExecutable);
     let application!: DataAgentApplication;
     const subagentPolicy = options.enableSubagents;
     const sessions = new DataAgentSessionApplication({
@@ -126,8 +127,9 @@ export class DataAgentApplication implements ApplicationCommandHost {
       workspace,
       knowledge,
       knowledgeRoot,
-      pythonExecutable: () => application.pythonExecutablePath,
+      ...(allowSessionPython ? { pythonExecutable: () => application.pythonExecutablePath } : {}),
       ...(isolatedPythonRunner ? { isolatedPythonRunner } : {}),
+      ...(options.host === "web" ? { requireIsolatedPython: true } : {}),
       queryExecutor: async () => {
         const port = application.queryExecutorPort;
         if (!port) throw new Error("QUERY_EXECUTOR_NOT_CONFIGURED");

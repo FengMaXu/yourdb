@@ -76,6 +76,8 @@ export interface CoreToolOptions {
   readonly knowledgeRoot?: string;
   readonly pythonExecutable?: string | (() => string | undefined);
   readonly isolatedPythonRunner?: IsolatedPythonRunner;
+  /** When true (Web Host), run_python is only registered and permitted if isolatedPythonRunner is configured. */
+  readonly requireIsolatedPython?: boolean;
   readonly skills?: readonly { readonly name: string; readonly description: string; readonly content: string }[];
   readonly enableWidgets?: boolean;
   readonly clarifications?: Pick<ClarificationDialogs, "ask">;
@@ -228,7 +230,7 @@ export function createCoreAgentToolDefinitions(options: CoreToolOptions): readon
     }
   }
 
-  if (options.pythonExecutable) {
+  if (options.pythonExecutable && (!options.requireIsolatedPython || options.isolatedPythonRunner)) {
     definitions.push(defineDataAgentTool({
       name: "run_python",
       label: "run_python",
@@ -244,6 +246,9 @@ export function createCoreAgentToolDefinitions(options: CoreToolOptions): readon
         }, { additionalProperties: false })),
       }, { additionalProperties: false }),
       async execute(_toolCallId, input, _onUpdate, toolContext, invocation, context) {
+        if (options.requireIsolatedPython && !options.isolatedPythonRunner) {
+          throw new Error("PYTHON_ISOLATION_REQUIRED: Python execution on Web Host requires an isolated runner");
+        }
         const executable = executableOf(options.pythonExecutable);
         if (!executable) throw new Error("PYTHON_RUNTIME_NOT_AVAILABLE");
         const value = input as { code: string; description?: string; derive?: { inputs: string[]; outputs: { name: string; path: string }[] } };

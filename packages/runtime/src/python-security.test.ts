@@ -16,6 +16,9 @@ import {
   type IsolatedPythonRunner,
 } from "./python-job.js";
 import { createDataAgentApplication } from "./application/data-agent-application.js";
+import { DataAgentSessionApplication, type ApplicationAgentAdapter } from "./application/host.js";
+import { PiJsonlSessionStore } from "./session-store.js";
+import { createCoreAgentToolDefinitions } from "./tools/core.js";
 
 const realPython = execFileSync(
   process.platform === "win32" ? "python" : "python3",
@@ -310,6 +313,231 @@ describe("Python executable validation and job isolation", () => {
         });
         expect(webApp.pythonExecutablePath).toBe("/server/bundled/python3");
         await webApp.close();
+      } finally {
+        await rm(dir, { recursive: true, force: true });
+      }
+    });
+  });
+
+  describe("Session run_python tool isolation policy", () => {
+    const profile = { provider: "openai", model: "test", apiKey: "test" };
+    const stubQueryExecutor = {
+      run: async () => ({ columns: [], rows: [], truncated: false }),
+    };
+    const invocation = (invocationId: string) => ({
+      operationId: "op-1",
+      invocationId,
+      getMemo: async () => undefined,
+      setMemo: async () => undefined,
+    }) as never;
+
+    it("disables unisolated run_python on Web sessions with an interpreter while preserving Electron desktop behavior", async () => {
+      const dir = await mkdtemp(path.join(tmpdir(), "data-agent-session-py-unisolated-"));
+      try {
+        const workspace = new WorkspaceStore(path.join(dir, "workspace"));
+
+        // Core tool definitions omit run_python when requireIsolatedPython is set without a runner.
+        const coreWebTools = createCoreAgentToolDefinitions({
+          workspace,
+          pythonExecutable: realPython,
+          requireIsolatedPython: true,
+        }).map((def) => def.tool.name);
+        expect(coreWebTools).not.toContain("run_python");
+
+        const coreDesktopTools = createCoreAgentToolDefinitions({
+          workspace,
+          pythonExecutable: realPython,
+        }).map((def) => def.tool.name);
+        expect(coreDesktopTools).toContain("run_python");
+
+        // DataAgentSessionApplication disables run_python on web sessions without an isolated runner,
+        // while keeping local execution available on electron sessions.
+        const sessionStore = new PiJsonlSessionStore(path.join(dir, "sessions"));
+        await sessionStore.create({ sessionId: "sess-web-unisolated" });
+        await sessionStore.create({ sessionId: "sess-electron-local" });
+        const sessionApp = new DataAgentSessionApplication({
+          sessionStore,
+          workspace,
+          pythonExecutable: realPython,
+          profile,
+          systemPrompt: "You are Data Agent.",
+          createMissingSessions: false,
+          authorizeSession: async () => true,
+        });
+        try {
+          const webHost = await sessionApp.session({ userId: "web-user", host: "web", sessionId: "sess-web-unisolated" });
+          expect(await webHost.getActiveTools()).not.toContain("run_python");
+          expect(webHost.tools.find((tool) => tool.name === "run_python")).toBeUndefined();
+
+          const electronHost = await sessionApp.session({ userId: "local", host: "electron", sessionId: "sess-electron-local" });
+          expect(await electronHost.getActiveTools()).toContain("run_python");
+          const desktopRunPython = electronHost.tools.find((tool) => tool.name === "run_python") as any;
+          expect(desktopRunPython).toBeDefined();
+          const desktopResult = await desktopRunPython.execute(
+            "call-desktop",
+            { code: "print('desktop-ok')" },
+            undefined,
+            { sessionId: "sess-electron-local", principalId: "local" },
+            invocation("call-desktop"),
+            {} as never,
+          );
+          expect((desktopResult.content[0] as { text: string }).text.trim()).toBe("desktop-ok");
+        } finally {
+          await sessionApp.close();
+          await sessionStore.close().catch(() => undefined);
+        }
+
+        // DataAgentApplication.create enforces the same policy end-to-end on Web vs Electron.
+        const webRoot = path.join(dir, "web-app");
+        const webApp = await createDataAgentApplication({
+          dataRoot: webRoot,
+          host: "web",
+          pythonExecutable: realPython,
+          queryExecutor: stubQueryExecutor,
+          resolveProfile: async () => profile,
+          systemPrompt: "You are Data Agent.",
+        });
+        try {
+          const task = await webApp.dispatch({
+            protocolVersion: 1,
+            requestId: "web-task",
+            command: { type: "task.create", name: "Task" },
+          }, webContext);
+          const taskId = (task.response as { item: { id: string } }).item.id;
+          const created = await webApp.dispatch({
+            protocolVersion: 1,
+            requestId: "web-session",
+            command: { type: "session.create", taskId, name: "Session" },
+          }, webContext);
+          const sessionId = (created.response as { item: { id: string } }).item.id;
+          const agent = (webApp as unknown as { agent: ApplicationAgentAdapter }).agent;
+          const activeTools = await agent.getActiveTools({ sessionId, userId: webContext.userId });
+          expect(activeTools).not.toContain("run_python");
+        } finally {
+          await webApp.close();
+        }
+
+        const electronRoot = path.join(dir, "electron-app");
+        const electronApp = await createDataAgentApplication({
+          dataRoot: electronRoot,
+          host: "electron",
+          pythonExecutable: realPython,
+          queryExecutor: stubQueryExecutor,
+          resolveProfile: async () => profile,
+          systemPrompt: "You are Data Agent.",
+        });
+        try {
+          const task = await electronApp.dispatch({
+            protocolVersion: 1,
+            requestId: "electron-task",
+            command: { type: "task.create", name: "Task" },
+          }, electronContext);
+          const taskId = (task.response as { item: { id: string } }).item.id;
+          const created = await electronApp.dispatch({
+            protocolVersion: 1,
+            requestId: "electron-session",
+            command: { type: "session.create", taskId, name: "Session" },
+          }, electronContext);
+          const sessionId = (created.response as { item: { id: string } }).item.id;
+          const agent = (electronApp as unknown as { agent: ApplicationAgentAdapter }).agent;
+          const activeTools = await agent.getActiveTools({ sessionId, userId: electronContext.userId });
+          expect(activeTools).toContain("run_python");
+        } finally {
+          await electronApp.close();
+        }
+      } finally {
+        await rm(dir, { recursive: true, force: true });
+      }
+    });
+
+    it("registers run_python on Web sessions and routes execution through isolatedPythonRunner when configured", async () => {
+      const dir = await mkdtemp(path.join(tmpdir(), "data-agent-session-py-isolated-"));
+      try {
+        const calls: Array<{ workspace: string; executable: string; code: string }> = [];
+        const runner: IsolatedPythonRunner = {
+          kind: "custom",
+          run: async (code, options) => {
+            calls.push({ workspace: options.workspace, executable: options.executable, code });
+            return {
+              jobId: "isolated-session-job",
+              status: "success",
+              exitCode: 0,
+              stdout: "isolated-session-ok\n",
+              stderr: "",
+              scriptPath: path.join(options.workspace, "scripts", "isolated-session-job.py"),
+              artifacts: [],
+              durationMs: 3,
+            };
+          },
+        };
+
+        const workspace = new WorkspaceStore(path.join(dir, "workspace"));
+        const sessionStore = new PiJsonlSessionStore(path.join(dir, "sessions"));
+        await sessionStore.create({ sessionId: "sess-web-isolated" });
+        const sessionApp = new DataAgentSessionApplication({
+          sessionStore,
+          workspace,
+          pythonExecutable: realPython,
+          isolatedPythonRunner: runner,
+          profile,
+          systemPrompt: "You are Data Agent.",
+          createMissingSessions: false,
+          authorizeSession: async () => true,
+        });
+        try {
+          const webHost = await sessionApp.session({ userId: "web-user", host: "web", sessionId: "sess-web-isolated" });
+          expect(await webHost.getActiveTools()).toContain("run_python");
+          const runPythonTool = webHost.tools.find((tool) => tool.name === "run_python") as any;
+          expect(runPythonTool).toBeDefined();
+          const result = await runPythonTool.execute(
+            "call-isolated",
+            { code: "print('session-isolated')" },
+            undefined,
+            { sessionId: "sess-web-isolated", principalId: "web-user" },
+            invocation("call-isolated"),
+            {} as never,
+          );
+          expect((result.content[0] as { text: string }).text).toBe("isolated-session-ok\n");
+          expect(calls).toEqual([{
+            workspace: path.join(workspace.root, "sess-web-isolated"),
+            executable: realPython,
+            code: "print('session-isolated')",
+          }]);
+        } finally {
+          await sessionApp.close();
+          await sessionStore.close().catch(() => undefined);
+        }
+
+        // DataAgentApplication.create also exposes run_python on Web sessions when isolatedPythonRunner is configured.
+        const webRoot = path.join(dir, "web-app-isolated");
+        const webApp = await createDataAgentApplication({
+          dataRoot: webRoot,
+          host: "web",
+          pythonExecutable: realPython,
+          isolatedPythonRunner: runner,
+          queryExecutor: stubQueryExecutor,
+          resolveProfile: async () => profile,
+          systemPrompt: "You are Data Agent.",
+        });
+        try {
+          const task = await webApp.dispatch({
+            protocolVersion: 1,
+            requestId: "web-iso-task",
+            command: { type: "task.create", name: "Task" },
+          }, webContext);
+          const taskId = (task.response as { item: { id: string } }).item.id;
+          const created = await webApp.dispatch({
+            protocolVersion: 1,
+            requestId: "web-iso-session",
+            command: { type: "session.create", taskId, name: "Session" },
+          }, webContext);
+          const sessionId = (created.response as { item: { id: string } }).item.id;
+          const agent = (webApp as unknown as { agent: ApplicationAgentAdapter }).agent;
+          const activeTools = await agent.getActiveTools({ sessionId, userId: webContext.userId });
+          expect(activeTools).toContain("run_python");
+        } finally {
+          await webApp.close();
+        }
       } finally {
         await rm(dir, { recursive: true, force: true });
       }

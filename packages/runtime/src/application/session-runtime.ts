@@ -37,6 +37,7 @@ export interface DataAgentSessionRuntimeOptions {
   readonly knowledgeRoot?: string;
   readonly pythonExecutable?: string | (() => string | undefined);
   readonly isolatedPythonRunner?: IsolatedPythonRunner;
+  readonly requireIsolatedPython?: boolean;
   readonly queryExecutor?: SessionQueryExecutor;
   readonly resultRoot?: string;
   readonly systemPrompt?: string;
@@ -325,6 +326,7 @@ export async function createDataAgentSessionHost(options: DataAgentSessionRuntim
       ...(options.knowledgeRoot ? { knowledgeRoot: options.knowledgeRoot } : {}),
       ...(options.pythonExecutable ? { pythonExecutable: options.pythonExecutable } : {}),
       ...(options.isolatedPythonRunner ? { isolatedPythonRunner: options.isolatedPythonRunner } : {}),
+      ...(options.requireIsolatedPython ? { requireIsolatedPython: true } : {}),
       ...(options.enableWidgets !== undefined ? { enableWidgets: options.enableWidgets } : {}),
     }),
     ...createAnsweringAgentToolDefinitions(
