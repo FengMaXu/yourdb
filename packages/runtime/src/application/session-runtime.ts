@@ -25,6 +25,7 @@ import { createQueryTaskDelegationResolver, type DelegationSqlExplorer } from ".
 import { createSubagentToolDefinition } from "../tools/subagent.js";
 import type { DataAgentToolDefinition } from "../tools/tool-definition.js";
 import { createMcpPluginToolDefinitions, type McpPluginTool } from "../tools/mcp-plugins.js";
+import type { IsolatedPythonRunner } from "../python-job.js";
 import { isRuntimeInjected } from "../runtime-injected.js";
 
 export interface DataAgentSessionRuntimeOptions {
@@ -35,6 +36,7 @@ export interface DataAgentSessionRuntimeOptions {
   readonly knowledge?: KnowledgeIndex;
   readonly knowledgeRoot?: string;
   readonly pythonExecutable?: string | (() => string | undefined);
+  readonly isolatedPythonRunner?: IsolatedPythonRunner;
   readonly queryExecutor?: SessionQueryExecutor;
   readonly resultRoot?: string;
   readonly systemPrompt?: string;
@@ -322,6 +324,7 @@ export async function createDataAgentSessionHost(options: DataAgentSessionRuntim
       ...(options.knowledge ? { knowledge: options.knowledge } : {}),
       ...(options.knowledgeRoot ? { knowledgeRoot: options.knowledgeRoot } : {}),
       ...(options.pythonExecutable ? { pythonExecutable: options.pythonExecutable } : {}),
+      ...(options.isolatedPythonRunner ? { isolatedPythonRunner: options.isolatedPythonRunner } : {}),
       ...(options.enableWidgets !== undefined ? { enableWidgets: options.enableWidgets } : {}),
     }),
     ...createAnsweringAgentToolDefinitions(

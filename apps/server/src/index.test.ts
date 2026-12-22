@@ -295,4 +295,61 @@ import { join } from "node:path";
     await app.close();
     await rm(root, { recursive: true, force: true });
   });
+
+  it("rejects external Python executable overrides and unisolated python.run over POST /api/runtime/command", async () => {
+    const { MetadataStore } = await import("@data-agent/runtime/testing");
+    const root = await mkdtemp(join(tmpdir(), "data-agent-server-python-sec-"));
+    const metadata = new MetadataStore(join(root, "app.db"));
+    const workspace = new WorkspaceStore(join(root, "workspace"));
+    const runtime = new DataAgentRuntime({
+      metadata,
+      workspace,
+      pythonExecutable: process.execPath,
+      bundledPythonExecutable: process.execPath,
+    });
+    const app = await createRuntimeServer(runtime, { ...trustedWebContext, workspace });
+    try {
+      const testExt = await app.inject({
+        method: "POST",
+        url: "/api/runtime/command",
+        payload: {
+          protocolVersion: 1,
+          requestId: "py-test-ext",
+          command: { type: "python.runtime.test", mode: "external", executable: process.execPath },
+        },
+      });
+      expect(testExt.statusCode).toBe(400);
+      expect(testExt.json()).toMatchObject({ error: { code: "INVALID_COMMAND" } });
+
+      const saveExt = await app.inject({
+        method: "POST",
+        url: "/api/runtime/command",
+        payload: {
+          protocolVersion: 1,
+          requestId: "py-save-ext",
+          command: { type: "config.save", patch: { python_runtime: { mode: "external", executable: process.execPath } } },
+        },
+      });
+      expect(saveExt.statusCode).toBe(400);
+      expect(saveExt.json()).toMatchObject({ error: { code: "INVALID_COMMAND" } });
+      expect(await metadata.getConfig("ui.settings")).toBeNull();
+
+      const runUnisolated = await app.inject({
+        method: "POST",
+        url: "/api/runtime/command",
+        payload: {
+          protocolVersion: 1,
+          requestId: "py-run-web",
+          sessionId: "session-web-1",
+          command: { type: "python.run", code: "print('hi')" },
+        },
+      });
+      expect(runUnisolated.statusCode).toBe(400);
+      expect(runUnisolated.json()).toMatchObject({ error: { code: "INVALID_COMMAND" } });
+    } finally {
+      await app.close();
+      await metadata.close();
+      await rm(root, { recursive: true, force: true });
+    }
+  });
 });

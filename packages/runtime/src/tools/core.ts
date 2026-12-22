@@ -11,7 +11,7 @@ import { ChartDataResolver, describeSource } from "../facets/chart-data.js";
 import { MAX_DERIVED_ROWS, type DerivedDatasets, type DerivedInput } from "../facets/derived-datasets.js";
 import { DEFAULT_KNOWLEDGE_RESULTS, formatKnowledgeSearchResults, MAX_KNOWLEDGE_RESULTS, type KnowledgeIndex } from "../knowledge.js";
 import { KnowledgeWriter } from "../knowledge-write.js";
-import { runPythonJob } from "../python-job.js";
+import { runPythonJob, type IsolatedPythonRunner } from "../python-job.js";
 import type { WorkspaceStore } from "../workspace.js";
 import { CHART_WIDGET_CONTRACT_VERSION, validateWidgetSpec, widgetText, type WidgetPayload } from "../widget.js";
 import { trustedContext, type DataAgentToolContext } from "./answering.js";
@@ -75,6 +75,7 @@ export interface CoreToolOptions {
   readonly knowledge?: KnowledgeIndex;
   readonly knowledgeRoot?: string;
   readonly pythonExecutable?: string | (() => string | undefined);
+  readonly isolatedPythonRunner?: IsolatedPythonRunner;
   readonly skills?: readonly { readonly name: string; readonly description: string; readonly content: string }[];
   readonly enableWidgets?: boolean;
   readonly clarifications?: Pick<ClarificationDialogs, "ask">;
@@ -263,7 +264,13 @@ export function createCoreAgentToolDefinitions(options: CoreToolOptions): readon
           // Outputs are written here by the job; the folder exists so scripts need not create it.
           await mkdir(path.join(options.workspace.root, "derived"), { recursive: true });
         }
-        const job = await runPythonJob(value.code, { workspace: options.workspace.root, executable, timeoutMs: 120_000, ...(context.abortSignal ? { signal: context.abortSignal } : {}) });
+        const job = await runPythonJob(value.code, {
+          workspace: options.workspace.root,
+          executable,
+          timeoutMs: 120_000,
+          ...(options.isolatedPythonRunner ? { isolatedRunner: options.isolatedPythonRunner } : {}),
+          ...(context.abortSignal ? { signal: context.abortSignal } : {}),
+        });
         const output = job.stdout || job.stderr || "(no output)";
         if (!derive || job.status !== "success") return textResult(output, { status: job.status, jobId: job.jobId, artifacts: job.artifacts, sessionId: toolContext?.sessionId });
         const derived = [];

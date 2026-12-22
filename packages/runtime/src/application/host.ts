@@ -3,6 +3,7 @@ import { createDataAgentSessionHost } from "./session-runtime.js";
 import { PiJsonlSessionStore, type SessionInput } from "../session-store.js";
 import type { KnowledgeIndex } from "../knowledge.js";
 import type { ClarificationManager } from "../clarification.js";
+import type { IsolatedPythonRunner } from "../python-job.js";
 import type { WorkspaceStore } from "../workspace.js";
 import type { RuntimeExecutionSnapshot, RuntimeObservation, TranscriptMessage } from "../facets/transcript.js";
 import type { AuthorizedArtifact, AuthorizedPublicationSql } from "../facets/artifact-directory.js";
@@ -39,6 +40,7 @@ export interface DataAgentSessionApplicationOptions {
   readonly knowledge?: KnowledgeIndex;
   readonly knowledgeRoot?: string;
   readonly pythonExecutable?: string | (() => string | undefined);
+  readonly isolatedPythonRunner?: IsolatedPythonRunner;
   readonly queryExecutor?: SessionQueryExecutor | (() => SessionQueryExecutor | Promise<SessionQueryExecutor>);
   readonly resultRoot?: string;
   /** Tools of the enabled MCP plugins; read for each session it opens. */
@@ -294,6 +296,7 @@ export class DataAgentSessionApplication {
       ...(this.options.knowledge ? { knowledge: this.options.knowledge } : {}),
       ...(this.options.knowledgeRoot ? { knowledgeRoot: this.options.knowledgeRoot } : {}),
       ...(this.options.pythonExecutable ? { pythonExecutable: this.options.pythonExecutable } : {}),
+      ...(this.options.isolatedPythonRunner ? { isolatedPythonRunner: this.options.isolatedPythonRunner } : {}),
       ...(queryExecutor ? { queryExecutor } : {}),
       ...(mcpPluginTools.length > 0 ? { mcpPluginTools } : {}),
       ...(this.options.resultRoot ? { resultRoot: (await import("node:path")).join(this.options.resultRoot, context.sessionId) } : {}),
