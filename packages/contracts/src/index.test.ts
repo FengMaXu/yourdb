@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { Value } from "typebox/value";
-import { DataAgentErrorEnvelopeSchema, DataAgentEventSchema, isDataAgentErrorEnvelope, isToolProgress, parseDataAgentCommandEnvelope } from "./index.js";
+import { DataAgentErrorEnvelopeSchema, DataAgentEventSchema, isDataAgentErrorEnvelope, isToolProgress, parseDataAgentCommandEnvelope, parseDataAgentResponseEnvelope } from "./index.js";
 
 describe("agent tool event contract", () => {
   const base = {
@@ -45,5 +45,33 @@ describe("agent tool event contract", () => {
     expect(isDataAgentErrorEnvelope({ error: { code: "LLM_NOT_CONFIGURED" } })).toBe(false);
     expect(isDataAgentErrorEnvelope({ error: { code: "", message: "x", retryable: true } })).toBe(false);
     expect(isDataAgentErrorEnvelope({ error: { code: "INTERNAL_ERROR", message: "x", retryable: "yes" } })).toBe(false);
+  });
+
+  it("validates session.state command and session.state.result response envelopes", () => {
+    const command = parseDataAgentCommandEnvelope({
+      protocolVersion: 1,
+      requestId: "req-state-1",
+      command: { type: "session.state", sessionId: "session-1" },
+    });
+    expect(command.command).toEqual({ type: "session.state", sessionId: "session-1" });
+
+    const response = parseDataAgentResponseEnvelope({
+      protocolVersion: 1,
+      requestId: "req-state-1",
+      response: {
+        type: "session.state.result",
+        inProgressRun: { runId: "run-1", startedAt: 10 },
+        pendingClarification: null,
+        eventSequence: 4,
+        eventInstance: "inst-1",
+      },
+    });
+    expect(response.response).toMatchObject({
+      type: "session.state.result",
+      inProgressRun: { runId: "run-1", startedAt: 10 },
+      pendingClarification: null,
+      eventSequence: 4,
+      eventInstance: "inst-1",
+    });
   });
 });

@@ -11,6 +11,7 @@ vi.mock('../../api/runtime-client', () => ({
     steerAgentViaRuntime: vi.fn(),
     stopAgentViaRuntime: vi.fn(),
     getTranscriptViaRuntime: vi.fn(async () => []),
+    getSessionRunStateViaRuntime: vi.fn(async () => ({ inProgressRun: null, pendingClarification: null, eventSequence: 0 })),
     getSessionStateViaRuntime: vi.fn(async () => ({ messages: [], inProgressRun: null, pendingClarification: null, eventSequence: 0 })),
 }));
 
@@ -47,7 +48,7 @@ vi.mock('../../hooks/useSession', () => ({
 }));
 
 import ChatArea from '../ChatArea';
-import { getSessionStateViaRuntime } from '../../api/runtime-client';
+import { getSessionRunStateViaRuntime } from '../../api/runtime-client';
 import { LanguageProvider } from '../../context/LanguageContext';
 import { PreviewProvider } from '../../context/PreviewContext';
 import { ReadinessProvider } from '../../hooks/useReadiness';
@@ -112,8 +113,7 @@ describe('ChatArea empty session', () => {
     });
 
     it('keeps the primary chat composer accessible name when locked by a pending clarification', async () => {
-        vi.mocked(getSessionStateViaRuntime).mockResolvedValueOnce({
-            messages: [],
+        vi.mocked(getSessionRunStateViaRuntime).mockResolvedValueOnce({
             inProgressRun: null,
             pendingClarification: {
                 clarificationId: 'c-1',

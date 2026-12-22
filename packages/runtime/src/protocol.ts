@@ -376,6 +376,22 @@ export class DataAgentRuntime implements ApplicationCommandHost {
       const result = await this.mcpSupervisor.restart((command.command as { name: string }).name);
       return { protocolVersion: ProtocolVersion, requestId: command.requestId, response: { type: "mcp.server.restart.result", ok: result.ok } };
     }
+    if (command.command.type === "session.state") {
+      if (!this.agent) throw new DataAgentRuntimeError("INVALID_COMMAND", "SESSION_STATE_NOT_CONFIGURED");
+      const agentContext = { sessionId: command.command.sessionId, userId: context.userId };
+      // Read the cursor first: events after it are delivered to a resuming client, so nothing between is lost.
+      const eventSequence = this.nextSequence - 1;
+      const execution = await this.agent.getExecutionSnapshot?.(agentContext);
+      const current = execution?.current;
+      const pending = this.clarifications.pendingFor(command.command.sessionId);
+      return { protocolVersion: ProtocolVersion, requestId: command.requestId, response: {
+        type: "session.state.result",
+        inProgressRun: current ? { runId: current.id, startedAt: current.startedAt } : null,
+        pendingClarification: pending ? { clarificationId: pending.clarificationId, question: pending.question, options: [...pending.options] } : null,
+        eventSequence,
+        eventInstance: this.instanceId,
+      } };
+    }
     if (command.command.type === "session.transcript") {
       if (!this.agent?.getTranscript) throw new DataAgentRuntimeError("INVALID_COMMAND", "SESSION_TRANSCRIPT_NOT_CONFIGURED");
       const agentContext = { sessionId: command.command.sessionId, userId: context.userId };
