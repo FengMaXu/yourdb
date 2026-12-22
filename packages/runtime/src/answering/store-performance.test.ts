@@ -211,6 +211,69 @@ describe("T2.2 store read/write path", () => {
     await second.transact((tx) => { tx.putTask({ taskId: "b", sessionId: "session-1", principalId: "user-1", currentRevisionId: "r" } as unknown as QueryTaskRecord); }, context());
     expect(await first.transact((tx) => [tx.getTask("a" as TaskId)?.taskId, tx.getTask("b" as TaskId)?.taskId], context())).toEqual(["a", "b"]);
   });
+
+  it("maintains indexed lookups across writes, updates, snapshot hydration, and rollbacks", async () => {
+    const store = new InMemoryAnsweringStore();
+    const taskId = "t/1" as TaskId;
+    const revisionId = "rev/1" as RevisionId;
+    await store.transact((tx) => {
+      tx.putTask({ taskId, sessionId: "session-1", principalId: "user-1", requestId: "req-1", currentRevisionId: revisionId } as unknown as QueryTaskRecord);
+      tx.putCandidate({ candidateId: "c1" as CandidateId, taskId, revisionId, createdByInvocationId: "inv-c1", queryHash: "qh-1" } as unknown as ResultCandidateRecord);
+      tx.putAttempt({ attemptId: "a1", taskId, revisionId, invocationId: "inv-a1", kind: "exploration", queryHash: "qh-a1", state: "failed" } as unknown as QueryAttemptRecord);
+      tx.putAttempt({ attemptId: "a2", taskId, revisionId, invocationId: "inv-a1", kind: "result", queryHash: "qh-a1", state: "started" } as unknown as QueryAttemptRecord);
+      tx.putAttempt({ attemptId: "a3", taskId, revisionId, invocationId: "inv-a3", kind: "exploration", queryHash: "qh-a1", state: "succeeded" } as unknown as QueryAttemptRecord);
+      tx.putReceipt({ receiptId: "p1" as PublicationId, taskId, candidateId: "c1" as CandidateId, requestId: "pub-1" } as unknown as PublicationReceipt);
+
+      // Read-your-own-writes inside the same transaction.
+      expect(tx.findTaskByRequest("session-1", "req-1")?.taskId).toBe(taskId);
+      expect(tx.findCandidateByInvocation(taskId, "inv-c1")?.candidateId).toBe("c1");
+      expect(tx.findCandidateByQuery(taskId, revisionId, "qh-1")?.candidateId).toBe("c1");
+      expect(tx.findAttemptByInvocation(taskId, "inv-a1")?.attemptId).toBe("a1");
+      expect(tx.findAttemptByInvocation(taskId, "inv-a1", "result")?.attemptId).toBe("a2");
+      expect(tx.findAttemptByQuery(taskId, revisionId, "qh-a1", "exploration")?.attemptId).toBe("a3");
+      expect(tx.findReceiptByRequest(taskId, "pub-1")?.receiptId).toBe("p1");
+      expect(tx.findReceiptByCandidate(taskId, "c1" as CandidateId)?.receiptId).toBe("p1");
+    }, context("seed-indexes"));
+
+    // Rollback discards uncommitted index updates.
+    await expect(store.transact((tx) => {
+      tx.putTask({ taskId, sessionId: "session-1", principalId: "user-1", requestId: "req-changed", currentRevisionId: revisionId } as unknown as QueryTaskRecord);
+      tx.putCandidate({ candidateId: "c2" as CandidateId, taskId, revisionId, createdByInvocationId: "inv-c2", queryHash: "qh-2" } as unknown as ResultCandidateRecord);
+      tx.putAttempt({ attemptId: "a4", taskId, revisionId, invocationId: "inv-a4", kind: "exploration", queryHash: "qh-a1", state: "succeeded" } as unknown as QueryAttemptRecord);
+      tx.putReceipt({ receiptId: "p2" as PublicationId, taskId, candidateId: "c2" as CandidateId, requestId: "pub-2" } as unknown as PublicationReceipt);
+      throw new Error("ROLLBACK_INDEXES");
+    }, context("rollback-indexes"))).rejects.toThrow("ROLLBACK_INDEXES");
+
+    // Verify committed indexes were untouched and also survive snapshot hydration + adopt().
+    for (const candidateStore of [store, new InMemoryAnsweringStore(store.snapshot()), InMemoryAnsweringStore.adopt(store.snapshot())]) {
+      await candidateStore.transact((tx) => {
+        expect(tx.findTaskByRequest("session-1", "req-1")?.taskId).toBe(taskId);
+        expect(tx.findTaskByRequest("session-1", "req-changed")).toBeUndefined();
+        expect(tx.findCandidateByInvocation(taskId, "inv-c1")?.candidateId).toBe("c1");
+        expect(tx.findCandidateByInvocation(taskId, "inv-c2")).toBeUndefined();
+        expect(tx.findCandidateByQuery(taskId, revisionId, "qh-1")?.candidateId).toBe("c1");
+        expect(tx.findCandidateByQuery(taskId, revisionId, "qh-2")).toBeUndefined();
+        expect(tx.findAttemptByInvocation(taskId, "inv-a1")?.attemptId).toBe("a1");
+        expect(tx.findAttemptByInvocation(taskId, "inv-a1", "result")?.attemptId).toBe("a2");
+        expect(tx.findAttemptByInvocation(taskId, "inv-a4")).toBeUndefined();
+        expect(tx.findAttemptByQuery(taskId, revisionId, "qh-a1", "exploration")?.attemptId).toBe("a3");
+        expect(tx.findReceiptByRequest(taskId, "pub-1")?.receiptId).toBe("p1");
+        expect(tx.findReceiptByRequest(taskId, "pub-2")).toBeUndefined();
+        expect(tx.findReceiptByCandidate(taskId, "c1" as CandidateId)?.receiptId).toBe("p1");
+        expect(tx.findReceiptByCandidate(taskId, "c2" as CandidateId)).toBeUndefined();
+      }, context("verify-indexes"));
+    }
+
+    // Updating an existing record's indexed field re-indexes cleanly and preserves insertion order.
+    await store.transact((tx) => {
+      tx.putAttempt({ attemptId: "a1", taskId, revisionId, invocationId: "inv-a1-new", kind: "exploration", queryHash: "qh-a1", state: "succeeded" } as unknown as QueryAttemptRecord);
+      expect(tx.findAttemptByInvocation(taskId, "inv-a1", "exploration")).toBeUndefined();
+      expect(tx.findAttemptByInvocation(taskId, "inv-a1", "result")?.attemptId).toBe("a2");
+      expect(tx.findAttemptByInvocation(taskId, "inv-a1-new", "exploration")?.attemptId).toBe("a1");
+      // a1 was inserted before a3, so a3 remains the latest attempt for (taskId, revisionId, qh-a1, exploration).
+      expect(tx.findAttemptByQuery(taskId, revisionId, "qh-a1", "exploration")?.attemptId).toBe("a3");
+    }, context("update-indexes"));
+  });
 });
 
 describe("T2.4 reclaiming unreferenced result files", () => {
