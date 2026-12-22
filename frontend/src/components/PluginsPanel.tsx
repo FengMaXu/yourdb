@@ -17,6 +17,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { cn } from '@/lib/utils';
+import { getErrorMessage } from '../utils/errors';
 
 export type PluginsTab = 'MCP' | 'Skills';
 
@@ -85,6 +86,7 @@ const PluginsPanel: React.FC<PluginsPanelProps> = ({ tab, onOpenDatabaseSettings
     const [isTestingMCP, setIsTestingMCP] = useState(false);
     // Until statuses arrive an enabled server shows as connecting, not as down.
     const [statusesLoaded, setStatusesLoaded] = useState(false);
+    const [statusError, setStatusError] = useState<string | null>(null);
     const [mcpTestResult, setMcpTestResult] = useState<MCPTestResult | null>(null);
     const [mcpError, setMcpError] = useState<string | null>(null);
     const [pendingToggleServer, setPendingToggleServer] = useState<string | null>(null);
@@ -128,6 +130,7 @@ const PluginsPanel: React.FC<PluginsPanelProps> = ({ tab, onOpenDatabaseSettings
             // Host-managed servers are listed with their status but configured elsewhere, so they are not editable here.
             const configRes: MCPConfig = { servers: listed.filter((server) => !server.host_managed) };
             setMcpError(null);
+            setStatusError(null);
             setMcpConfig(configRes);
             // Keep the last known statuses until fresh ones arrive, so a reload does not flash servers as down.
             setMcpServers((prev) => listed.map((server) => {
@@ -141,7 +144,12 @@ const PluginsPanel: React.FC<PluginsPanelProps> = ({ tab, onOpenDatabaseSettings
                     return status ? { ...server, connected: status.connected, tool_count: status.toolCount, host_managed: status.hostManaged } : server;
                 }));
                 setStatusesLoaded(true);
-            }).catch((err) => console.error('Failed to load MCP status:', err));
+                setStatusError(null);
+            }).catch((err) => {
+                console.error('Failed to load MCP status:', err);
+                setStatusesLoaded(true);
+                setStatusError(getErrorMessage(err, t('plugins.statusLoadFailed')));
+            });
             setSelectedMcpServer(prev => {
                 if ((configRes.servers || []).length === 0) return null;
                 if (prev === null || prev >= configRes.servers.length) return 0;
@@ -396,6 +404,15 @@ const PluginsPanel: React.FC<PluginsPanelProps> = ({ tab, onOpenDatabaseSettings
                             </div>
                         )}
 
+                        {statusError && (
+                            <div role="alert" aria-live="assertive" className={cn(UI.alert, 'mb-4 flex items-center justify-between gap-3')} data-tone="error">
+                                <span>{statusError}</span>
+                                <Button type="button" variant="outline" onClick={() => void loadMCPData()} disabled={isLoadingMCP}>
+                                    {t('common.retry')}
+                                </Button>
+                            </div>
+                        )}
+
                         {mcpTab === '已安装' && (
                             <ul className={cn('m-0 grid list-none gap-2.5 p-0', REDUCED_MOTION)}>
                                 {displayedMcpServers.length === 0 && (
@@ -404,7 +421,7 @@ const PluginsPanel: React.FC<PluginsPanelProps> = ({ tab, onOpenDatabaseSettings
                                 {displayedMcpServers.map((server, index) => {
                                     const isToggling = pendingToggleServer === server.name;
                                     const isRestarting = pendingRestartServer === server.name;
-                                    const statusMeta = !statusesLoaded && server.enabled
+                                    const statusMeta = !statusesLoaded && !statusError && server.enabled
                                         ? { label: t('plugins.connecting'), fg: 'var(--link)', bg: 'var(--link-soft)' }
                                         : getServerStatusMeta(server);
                                     const live = statusesLoaded && server.connected;

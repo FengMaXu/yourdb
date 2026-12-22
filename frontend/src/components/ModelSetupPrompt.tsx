@@ -5,6 +5,9 @@ import { useLanguage } from '../context/LanguageContext';
 
 /** The runtime refuses to start an agent session without a model profile. */
 export function isModelNotConfiguredError(error: unknown): boolean {
+    if (error && typeof error === 'object' && 'code' in error && (error as { code?: unknown }).code === 'LLM_NOT_CONFIGURED') {
+        return true;
+    }
     const message = error instanceof Error ? error.message : String(error ?? '');
     return message.includes('LLM_NOT_CONFIGURED');
 }

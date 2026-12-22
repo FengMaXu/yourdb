@@ -28,21 +28,9 @@ import { ensureSampleDatabase } from "./sample-database.js";
 import type { McpPluginPort } from "./tools/mcp-plugins.js";
 import { asRecord } from "./primitives.js";
 
-export class DataAgentRuntimeError extends Error {
-  readonly code: "INVALID_COMMAND" | "UNSUPPORTED_PROTOCOL_VERSION" | "INVALID_CONTEXT" | "SESSION_ACCESS_DENIED" | "SESSION_BUSY" | "CLARIFICATION_SETTLED";
-  readonly details?: unknown;
+import { DataAgentRuntimeError, type DataAgentRuntimeErrorCode } from "./errors.js";
 
-  constructor(
-    code: DataAgentRuntimeError["code"],
-    message: string,
-    details?: unknown,
-  ) {
-    super(message);
-    this.name = "DataAgentRuntimeError";
-    this.code = code;
-    this.details = details;
-  }
-}
+export { DataAgentRuntimeError, type DataAgentRuntimeErrorCode };
 
 export type DataAgentEventListener = (event: DataAgentEventEnvelope) => void;
 type EventSubscription = { readonly listener: DataAgentEventListener; readonly filter?: ApplicationEventFilter };

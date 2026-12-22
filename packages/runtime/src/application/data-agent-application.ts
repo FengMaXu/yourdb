@@ -8,6 +8,7 @@ import { ChannelHub, type ChannelHubOptions } from "../channels/hub.js";
 import { ChannelRegistry, type ChannelConfigStore, type ChannelRegistryOptions } from "../channels/registry.js";
 import { MetadataChannelStore } from "../channels/store.js";
 import { DataAgentRuntime } from "../protocol.js";
+import { DataAgentRuntimeError } from "../errors.js";
 import { WorkspaceStore } from "../workspace.js";
 import type { DataAgentModelProfile, SessionQueryExecutor } from "./session-runtime.js";
 import {
@@ -174,7 +175,7 @@ export class DataAgentApplication implements ApplicationCommandHost {
       typeof commandRecord.sessionId === "string" ? commandRecord.sessionId : undefined,
     ].filter((value): value is string => Boolean(value)))];
     for (const sessionId of sessionIds) {
-      if (await this.metadata.authorizeSession(context.userId, sessionId) !== "owned") throw new Error("SESSION_ACCESS_DENIED");
+      if (await this.metadata.authorizeSession(context.userId, sessionId) !== "owned") throw new DataAgentRuntimeError("SESSION_ACCESS_DENIED", "SESSION_ACCESS_DENIED");
     }
     return this.runtime.dispatch(command, context);
   }
@@ -225,7 +226,7 @@ export class DataAgentApplication implements ApplicationCommandHost {
   /** A dashboard page of a Session the user owns; nothing outside `dashboards/` is readable this way. */
   private async readDashboard(dashboardPath: string, context: { readonly userId: string; readonly sessionId: string }): Promise<Uint8Array> {
     if (!/^dashboards\/[^/\\]+\.html$/.test(dashboardPath)) throw new Error("DASHBOARD_PATH_INVALID");
-    if (await this.metadata.authorizeSession(context.userId, context.sessionId) !== "owned") throw new Error("SESSION_ACCESS_DENIED");
+    if (await this.metadata.authorizeSession(context.userId, context.sessionId) !== "owned") throw new DataAgentRuntimeError("SESSION_ACCESS_DENIED", "SESSION_ACCESS_DENIED");
     return (await this.workspace.scoped(context.sessionId)).readBytes(dashboardPath);
   }
   readPublication(publicationId: string, context: { readonly sessionId: string; readonly userId: string }) { return this.agent.readPublication(publicationId, context); }

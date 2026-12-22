@@ -25,6 +25,7 @@ import {
 import { answerClarificationViaRuntime, getSessionStateViaRuntime, getTranscriptViaRuntime, steerAgentViaRuntime, stopAgentViaRuntime, type RuntimeResyncReason, type RuntimeSessionState } from '../api/runtime-client';
 import { attachRunViaRuntime, sendChatViaRuntime, type ChatStreamOptions, type RuntimeChatHandle } from '../api/chat-events';
 import { isModelNotConfiguredError } from './ModelSetupPrompt';
+import { getErrorMessage } from '../utils/errors';
 import type { ToolData, ToolPanelFocusTarget } from './ToolPanel';
 import { asRecord, extractQueryRowCount, specPathLabel } from './tool-audit';
 import { useSession, type Session, type Task } from '../hooks/useSession';
@@ -426,7 +427,9 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
     const pendingClarification = runState.clarification?.request ?? null;
     const isSubmittingClarification = runState.clarification?.submitting ?? false;
     const [isUploading, setIsUploading] = useState(false);
-    const [uploadError, setUploadError] = useState(false);
+    const [uploadError, setUploadError] = useState<string | null>(null);
+    const [actionError, setActionError] = useState<string | null>(null);
+    const [clarificationError, setClarificationError] = useState<string | null>(null);
     const [shouldAutoScroll, setShouldAutoScroll] = useState(true);
     const [clarificationInput, setClarificationInput] = useState('');
     const [selectedClarificationOption, setSelectedClarificationOption] = useState<string | null>(null);
@@ -692,10 +695,13 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
 
     const handleStop = async () => {
         if (!isStreaming) return;
+        setActionError(null);
         try {
             await stopAgentViaRuntime(currentSession.id);
         } catch (err) {
             console.error('Failed to stop agent:', err);
+            const detail = getErrorMessage(err, '');
+            setActionError(detail ? `${t('chat.stopFailed')}: ${detail}` : t('chat.stopFailed'));
         }
     };
 
@@ -707,7 +713,8 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
         if (files.length === 0 || isUploading || isStreaming || Boolean(pendingClarification)) return;
 
         setIsUploading(true);
-        setUploadError(false);
+        setUploadError(null);
+        setActionError(null);
         const uploadedPaths: string[] = [];
         try {
             for (const file of files) {
@@ -716,7 +723,9 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
             }
         } catch (err) {
             console.error('Failed to upload files:', err);
-            setUploadError(true);
+            const detail = getErrorMessage(err, '');
+            const base = t('chat.uploadFailed');
+            setUploadError(detail && detail !== 'Failed to upload file' && detail !== base ? `${base}: ${detail}` : base);
         } finally {
             // Keep whatever did upload attached, even when a later file failed.
             if (uploadedPaths.length > 0) {
@@ -755,14 +764,19 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
 
         if (isStreaming) {
             flushAllBuffers();
+            setActionError(null);
             try {
                 await steerAgentViaRuntime(content, currentSession.id);
             } catch (err) {
                 console.error('Failed to steer agent:', err);
+                const detail = getErrorMessage(err, '');
+                setActionError(detail ? `${t('chat.steerFailed')}: ${detail}` : t('chat.steerFailed'));
             }
             return;
         }
 
+        setActionError(null);
+        setClarificationError(null);
         dispatchRun({ type: 'run_started' });
         setClarificationInput('');
         setSelectedClarificationOption(null);
@@ -883,7 +897,11 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
                     activeAgentMessageIdRef.current = targetId;
                     const message = ensureBufferedAgentMessage(targetId);
                     const advanced = setTerminalReason(advanceStage(message, 'generating_answer'), 'error');
-                    advanced.content += `${advanced.content ? '\n\n' : ''}**${t('chat.requestFailed')}**\n\n${t('chat.retryHint')}`;
+                    const detail = getErrorMessage(event.error, '');
+                    const errorBlock = detail
+                        ? `**${t('chat.requestFailed')}**\n\n${detail}\n\n${t('chat.retryHint')}`
+                        : `**${t('chat.requestFailed')}**\n\n${t('chat.retryHint')}`;
+                    advanced.content += `${advanced.content ? '\n\n' : ''}${errorBlock}`;
                     agentBufferRef.current[targetId] = advanced;
                     scheduleFlush(targetId, true);
                     return;
@@ -1085,6 +1103,18 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
                 if (!current()) return;
                 console.error('Chat error:', err);
                 if (isModelNotConfiguredError(err)) onModelNotConfigured?.();
+                const targetId = activeAgentMessageIdRef.current ?? pendingAgentMessageIdRef.current ?? `error-${Date.now()}`;
+                activeAgentMessageIdRef.current = targetId;
+                const message = ensureBufferedAgentMessage(targetId);
+                const advanced = setTerminalReason(advanceStage(message, 'generating_answer'), 'error');
+                const detail = getErrorMessage(err, '');
+                const errorBlock = detail
+                    ? `**${t('chat.requestFailed')}**\n\n${detail}\n\n${t('chat.retryHint')}`
+                    : `**${t('chat.requestFailed')}**\n\n${t('chat.retryHint')}`;
+                if (!advanced.content.includes(t('chat.requestFailed'))) {
+                    advanced.content += `${advanced.content ? '\n\n' : ''}${errorBlock}`;
+                }
+                agentBufferRef.current[targetId] = advanced;
                 // endRun stops following, so the onFinish that follows returns early: reload the lost events here.
                 if (!endRun('error', true)) return;
                 if (streamLostEvents) void resyncFromServer(runSessionId);
@@ -1197,6 +1227,7 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
         if (!answer) return;
 
         dispatchRun({ type: 'clarification_submitting', submitting: true });
+        setClarificationError(null);
         try {
             // The answer reaches the agent as the tool result; it is not a chat turn.
             await answerClarificationViaRuntime(pendingClarification.clarification_id, answer, currentSession.id);
@@ -1205,6 +1236,8 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
             setSelectedClarificationOption(null);
         } catch (err) {
             console.error('Failed to answer clarification:', err);
+            const detail = getErrorMessage(err, '');
+            setClarificationError(detail ? `${t('chat.clarificationFailed')}: ${detail}` : t('chat.clarificationFailed'));
         } finally {
             dispatchRun({ type: 'clarification_submitting', submitting: false });
         }
@@ -1234,7 +1267,7 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
         const items = groupIntoTurns<UserMessage, AgentMessage>(messages);
         // A run that has not produced a step yet still shows that it is working.
         const last = items[items.length - 1];
-        if ((isStreaming || runReason === 'interrupted' || runReason === 'rejected') && last?.kind === 'user') {
+        if ((isStreaming || runReason === 'error' || runReason === 'interrupted' || runReason === 'rejected') && last?.kind === 'user') {
             items.push({ kind: 'turn', key: `turn-${last.message.id}`, ...(last.message.timestamp !== undefined ? { startedAt: last.message.timestamp } : {}), agents: [] });
         }
         return items;
@@ -1504,6 +1537,11 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
                                         <Send size={16} aria-hidden="true" />
                                     </button>
                                 </div>
+                                {clarificationError && (
+                                    <div className="mt-2 text-[0.8rem] text-destructive" role="alert">
+                                        {clarificationError}
+                                    </div>
+                                )}
                             </div>
                         </div>
                     </div>
@@ -1552,8 +1590,10 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
                 )}
                 <div className="mb-2 flex items-center justify-between gap-4 text-[0.75rem] text-muted-foreground max-[480px]:flex-col max-[480px]:items-start max-[480px]:gap-1">
                     {uploadError
-                        ? <span className="text-destructive" role="alert">{t('chat.uploadFailed')}</span>
-                        : <span>{isStreaming ? t('chat.steerHint') : null}</span>}
+                        ? <span className="text-destructive" role="alert">{uploadError}</span>
+                        : actionError
+                            ? <span className="text-destructive" role="alert">{actionError}</span>
+                            : <span>{isStreaming ? t('chat.steerHint') : null}</span>}
                     {runReason && <span>{t('chat.status') || '状态'}：{runReason === 'completed' ? t('tools.statusDone') : runReason === 'stopped' ? t('chat.stopped') || '已停止' : runReason === 'interrupted' || runReason === 'rejected' ? t('chat.interrupted') : t('tools.statusError')}</span>}
                 </div>
                 <div className={`relative flex min-h-14 items-end gap-2 rounded-xl border border-border px-3 py-2 shadow-none transition-[border-color,box-shadow,transform] focus-within:border-brand/36 focus-within:shadow-[var(--shadow-ring)] motion-reduce:transition-none ${setupLocked ? 'cursor-not-allowed bg-muted/70' : 'bg-background'}`}>
@@ -1626,7 +1666,7 @@ function sendButton(state: 'idle' | 'ready' | 'stop', size = 'size-9 rounded-xl'
 }
 
 const ChatArea: React.FC<ChatAreaProps> = (props) => {
-    const { currentTask, currentSession, createSession, createTask } = useSession();
+    const { currentTask, currentSession, createSession, createTask, loadError, retryLoad } = useSession();
     const { t } = useLanguage();
 
     if (currentTask && currentSession) {
@@ -1650,13 +1690,21 @@ const ChatArea: React.FC<ChatAreaProps> = (props) => {
                     )}
                 </div>
             </header>
-            <div className="mt-[88px] flex w-[min(520px,100%)] flex-col items-center gap-3.5 self-center rounded-xl border border-warm-tint-border-subtle bg-white/58 px-[26px] py-[22px] text-center text-muted-foreground shadow-[var(--shadow-inset-highlight)]">
-                <div>{currentTask ? t('session.emptyPrompt') : t('task.emptyPrompt')}</div>
-                <Button type="button" variant="outline" onClick={() => (currentTask ? createSession(currentTask.id) : createTask())}>
-                    <Plus size={14} />
-                    <span>{currentTask ? t('session.create') : t('task.startAsking')}</span>
-                </Button>
-            </div>
+            {loadError ? (
+                <div role="alert" className="mt-[88px] flex w-[min(520px,100%)] flex-col items-center gap-3.5 self-center rounded-xl border border-destructive/20 bg-white/80 px-[26px] py-[22px] text-center text-foreground shadow-[var(--shadow-inset-highlight)]">
+                    <div className="font-semibold text-destructive">{t('session.loadFailed')}</div>
+                    <div className="text-sm text-muted-foreground">{loadError}</div>
+                    <Button type="button" variant="outline" onClick={retryLoad}>{t('common.retry')}</Button>
+                </div>
+            ) : (
+                <div className="mt-[88px] flex w-[min(520px,100%)] flex-col items-center gap-3.5 self-center rounded-xl border border-warm-tint-border-subtle bg-white/58 px-[26px] py-[22px] text-center text-muted-foreground shadow-[var(--shadow-inset-highlight)]">
+                    <div>{currentTask ? t('session.emptyPrompt') : t('task.emptyPrompt')}</div>
+                    <Button type="button" variant="outline" onClick={() => void (currentTask ? createSession(currentTask.id) : createTask())}>
+                        <Plus size={14} />
+                        <span>{currentTask ? t('session.create') : t('task.startAsking')}</span>
+                    </Button>
+                </div>
+            )}
         </main>
     );
 };
