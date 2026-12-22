@@ -192,7 +192,10 @@ describe("SQLite through its contract MCP server", () => {
     expect(existsSync(file)).toBe(false);
   }, 60_000);
 
-  it("enforces sqlitePolicy allowlist, denylist, missing outside paths, and symlink escapes", async () => {
+  const isWindowsSymlinkPermissionError = (error: unknown): boolean =>
+    process.platform === "win32" && ["EPERM", "EACCES"].includes((error as NodeJS.ErrnoException).code ?? "");
+
+  const createSqlitePolicyFixture = async () => {
     const root = await mkdtemp(path.join(tmpdir(), "data-agent-sqlite-policy-"));
     const dataRoot = path.join(root, "data");
     const samplesDir = path.join(dataRoot, "samples");
@@ -221,16 +224,33 @@ describe("SQLite through its contract MCP server", () => {
     seedDb(metadataFile, "auth_users");
     seedDb(outsideFile, "secrets");
 
-    const symlinkToOutside = path.join(databasesDir, "escape-outside.sqlite");
-    const symlinkToMetadata = path.join(databasesDir, "escape-metadata.sqlite");
-    const symlinkDirToOutside = path.join(databasesDir, "escape-dir");
-    const danglingSymlink = path.join(databasesDir, "dangling.sqlite");
-    await symlink(outsideFile, symlinkToOutside);
-    await symlink(metadataFile, symlinkToMetadata);
-    await symlink(outsideDir, symlinkDirToOutside);
-    await symlink(path.join(outsideDir, "does-not-exist.sqlite"), danglingSymlink);
+    return {
+      dataRoot,
+      databasesDir,
+      metadataDir,
+      outsideDir,
+      allowedFile,
+      sampleFile,
+      metadataFile,
+      outsideFile,
+      policy: resolveWebHostSqlitePolicy(dataRoot, {}),
+      cleanup: () => rm(root, { recursive: true, force: true }),
+    };
+  };
 
-    const policy = resolveWebHostSqlitePolicy(dataRoot, {});
+  it("enforces sqlitePolicy allowlist, denylist, traversal, and missing outside paths", async () => {
+    const {
+      dataRoot,
+      databasesDir,
+      metadataDir,
+      outsideDir,
+      allowedFile,
+      sampleFile,
+      metadataFile,
+      outsideFile,
+      policy,
+      cleanup,
+    } = await createSqlitePolicyFixture();
     const traversalPath = path.join(databasesDir, "..", "metadata", "app.db");
     const missingOutside = path.join(outsideDir, "missing-canary.sqlite");
 
@@ -252,10 +272,6 @@ describe("SQLite through its contract MCP server", () => {
         metadataFile,
         traversalPath,
         missingOutside,
-        symlinkToOutside,
-        symlinkToMetadata,
-        path.join(symlinkDirToOutside, "canary.sqlite"),
-        danglingSymlink,
         databasesDir,
       ];
       for (const candidate of forbiddenPaths) {
@@ -287,7 +303,82 @@ describe("SQLite through its contract MCP server", () => {
         await configured.close();
       }
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await cleanup();
+    }
+  }, 60_000);
+
+  it("rejects SQLite paths escaping through a directory link", async (ctx) => {
+    const {
+      databasesDir,
+      metadataDir,
+      outsideDir,
+      policy,
+      cleanup,
+    } = await createSqlitePolicyFixture();
+    const symlinkDirToOutside = path.join(databasesDir, "escape-dir");
+    const symlinkDirToMetadata = path.join(databasesDir, "escape-metadata-dir");
+    const dirLinkType = process.platform === "win32" ? "junction" : "dir";
+
+    try {
+      try {
+        await symlink(outsideDir, symlinkDirToOutside, dirLinkType);
+        await symlink(metadataDir, symlinkDirToMetadata, dirLinkType);
+      } catch (error) {
+        if (isWindowsSymlinkPermissionError(error)) {
+          ctx.skip();
+          return;
+        }
+        throw error;
+      }
+
+      for (const candidate of [
+        path.join(symlinkDirToOutside, "canary.sqlite"),
+        path.join(symlinkDirToMetadata, "app.db"),
+      ]) {
+        expect(() => databaseConnectionFrom({ driver: "sqlite", database: candidate }, { sqlitePolicy: policy })).toThrow("SQLITE_DATABASE_PATH_FORBIDDEN");
+        const tested = await testDatabaseConnection({ driver: "sqlite", database: candidate }, sqliteServers, { sqlitePolicy: policy });
+        expect(tested.success).toBe(false);
+        expect(tested.message).toContain("SQLITE_DATABASE_PATH_FORBIDDEN");
+      }
+    } finally {
+      await cleanup();
+    }
+  }, 60_000);
+
+  it("rejects SQLite file symlinks and dangling symlinks escaping sqlitePolicy", async (ctx) => {
+    const {
+      databasesDir,
+      outsideDir,
+      metadataFile,
+      outsideFile,
+      policy,
+      cleanup,
+    } = await createSqlitePolicyFixture();
+    const symlinkToOutside = path.join(databasesDir, "escape-outside.sqlite");
+    const symlinkToMetadata = path.join(databasesDir, "escape-metadata.sqlite");
+    const danglingSymlink = path.join(databasesDir, "dangling.sqlite");
+
+    try {
+      try {
+        await symlink(outsideFile, symlinkToOutside, "file");
+        await symlink(metadataFile, symlinkToMetadata, "file");
+        await symlink(path.join(outsideDir, "does-not-exist.sqlite"), danglingSymlink, "file");
+      } catch (error) {
+        if (isWindowsSymlinkPermissionError(error)) {
+          ctx.skip();
+          return;
+        }
+        throw error;
+      }
+
+      for (const candidate of [symlinkToOutside, symlinkToMetadata, danglingSymlink]) {
+        expect(() => databaseConnectionFrom({ driver: "sqlite", database: candidate }, { sqlitePolicy: policy })).toThrow("SQLITE_DATABASE_PATH_FORBIDDEN");
+        const tested = await testDatabaseConnection({ driver: "sqlite", database: candidate }, sqliteServers, { sqlitePolicy: policy });
+        expect(tested.success).toBe(false);
+        expect(tested.message).toContain("SQLITE_DATABASE_PATH_FORBIDDEN");
+      }
+    } finally {
+      await cleanup();
     }
   }, 60_000);
 });

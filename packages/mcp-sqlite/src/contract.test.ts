@@ -118,7 +118,10 @@ describe("SQLite MCP server", () => {
     await rm(root, { recursive: true, force: true });
   });
 
-  it("refuses to open SQLite files outside allowedRoots, inside deniedPaths, or via symlink escapes", async () => {
+  const isWindowsSymlinkPermissionError = (error: unknown): boolean =>
+    process.platform === "win32" && ["EPERM", "EACCES"].includes((error as NodeJS.ErrnoException).code ?? "");
+
+  const createPolicyFixture = async () => {
     const root = await mkdtemp(join(tmpdir(), "data-agent-mcp-sqlite-policy-"));
     const allowedDir = join(root, "allowed");
     const deniedDir = join(root, "metadata");
@@ -141,10 +144,28 @@ describe("SQLite MCP server", () => {
     seedDb(deniedDb);
     seedDb(outsideDb);
 
-    const escapeLink = join(allowedDir, "escape.sqlite");
-    const deniedLink = join(allowedDir, "metadata-link.sqlite");
-    await symlink(outsideDb, escapeLink);
-    await symlink(deniedDb, deniedLink);
+    return {
+      root,
+      allowedDir,
+      deniedDir,
+      outsideDir,
+      allowedDb,
+      deniedDb,
+      outsideDb,
+      cleanup: () => rm(root, { recursive: true, force: true }),
+    };
+  };
+
+  it("refuses to open SQLite files outside allowedRoots or inside deniedPaths", async () => {
+    const {
+      root,
+      allowedDir,
+      deniedDir,
+      allowedDb,
+      deniedDb,
+      outsideDb,
+      cleanup,
+    } = await createPolicyFixture();
 
     try {
       const ok = createSqliteServer({ databasePath: allowedDb, allowedRoots: [allowedDir], deniedPaths: [deniedDir] });
@@ -152,8 +173,6 @@ describe("SQLite MCP server", () => {
 
       expect(() => createSqliteServer({ databasePath: outsideDb, allowedRoots: [allowedDir], deniedPaths: [deniedDir] })).toThrow("SQLITE_DATABASE_PATH_FORBIDDEN");
       expect(() => createSqliteServer({ databasePath: deniedDb, allowedRoots: [root], deniedPaths: [deniedDir] })).toThrow("SQLITE_DATABASE_PATH_FORBIDDEN");
-      expect(() => createSqliteServer({ databasePath: escapeLink, allowedRoots: [allowedDir], deniedPaths: [deniedDir] })).toThrow("SQLITE_DATABASE_PATH_FORBIDDEN");
-      expect(() => createSqliteServer({ databasePath: deniedLink, allowedRoots: [allowedDir], deniedPaths: [deniedDir] })).toThrow("SQLITE_DATABASE_PATH_FORBIDDEN");
 
       // Defense-in-depth via environment variables when options omit allowedRoots/deniedPaths.
       const prevAllowed = process.env.DATA_AGENT_SQLITE_ALLOWED_DIRS;
@@ -172,7 +191,67 @@ describe("SQLite MCP server", () => {
         else process.env.DATA_AGENT_SQLITE_DENIED_PATHS = prevDenied;
       }
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await cleanup();
+    }
+  });
+
+  it("refuses to open SQLite files escaping through a directory link", async (ctx) => {
+    const {
+      allowedDir,
+      deniedDir,
+      outsideDir,
+      cleanup,
+    } = await createPolicyFixture();
+    const escapeDirLink = join(allowedDir, "escape-dir");
+    const deniedDirLink = join(allowedDir, "metadata-dir");
+    const dirLinkType = process.platform === "win32" ? "junction" : "dir";
+
+    try {
+      try {
+        await symlink(outsideDir, escapeDirLink, dirLinkType);
+        await symlink(deniedDir, deniedDirLink, dirLinkType);
+      } catch (error) {
+        if (isWindowsSymlinkPermissionError(error)) {
+          ctx.skip();
+          return;
+        }
+        throw error;
+      }
+
+      expect(() => createSqliteServer({ databasePath: join(escapeDirLink, "canary.sqlite"), allowedRoots: [allowedDir], deniedPaths: [deniedDir] })).toThrow("SQLITE_DATABASE_PATH_FORBIDDEN");
+      expect(() => createSqliteServer({ databasePath: join(deniedDirLink, "app.db"), allowedRoots: [allowedDir], deniedPaths: [deniedDir] })).toThrow("SQLITE_DATABASE_PATH_FORBIDDEN");
+    } finally {
+      await cleanup();
+    }
+  });
+
+  it("refuses to open SQLite files escaping through file symlinks", async (ctx) => {
+    const {
+      allowedDir,
+      deniedDir,
+      deniedDb,
+      outsideDb,
+      cleanup,
+    } = await createPolicyFixture();
+    const escapeLink = join(allowedDir, "escape.sqlite");
+    const deniedLink = join(allowedDir, "metadata-link.sqlite");
+
+    try {
+      try {
+        await symlink(outsideDb, escapeLink, "file");
+        await symlink(deniedDb, deniedLink, "file");
+      } catch (error) {
+        if (isWindowsSymlinkPermissionError(error)) {
+          ctx.skip();
+          return;
+        }
+        throw error;
+      }
+
+      expect(() => createSqliteServer({ databasePath: escapeLink, allowedRoots: [allowedDir], deniedPaths: [deniedDir] })).toThrow("SQLITE_DATABASE_PATH_FORBIDDEN");
+      expect(() => createSqliteServer({ databasePath: deniedLink, allowedRoots: [allowedDir], deniedPaths: [deniedDir] })).toThrow("SQLITE_DATABASE_PATH_FORBIDDEN");
+    } finally {
+      await cleanup();
     }
   });
 });
