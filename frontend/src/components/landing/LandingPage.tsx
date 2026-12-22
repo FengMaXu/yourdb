@@ -504,7 +504,7 @@ const LandingPage: React.FC = () => {
     );
 
     return (
-        <main className="h-dvh overflow-x-hidden overflow-y-auto scroll-smooth bg-background text-foreground motion-reduce:scroll-auto">
+        <div className="h-dvh overflow-x-hidden overflow-y-auto scroll-smooth bg-background text-foreground motion-reduce:scroll-auto">
             <SkipLink href="#landing-content" className="not-focus-visible:shadow-none">{t('accessibility.skipToContent')}</SkipLink>
 
             <header className="sticky top-0 z-40 border-b border-border bg-white/85 backdrop-blur-md">
@@ -529,42 +529,44 @@ const LandingPage: React.FC = () => {
                 </div>
             </header>
 
-            <section id="landing-content" className="relative">
-                <div className={cn(WRAP, 'pt-16 pb-20 text-center md:pt-24 md:pb-28')}>
-                    <p className="font-mono text-xs text-faint">-- {t('landing.hero.subtitle')}</p>
-                    <h1 className="mx-auto mt-5 max-w-[16ch] text-[clamp(2.4rem,6vw,4.5rem)] leading-[1.05] font-bold tracking-[-0.04em] text-foreground">
-                        Anytime, anywhere, it&apos;s <span className="text-brand">yourdb</span>.
-                    </h1>
-                    <p className="mx-auto mt-6 max-w-[640px] text-[1.1rem] leading-relaxed text-balance text-body">{t('landing.hero.lead')}</p>
-                    <div className="mt-9 flex flex-wrap justify-center gap-3">
-                        {getStarted('h-11 gap-2 px-5 text-[0.95rem]', <>{t('landing.hero.primary')}<ArrowRight /></>)}
-                        <a href="#what" className={cn(buttonVariants({ variant: 'outline' }), 'h-11 gap-2 px-5 text-[0.95rem]')}>
-                            {t('landing.hero.secondary')}<ArrowDown />
-                        </a>
+            <main id="landing-content" tabIndex={-1} className="focus:outline-none">
+                <section className="relative">
+                    <div className={cn(WRAP, 'pt-16 pb-20 text-center md:pt-24 md:pb-28')}>
+                        <p className="font-mono text-xs text-faint">-- {t('landing.hero.subtitle')}</p>
+                        <h1 className="mx-auto mt-5 max-w-[16ch] text-[clamp(2.4rem,6vw,4.5rem)] leading-[1.05] font-bold tracking-[-0.04em] text-foreground">
+                            Anytime, anywhere, it&apos;s <span className="text-brand">yourdb</span>.
+                        </h1>
+                        <p className="mx-auto mt-6 max-w-[640px] text-[1.1rem] leading-relaxed text-balance text-body">{t('landing.hero.lead')}</p>
+                        <div className="mt-9 flex flex-wrap justify-center gap-3">
+                            {getStarted('h-11 gap-2 px-5 text-[0.95rem]', <>{t('landing.hero.primary')}<ArrowRight /></>)}
+                            <a href="#what" className={cn(buttonVariants({ variant: 'outline' }), 'h-11 gap-2 px-5 text-[0.95rem]')}>
+                                {t('landing.hero.secondary')}<ArrowDown />
+                            </a>
+                        </div>
+                        <div className="mt-14 md:mt-16"><WorkbenchDemo /></div>
                     </div>
-                    <div className="mt-14 md:mt-16"><WorkbenchDemo /></div>
-                </div>
-            </section>
+                </section>
 
-            <Capabilities />
-            <Personas />
-            <Devices />
-            <Promises />
-            <Steps />
+                <Capabilities />
+                <Personas />
+                <Devices />
+                <Promises />
+                <Steps />
 
-            <section className="relative isolate overflow-hidden bg-ink-panel text-ink-panel-foreground">
-                <InkBackdrop />
-                <div className={cn(WRAP, 'py-24 md:py-32')}>
-                    <p className="font-mono text-xs text-ink-panel-muted">
-                        <span className="text-brand-bright">LIMIT</span> 1; -- {t('landing.final.kicker')}
-                    </p>
-                    <h2 className="mt-6 max-w-[18ch] text-[clamp(2.2rem,5vw,4rem)] leading-[1.1] font-bold tracking-[-0.03em] text-white">{t('landing.final.title')}</h2>
-                    <div className="mt-10 flex flex-wrap items-center justify-between gap-6">
-                        <p className="text-lg text-ink-panel-muted">{t('landing.final.desc')}</p>
-                        {getStarted('h-12 gap-2 bg-white px-6 text-base text-foreground hover:bg-white/90', <>{t('landing.hero.primary')}<ArrowRight /></>)}
+                <section className="relative isolate overflow-hidden bg-ink-panel text-ink-panel-foreground">
+                    <InkBackdrop />
+                    <div className={cn(WRAP, 'py-24 md:py-32')}>
+                        <p className="font-mono text-xs text-ink-panel-muted">
+                            <span className="text-brand-bright">LIMIT</span> 1; -- {t('landing.final.kicker')}
+                        </p>
+                        <h2 className="mt-6 max-w-[18ch] text-[clamp(2.2rem,5vw,4rem)] leading-[1.1] font-bold tracking-[-0.03em] text-white">{t('landing.final.title')}</h2>
+                        <div className="mt-10 flex flex-wrap items-center justify-between gap-6">
+                            <p className="text-lg text-ink-panel-muted">{t('landing.final.desc')}</p>
+                            {getStarted('h-12 gap-2 bg-white px-6 text-base text-foreground hover:bg-white/90', <>{t('landing.hero.primary')}<ArrowRight /></>)}
+                        </div>
                     </div>
-                </div>
-            </section>
+                </section>
+            </main>
 
             <footer className="border-t border-border">
                 <div className={cn(WRAP, 'flex flex-wrap items-center justify-between gap-3 py-6 font-mono text-xs text-muted-foreground')}>
@@ -578,7 +580,7 @@ const LandingPage: React.FC = () => {
             </footer>
 
             <DownloadDialog open={downloadOpen} onOpenChange={setDownloadOpen} />
-        </main>
+        </div>
     );
 };
 
