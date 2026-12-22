@@ -1,11 +1,58 @@
 import React, { useEffect, useMemo, useRef } from 'react';
-import * as echarts from 'echarts';
+import * as echarts from 'echarts/core';
+import {
+    BarChart,
+    BoxplotChart,
+    FunnelChart,
+    HeatmapChart,
+    LineChart,
+    PieChart,
+    SankeyChart,
+    ScatterChart,
+    SunburstChart,
+    TreemapChart,
+} from 'echarts/charts';
+import {
+    DataZoomComponent,
+    GraphicComponent,
+    GridComponent,
+    LegendComponent,
+    MarkAreaComponent,
+    MarkLineComponent,
+    TooltipComponent,
+    VisualMapComponent,
+} from 'echarts/components';
+import { LegacyGridContainLabel } from 'echarts/features';
+import { CanvasRenderer } from 'echarts/renderers';
 import { Download, Maximize2 } from 'lucide-react';
 import { compileChart, type ChartDataset, type PresentationNotice, type SemanticsCheck } from '@data-agent/charts';
 import BasisDisclosureFooter from '../common/BasisDisclosureFooter';
 import { countAssumedPaths, formatNotesHeadline, type DisclosureNote } from '../tool-audit';
 import { useLanguage } from '../../context/LanguageContext';
 import { useOptionalPreview } from '../../context/PreviewContext';
+
+echarts.use([
+    CanvasRenderer,
+    LegacyGridContainLabel,
+    BarChart,
+    LineChart,
+    ScatterChart,
+    PieChart,
+    HeatmapChart,
+    BoxplotChart,
+    SankeyChart,
+    TreemapChart,
+    FunnelChart,
+    SunburstChart,
+    GridComponent,
+    TooltipComponent,
+    LegendComponent,
+    DataZoomComponent,
+    VisualMapComponent,
+    GraphicComponent,
+    MarkLineComponent,
+    MarkAreaComponent,
+]);
 
 export interface ChartSpecWidgetData {
     readonly title?: string;
