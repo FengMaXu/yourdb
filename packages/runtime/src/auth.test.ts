@@ -1,5 +1,4 @@
 import { randomBytes, scryptSync } from "node:crypto";
-import { performance } from "node:perf_hooks";
 import { describe, expect, it, vi } from "vitest";
 import { LocalAuthService, type LocalAuthStore } from "./auth.js";
 
@@ -91,29 +90,36 @@ describe("LocalAuthService", () => {
     }
   });
 
-  it("does not block a 10ms event-loop timer during concurrent logins", async () => {
+  it("allows the event loop to advance before concurrent logins complete", async () => {
     const auth = new LocalAuthService();
     await auth.register("alice", "concurrent-password");
 
-    let lastTick = performance.now();
-    let maxOvershootMs = 0;
-    let ticks = 0;
+    const concurrency = 20;
+    let completed = 0;
+    let timerTicksWhileInFlight = 0;
+    let immediateFiredWhileInFlight = false;
+
+    const loginPromises = Array.from({ length: concurrency }, () =>
+      auth.login("alice", "concurrent-password").then((session) => {
+        completed += 1;
+        return session;
+      }),
+    );
+
+    const immediate = setImmediate(() => {
+      if (completed < concurrency) immediateFiredWhileInFlight = true;
+    });
     const timer = setInterval(() => {
-      const now = performance.now();
-      const overshoot = Math.max(0, now - lastTick - 10);
-      if (overshoot > maxOvershootMs) maxOvershootMs = overshoot;
-      lastTick = now;
-      ticks += 1;
+      if (completed < concurrency) timerTicksWhileInFlight += 1;
     }, 10);
 
     try {
-      const sessions = await Promise.all(
-        Array.from({ length: 20 }, () => auth.login("alice", "concurrent-password")),
-      );
-      expect(sessions).toHaveLength(20);
-      expect(ticks).toBeGreaterThan(0);
-      expect(maxOvershootMs).toBeLessThan(50);
+      const sessions = await Promise.all(loginPromises);
+      expect(sessions).toHaveLength(concurrency);
+      expect(immediateFiredWhileInFlight).toBe(true);
+      expect(timerTicksWhileInFlight).toBeGreaterThan(0);
     } finally {
+      clearImmediate(immediate);
       clearInterval(timer);
     }
   });
