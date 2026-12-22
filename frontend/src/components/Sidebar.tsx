@@ -35,7 +35,7 @@ import { listKnowledgeViaRuntime, readKnowledgeViaRuntime, saveKnowledgeViaRunti
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { useSession } from '../hooks/useSession';
-import { useLanguage } from '../context/LanguageContext';
+import { formatTemplate, useLanguage } from '../context/LanguageContext';
 import { useAuth } from '../hooks/useAuth';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
@@ -72,7 +72,7 @@ interface KnowledgeFileNode {
 /** A knowledge document is named by its catalog name and knowledgeId, as the prompts name it. */
 const knowledgeLabel = (file: KnowledgeFile, t: (key: string) => string): string => (
     file.knowledgeId
-        ? t('common.knowledgeLabel').replace('{title}', file.title ?? file.name).replace('{id}', file.knowledgeId)
+        ? formatTemplate(t('common.knowledgeLabel'), { title: file.title ?? file.name, id: file.knowledgeId })
         : file.name
 );
 

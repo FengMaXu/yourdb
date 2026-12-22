@@ -113,6 +113,31 @@ describe('ChatArea postMessage drill-down and navigate-back localization', () =>
         expect(sentPrompt).not.toContain('请下钻分析');
     });
 
+    it('preserves literal placeholder tokens in drill_down fields without re-scanning replacements', async () => {
+        renderChatWithLanguageSwitcher();
+
+        fireEvent.click(screen.getByRole('button', { name: 'switch-en' }));
+
+        act(() => {
+            window.dispatchEvent(new MessageEvent('message', {
+                data: {
+                    type: 'drill_down',
+                    chartTitle: 'Revenue {dimension}',
+                    value: 'Q1 {chartTitle}',
+                    dimension: 'Region',
+                },
+            }));
+        });
+
+        await waitFor(() => {
+            expect(runtimeMocks.sendChatViaRuntime).toHaveBeenCalledTimes(1);
+        });
+
+        const [sentPrompt, sessionId] = runtimeMocks.sendChatViaRuntime.mock.calls[0];
+        expect(sessionId).toBe('session-1');
+        expect(sentPrompt).toBe('Drill down into the details for "Q1 {chartTitle}" in "Revenue {dimension}", broken down by Region.');
+    });
+
     it('uses the updated English translation and preserves $ tokens verbatim on navigate_back after switching from zh to en', async () => {
         renderChatWithLanguageSwitcher();
 

@@ -19,7 +19,7 @@ import {
     type PythonRuntimeUpdate,
 } from '../api/client';
 import { getConfigViaRuntime, saveConfigViaRuntime, testDbViaRuntime, testLlmViaRuntime, testPythonRuntimeViaRuntime } from '../api/runtime-client';
-import { useLanguage } from '../context/LanguageContext';
+import { formatTemplate, useLanguage } from '../context/LanguageContext';
 import {
     DB_DRIVER_DEFAULTS,
     DB_DRIVERS,
@@ -674,13 +674,15 @@ const SettingsPanel: React.FC<SettingsPanelProps> = ({ section, onOpenDatabaseSe
                                                         const hostLabel = dbHost.trim() || 'localhost';
                                                         const cleanName = dbName.trim();
                                                         return cleanName
-                                                            ? t('settings.dbSummaryServer')
-                                                                .replace('{driver}', driverLabel)
-                                                                .replace('{name}', cleanName)
-                                                                .replace('{host}', hostLabel)
-                                                            : t('settings.dbSummaryServerNoName')
-                                                                .replace('{driver}', driverLabel)
-                                                                .replace('{host}', hostLabel);
+                                                            ? formatTemplate(t('settings.dbSummaryServer'), {
+                                                                driver: driverLabel,
+                                                                name: cleanName,
+                                                                host: hostLabel,
+                                                            })
+                                                            : formatTemplate(t('settings.dbSummaryServerNoName'), {
+                                                                driver: driverLabel,
+                                                                host: hostLabel,
+                                                            });
                                                     })()}
                                         </div>
                                     </div>

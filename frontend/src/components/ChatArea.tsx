@@ -29,7 +29,7 @@ import { getErrorMessage } from '../utils/errors';
 import type { ToolData, ToolPanelFocusTarget } from './ToolPanel';
 import { asRecord, extractQueryRowCount, specPathLabel } from './tool-audit';
 import { useSession, type Session, type Task } from '../hooks/useSession';
-import { translate, useLanguage, type Language } from '../context/LanguageContext';
+import { formatTemplate, translate, useLanguage, type Language } from '../context/LanguageContext';
 import AgentOrbitIcon from './AgentOrbitIcon';
 import { IdCard } from 'lucide-react';
 import { isAgentMessageEmpty } from '../utils/agent-message';
@@ -290,9 +290,10 @@ const formatBusinessToolLabel = (tool: ToolCallState, language: Language): strin
             : '';
         if (probe && typeof probe.path === 'string') {
             const label = specPathLabel(probe.path, isEn);
-            return tr(done ? 'chat.tool.query.probe.done' : 'chat.tool.query.probe.running')
-                .replace('{label}', label)
-                .replace('{count}', countLabel);
+            return formatTemplate(tr(done ? 'chat.tool.query.probe.done' : 'chat.tool.query.probe.running'), {
+                label,
+                count: countLabel,
+            });
         }
         if (args?.kind === 'exploration') {
             return tr(done ? 'chat.tool.query.explore.done' : 'chat.tool.query.explore.running').replace('{count}', countLabel);
@@ -336,9 +337,10 @@ const formatBusinessToolLabel = (tool: ToolCallState, language: Language): strin
                         : kind === 'file_link'
                             ? tr('chat.tool.widget.fileLink')
                             : tr('chat.tool.widget.default');
-        return tr(done ? 'chat.tool.widget.done' : 'chat.tool.widget.running')
-            .replace('{kind}', () => kindLabel)
-            .replace('{title}', () => (title ? `${colon}${title}` : ''));
+        return formatTemplate(tr(done ? 'chat.tool.widget.done' : 'chat.tool.widget.running'), {
+            kind: kindLabel,
+            title: title ? `${colon}${title}` : '',
+        });
     }
     return null;
 };
@@ -607,10 +609,11 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
             const { type, dimension, value, chartTitle, targetLevel } = event.data as Record<string, unknown>;
 
             if (type === 'drill_down') {
-                const drillMessage = tRef.current('chat.drillDownPrompt')
-                    .replace('{chartTitle}', () => String(chartTitle ?? ''))
-                    .replace('{value}', () => String(value ?? ''))
-                    .replace('{dimension}', () => String(dimension ?? ''));
+                const drillMessage = formatTemplate(tRef.current('chat.drillDownPrompt'), {
+                    chartTitle: String(chartTitle ?? ''),
+                    value: String(value ?? ''),
+                    dimension: String(dimension ?? ''),
+                });
                 setInputValue(drillMessage);
                 setTimeout(() => {
                     void handleSendRef.current(drillMessage);
@@ -870,11 +873,12 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
                         return;
                     }
                     const targetMessage = ensureBufferedAgentMessage(targetId);
-                    targetMessage.retryNotice = t('chat.retryNotice')
-                        .replace('{operation}', () => event.operation)
-                        .replace('{attempt}', String(event.attempt))
-                        .replace('{max}', String(event.max_attempts))
-                        .replace('{delay}', String(event.delay_seconds));
+                    targetMessage.retryNotice = formatTemplate(t('chat.retryNotice'), {
+                        operation: event.operation,
+                        attempt: String(event.attempt),
+                        max: String(event.max_attempts),
+                        delay: String(event.delay_seconds),
+                    });
                     scheduleFlush(targetId, true);
                     return;
                 }

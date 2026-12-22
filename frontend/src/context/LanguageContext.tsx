@@ -1833,6 +1833,12 @@ export const translate = (language: Language, key: string): string => {
     return translations[language][key] || key;
 };
 
+export const formatTemplate = (template: string, values: Record<string, string>): string => (
+    template.replace(/\{(\w+)\}/g, (match, key: string) => (
+        Object.prototype.hasOwnProperty.call(values, key) ? values[key] : match
+    ))
+);
+
 interface LanguageContextProps {
     language: Language;
     toggleLanguage: () => void;

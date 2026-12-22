@@ -127,6 +127,69 @@ describe('review fixes', () => {
             .toBe('“Total $$ & $& orders”');
     });
 
+    it('preserves literal placeholder tokens in disclosure paths without re-scanning replacements', () => {
+        expect(
+            disclosureNoteText(
+                { kind: 'deviation', paths: ['measures.rev_{text}'], detail: 'Price' },
+                true,
+                true,
+            ),
+        ).toBe("Measure · rev_{text}: differs from the report's shared definition (Price)");
+
+        expect(
+            disclosureNoteText(
+                { kind: 'result_domain', paths: ['measures.rev_{text}'] },
+                false,
+                true,
+            ),
+        ).toBe('指标定义 · rev_{text}：结果数值可能与度量口径的取值范围不符');
+    });
+
+    it('preserves literal placeholder tokens in citation sources for revision and flat specs', () => {
+        const revisionSpec: ToolData = {
+            toolCallId: 'spec-rev-placeholder',
+            messageId: 'm1',
+            name: 'set_answer_spec',
+            args: {
+                fields: {
+                    'measure.formula': {
+                        value: 'SUM(price)',
+                        cite: [{ source: 'schema:tbl_{quote}', quote: 'Price' }],
+                    },
+                },
+            },
+            status: 'done',
+            details: {
+                fields: [
+                    { path: 'measure.formula', value: 'SUM(price)', status: 'evidence' },
+                ],
+            },
+        };
+
+        const revisionAuditEn = extractBasisAudit([revisionSpec], true);
+        expect(revisionAuditEn.specItems.find((r) => r.path === 'measure.formula')?.citation)
+            .toBe('schema tbl_{quote}: Price');
+
+        const flatSpec: ToolData = {
+            toolCallId: 'spec-flat-placeholder',
+            messageId: 'm1',
+            name: 'set_answer_spec',
+            args: {
+                fields: {
+                    'measure.formula': {
+                        value: 'SUM(price)',
+                        cite: [{ source: 'schema:tbl_{quote}', quote: 'Price' }],
+                    },
+                },
+            },
+            status: 'done',
+        };
+
+        const flatAuditEn = extractBasisAudit([flatSpec], true);
+        expect(flatAuditEn.specItems.find((r) => r.path === 'measure.formula')?.citation)
+            .toBe('schema tbl_{quote}: Price');
+    });
+
     it('renders result_domain, physical_candidates, and data_falsification disclosures in en and zh', () => {
         expect(disclosureNoteText({ kind: 'result_domain', paths: ['measure.formula'] }, true, true))
             .toBe('Formula: the values may not fit this measure (e.g. a fraction where a percentage is defined)');

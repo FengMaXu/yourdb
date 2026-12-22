@@ -1,5 +1,5 @@
 import type { WidgetSpec } from '../api/client';
-import { translate } from '../context/LanguageContext';
+import { formatTemplate, translate } from '../context/LanguageContext';
 
 const tr = (isEn: boolean, key: string): string => translate(isEn ? 'en' : 'zh', key);
 
@@ -479,7 +479,10 @@ function extractRevisionSpecRows(
 
         const citation = citeSource
             ? (citeQuote
-                ? tr(isEn, 'audit.cite.sourceQuote').replace('{source}', () => formatCitationSource(citeSource, isEn)).replace('{quote}', () => citeQuote)
+                ? formatTemplate(tr(isEn, 'audit.cite.sourceQuote'), {
+                    source: formatCitationSource(citeSource, isEn),
+                    quote: citeQuote,
+                })
                 : formatCitationSource(citeSource, isEn))
             : requestQuote
                 ? tr(isEn, 'audit.cite.requestQuote').replace('{quote}', () => requestQuote)
@@ -534,7 +537,10 @@ function extractFlatSubmittedSpecRows(
             : tr(isEn, 'audit.badge.assumed');
         const citation = citeSource
             ? (citeQuote
-                ? tr(isEn, 'audit.cite.sourceQuote').replace('{source}', () => formatCitationSource(citeSource, isEn)).replace('{quote}', () => citeQuote)
+                ? formatTemplate(tr(isEn, 'audit.cite.sourceQuote'), {
+                    source: formatCitationSource(citeSource, isEn),
+                    quote: citeQuote,
+                })
                 : formatCitationSource(citeSource, isEn))
             : typeof rec.quote === 'string'
                 ? tr(isEn, 'audit.cite.quote').replace('{quote}', () => rec.quote as string)
@@ -786,7 +792,7 @@ function listPeriods(periods: readonly string[], isEn: boolean): string {
 export function disclosureNoteText(note: DisclosureNote, isEn: boolean, withFields: boolean): string | undefined {
     const fields = note.paths.map((path) => specPathLabel(path, isEn)).join(tr(isEn, 'audit.listSep'));
     const on = (text: string) => (withFields && fields
-        ? tr(isEn, 'audit.note.withFields').replace('{fields}', () => fields).replace('{text}', () => text)
+        ? formatTemplate(tr(isEn, 'audit.note.withFields'), { fields, text })
         : text);
     switch (note.kind) {
         case 'assumed':
