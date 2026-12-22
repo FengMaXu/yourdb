@@ -93,6 +93,8 @@ interface ChatAreaProps {
     hasTools?: boolean;
     /** Called when the runtime refuses a turn because no model is configured. */
     onModelNotConfigured?: () => void;
+    /** Opens the inline guided setup drawer from the empty-session checklist. */
+    onStartSetup?: (step: 'model' | 'database') => void;
 }
 
 /** Starter questions an empty session offers; a click puts one in the input to edit before sending. */
@@ -394,6 +396,7 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
     isFilesDrawerOpen = false,
     hasTools = false,
     onModelNotConfigured,
+    onStartSetup,
 }) => {
     const {
         currentTranscript,
@@ -443,6 +446,15 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
     const clarificationInputRef = useRef<HTMLTextAreaElement>(null);
     const streamHandleRef = useRef<RuntimeChatHandle | null>(null);
     const isRestoringRef = useRef(false);
+    const prevSetupDoneRef = useRef(setupDone);
+
+    // Focus the composer as soon as onboarding finishes and unlocks the chat input.
+    useEffect(() => {
+        if (!prevSetupDoneRef.current && setupDone) {
+            textareaRef.current?.focus();
+        }
+        prevSetupDoneRef.current = setupDone;
+    }, [setupDone]);
 
     useEffect(() => {
         onUpdateToolsRef.current = onUpdateTools;
@@ -580,7 +592,7 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
     }, [messages]);
 
     useEffect(() => {
-        if (shouldAutoScroll) {
+        if (shouldAutoScroll && messages.length > 0) {
             messagesEndRef.current?.scrollIntoView({ behavior: isStreaming ? 'instant' : 'smooth' });
         }
     }, [messages, shouldAutoScroll, pendingClarification, isStreaming]);
@@ -1165,7 +1177,8 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
         endRun(reason === 'restarted' ? 'interrupted' : lastAgent?.terminalReason === 'error' ? 'error' : null, true);
     };
 
-    const mainComposerLocked = Boolean(pendingClarification);
+    const setupLocked = !setupDone;
+    const mainComposerLocked = Boolean(pendingClarification) || setupLocked;
     const showStopButton = isStreaming && (mainComposerLocked || !inputValue.trim());
     const effectiveClarificationAnswer = (selectedClarificationOption !== null ? selectedClarificationOption : clarificationInput).trim();
 
@@ -1266,6 +1279,7 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
         event.preventDefault();
         dragDepthRef.current = 0;
         setIsDraggingOver(false);
+        if (isStreaming || mainComposerLocked) return;
         if (event.dataTransfer.files.length > 0) {
             void uploadFiles(Array.from(event.dataTransfer.files));
         }
@@ -1362,7 +1376,7 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
                         <h2 className="m-0 animate-rise-sm text-[clamp(1.5rem,2.4vw,1.95rem)] leading-[1.2] font-[650] tracking-[-0.02em] text-balance text-foreground [animation-delay:40ms] [animation-duration:480ms] motion-reduce:animate-none">{t('chat.starterTitle')}</h2>
                         <p className="m-0 animate-rise-sm text-[length:var(--font-size-body-sm)] leading-[1.65] text-pretty text-muted-foreground [animation-delay:80ms] [animation-duration:480ms] motion-reduce:animate-none">{t('chat.starterHint')}</p>
                         </>) : (<>
-                        <SetupChecklist />
+                        <SetupChecklist onStartSetup={onStartSetup} />
                         <p className="m-0 mt-5 text-[0.8rem] text-faint">{t('setup.examplesLocked')}</p>
                         </>)}
                         {/* On the sample database its own introduction and questions replace the general starters, which are written for the user's data. */}
@@ -1542,7 +1556,7 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
                         : <span>{isStreaming ? t('chat.steerHint') : null}</span>}
                     {runReason && <span>{t('chat.status') || '状态'}：{runReason === 'completed' ? t('tools.statusDone') : runReason === 'stopped' ? t('chat.stopped') || '已停止' : runReason === 'interrupted' || runReason === 'rejected' ? t('chat.interrupted') : t('tools.statusError')}</span>}
                 </div>
-                <div className="relative flex min-h-14 items-end gap-2 rounded-xl border border-border bg-background px-3 py-2 shadow-none transition-[border-color,box-shadow,transform] focus-within:border-brand/36 focus-within:shadow-[var(--shadow-ring)] motion-reduce:transition-none">
+                <div className={`relative flex min-h-14 items-end gap-2 rounded-xl border border-border px-3 py-2 shadow-none transition-[border-color,box-shadow,transform] focus-within:border-brand/36 focus-within:shadow-[var(--shadow-ring)] motion-reduce:transition-none ${setupLocked ? 'cursor-not-allowed bg-muted/70' : 'bg-background'}`}>
                     <input
                         ref={fileInputRef}
                         type="file"
@@ -1563,7 +1577,7 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
                     <textarea
                         ref={textareaRef}
                         className="max-h-40 min-h-10 flex-1 resize-none overflow-y-auto border-0 bg-transparent px-1 py-2 text-[15px] leading-normal wrap-anywhere whitespace-pre-wrap text-foreground outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:opacity-60"
-                        placeholder={mainComposerLocked ? t('chat.clarificationLockedPlaceholder') : isStreaming ? (t('chat.steerPlaceholder') || '执行中补充说明...') : t('chat.placeholder')}
+                        placeholder={pendingClarification ? t('chat.clarificationLockedPlaceholder') : setupLocked ? t('chat.setupLockedPlaceholder') : isStreaming ? (t('chat.steerPlaceholder') || '执行中补充说明...') : t('chat.placeholder')}
                         value={inputValue}
                         onChange={(e) => setInputValue(e.target.value)}
                         onKeyDown={handleKeyDown}
@@ -1572,7 +1586,7 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
                             // bitmap and must paste as text; while uploads are blocked, let the paste through.
                             const clipboard = event.clipboardData;
                             if (!clipboard?.files?.length || clipboard.getData('text/plain')) return;
-                            if (isUploading || isStreaming || Boolean(pendingClarification)) return;
+                            if (isUploading || isStreaming || mainComposerLocked) return;
                             event.preventDefault();
                             void uploadFiles(Array.from(clipboard.files));
                         }}

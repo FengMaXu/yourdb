@@ -23,6 +23,7 @@ vi.mock('../hooks/useReadiness', () => ({
 
 vi.mock('../hooks/useSession', () => ({
     SessionProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+    useSession: () => ({ currentTask: null, currentSession: null, currentTranscript: [] }),
 }));
 
 vi.mock('../components/Sidebar', () => ({
