@@ -11,7 +11,7 @@ import React from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { Download, Eye } from 'lucide-react';
-import { useLanguage } from '../context/LanguageContext';
+import { translate, useLanguage } from '../context/LanguageContext';
 import { usePreview } from '../context/PreviewContext';
 import {
     isInternalApiPath,
@@ -81,8 +81,8 @@ function renderFileActions(
     const fileType = getFileTypeFromPath(filePath);
     const canPreview = PREVIEWABLE_FILE_TYPES.has(fileType);
     const title = getFileTitle(filePath, children);
-    const previewLabel = t?.('widgets.preview') || '查看';
-    const downloadLabel = t?.('widgets.download') || '下载';
+    const previewLabel = t?.('widgets.preview') || translate('zh', 'widgets.preview');
+    const downloadLabel = t?.('widgets.download') || translate('zh', 'widgets.download');
     const triggerDownload = (event: React.MouseEvent<HTMLElement>) => {
         event.preventDefault();
         const link = document.createElement('a');
@@ -159,7 +159,7 @@ export const createMarkdownComponents = (
                 title={title}
             >
                 {image}
-                <span className="absolute right-2 bottom-2 inline-flex size-[30px] translate-y-[3px] items-center justify-center rounded-full bg-[rgba(28,25,23,0.78)] text-white opacity-0 transition-[opacity,transform] group-hover/image:translate-y-0 group-hover/image:opacity-100 group-focus-visible/image:translate-y-0 group-focus-visible/image:opacity-100" aria-hidden="true">
+                <span className="absolute right-2 bottom-2 inline-flex size-[30px] translate-y-[3px] items-center justify-center rounded-full bg-foreground/78 text-white opacity-0 transition-[opacity,transform] group-hover/image:translate-y-0 group-hover/image:opacity-100 group-focus-visible/image:translate-y-0 group-focus-visible/image:opacity-100" aria-hidden="true">
                     <Eye size={16} strokeWidth={2} />
                 </span>
             </button>

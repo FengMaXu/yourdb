@@ -116,7 +116,9 @@ const McpServerTestResponseSchema = Type.Object({ type: Type.Literal("mcp.server
 const McpServerRestartResponseSchema = Type.Object({ type: Type.Literal("mcp.server.restart.result"), ok: Type.Boolean() });
 const DashboardRefreshResponseSchema = Type.Object({ type: Type.Literal("dashboard.refresh.result"), datasets: Type.Unknown(), sources: Type.Unknown(), checks: Type.Unknown(), notices: Type.Unknown() });
 const PythonResponseSchema = Type.Object({ type: Type.Literal("python.result"), jobId: Type.String(), status: Type.Union([Type.Literal("success"), Type.Literal("error"), Type.Literal("timeout"), Type.Literal("aborted")]), exitCode: Type.Union([Type.Number(), Type.Null()]), stdout: Type.String(), stderr: Type.String(), scriptPath: Type.String(), durationMs: Type.Number() });
-const WorkspaceResponseSchema = Type.Object({ type: Type.Literal("workspace.result"), operation: Type.Union([Type.Literal("list"), Type.Literal("read"), Type.Literal("write")]), path: Type.Optional(Type.String()), content: Type.Optional(Type.String()), files: Type.Optional(Type.Array(Type.String())) });
+const WorkspaceFileItemSchema = Type.Object({ path: Type.String(), size: Type.Number(), modifiedAt: Type.Number() });
+export type WorkspaceFileItem = Static<typeof WorkspaceFileItemSchema>;
+const WorkspaceResponseSchema = Type.Object({ type: Type.Literal("workspace.result"), operation: Type.Union([Type.Literal("list"), Type.Literal("read"), Type.Literal("write"), Type.Literal("delete")]), path: Type.Optional(Type.String()), content: Type.Optional(Type.String()), files: Type.Optional(Type.Array(Type.String())), items: Type.Optional(Type.Array(WorkspaceFileItemSchema)) });
 const TaskSchema = Type.Object({ id: Type.String(), name: Type.String(), createdAt: Type.Number(), updatedAt: Type.Number() });
 const SessionSchema = Type.Object({ id: Type.String(), taskId: Type.String(), name: Type.String(), createdAt: Type.Number(), updatedAt: Type.Number() });
 const MutationResponseSchema = Type.Object({ type: Type.Literal("mutation.result"), entity: Type.Union([Type.Literal("task"), Type.Literal("session")]), item: Type.Union([TaskSchema, SessionSchema]) });
@@ -128,6 +130,20 @@ export const DataAgentResponseSchema = Type.Union([ChannelListResponseSchema, Ch
 export type DataAgentResponse = Static<typeof DataAgentResponseSchema>;
 export const DataAgentResponseEnvelopeSchema = Type.Object({ protocolVersion: Type.Literal(ProtocolVersion), requestId: Type.String({ minLength: 1 }), response: DataAgentResponseSchema });
 export type DataAgentResponseEnvelope = Static<typeof DataAgentResponseEnvelopeSchema>;
+
+export const DataAgentErrorBodySchema = Type.Object({
+  code: Type.String({ minLength: 1 }),
+  message: Type.String(),
+  retryable: Type.Boolean(),
+});
+export type DataAgentErrorBody = Static<typeof DataAgentErrorBodySchema>;
+export const DataAgentErrorEnvelopeSchema = Type.Object({
+  error: DataAgentErrorBodySchema,
+});
+export type DataAgentErrorEnvelope = Static<typeof DataAgentErrorEnvelopeSchema>;
+export function isDataAgentErrorEnvelope(value: unknown): value is DataAgentErrorEnvelope {
+  return Value.Check(DataAgentErrorEnvelopeSchema, value);
+}
 
 const WidgetRecordSchema = Type.Record(Type.String(), Type.Unknown());
 const WidgetEventFields = {
