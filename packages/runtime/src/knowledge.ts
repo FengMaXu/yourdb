@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { readFile, readdir, realpath } from "node:fs/promises";
+import { lstat, readFile, readdir, realpath, stat } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { boundTextByLines, truncateUtf8 } from "./bounded-read.js";
@@ -133,10 +133,26 @@ interface Chunk extends KnowledgeSection {
   readonly length: number;
 }
 
+interface IndexedChunk {
+  readonly relative: string;
+  readonly document: StoredDocument;
+  readonly chunk: Chunk;
+  order: number;
+}
+
+interface FailedFileRecord {
+  readonly mtimeMs: number;
+  readonly size: number;
+  readonly diagnostic: KnowledgeDiagnostic;
+}
+
 interface StoredDocument extends KnowledgeDocument {
   readonly chunks: readonly Chunk[];
+  readonly indexedChunks: readonly IndexedChunk[];
   readonly contentStartLine: number;
   readonly root: string;
+  readonly mtimeMs: number;
+  readonly size: number;
 }
 
 interface ParsedFrontmatter {
@@ -472,6 +488,15 @@ export class KnowledgeIndex {
   private readonly roots = new Map<string, { readonly readOnly: boolean }>();
   /** Every Markdown path found under each read-only root, including ones a user copy overrides. */
   private readonly builtinPathsByRoot = new Map<string, ReadonlySet<string>>();
+  /** Parsed built-in documents cached per read-only root so reloads skip disk walks. */
+  private readonly builtinDocsByRoot = new Map<string, Map<string, StoredDocument>>();
+  /** Cached file stats for files that failed metadata parsing so unchanged invalid files are skipped. */
+  private readonly failedFilesByRoot = new Map<string, Map<string, FailedFileRecord>>();
+  /** Inverted index mapping each token to a posting map of IndexedChunk -> term frequency. */
+  private readonly invertedIndex = new Map<string, Map<IndexedChunk, number>>();
+  private totalChunkCount = 0;
+  private totalTokenLength = 0;
+  private nextChunkOrder = 0;
   private readonly requireMetadata: boolean;
 
   constructor(options: { readonly requireMetadata?: boolean } = {}) {
@@ -479,18 +504,88 @@ export class KnowledgeIndex {
   }
 
   private averageLength = () => {
-    const all = [...this.docs.values()].flatMap((document) => document.chunks);
-    return all.length === 0 ? 0 : all.reduce((sum, chunk) => sum + chunk.length, 0) / all.length;
+    return this.totalChunkCount === 0 ? 0 : this.totalTokenLength / this.totalChunkCount;
   };
 
   diagnostics(): readonly KnowledgeDiagnostic[] {
     return [...this.diagnosticsByPath.values()].sort((a, b) => a.path.localeCompare(b.path));
   }
 
+  private addDocument(document: StoredDocument): void {
+    this.docs.set(document.path, document);
+    this.docsById.set(document.knowledgeId, document.path);
+    for (const entry of document.indexedChunks) {
+      entry.order = this.nextChunkOrder++;
+      this.totalChunkCount += 1;
+      this.totalTokenLength += entry.chunk.length;
+      for (const [token, frequency] of entry.chunk.tokens) {
+        let postings = this.invertedIndex.get(token);
+        if (!postings) {
+          postings = new Map<IndexedChunk, number>();
+          this.invertedIndex.set(token, postings);
+        }
+        postings.set(entry, frequency);
+      }
+    }
+  }
+
   private removeDocument(relativePath: string): void {
     const previous = this.docs.get(relativePath);
-    if (previous) this.docsById.delete(previous.knowledgeId);
+    if (!previous) return;
+    this.docsById.delete(previous.knowledgeId);
     this.docs.delete(relativePath);
+    for (const entry of previous.indexedChunks) {
+      this.totalChunkCount -= 1;
+      this.totalTokenLength -= entry.chunk.length;
+      for (const token of entry.chunk.tokens.keys()) {
+        const postings = this.invertedIndex.get(token);
+        if (!postings) continue;
+        postings.delete(entry);
+        if (postings.size === 0) this.invertedIndex.delete(token);
+      }
+    }
+  }
+
+  private failedFilesForRoot(resolvedRoot: string): Map<string, FailedFileRecord> {
+    let map = this.failedFilesByRoot.get(resolvedRoot);
+    if (!map) {
+      map = new Map<string, FailedFileRecord>();
+      this.failedFilesByRoot.set(resolvedRoot, map);
+    }
+    return map;
+  }
+
+  private builtinDocsForRoot(resolvedRoot: string): Map<string, StoredDocument> {
+    let map = this.builtinDocsByRoot.get(resolvedRoot);
+    if (!map) {
+      map = new Map<string, StoredDocument>();
+      this.builtinDocsByRoot.set(resolvedRoot, map);
+    }
+    return map;
+  }
+
+  private reconcileBuiltinRoot(resolvedRoot: string): void {
+    const cachedDocs = this.builtinDocsByRoot.get(resolvedRoot);
+    if (!cachedDocs) return;
+    for (const document of cachedDocs.values()) {
+      const samePath = this.docs.get(document.path);
+      if (samePath) {
+        if (samePath.root === resolvedRoot) continue;
+        if (!samePath.readOnly) this.overrideBuiltin(document.path);
+        continue;
+      }
+      const existingPath = this.docsById.get(document.knowledgeId);
+      const sameId = existingPath && existingPath !== document.path ? this.docs.get(existingPath) : undefined;
+      if (sameId) {
+        if (!sameId.readOnly) {
+          this.overrideBuiltin(sameId.path);
+          continue;
+        }
+        throw new Error(`KNOWLEDGE_ID_DUPLICATE:${document.knowledgeId}`);
+      }
+      this.diagnosticsByPath.delete(document.path);
+      this.addDocument(document);
+    }
   }
 
   /**
@@ -502,37 +597,104 @@ export class KnowledgeIndex {
   async loadDirectory(root: string, options: KnowledgeRootOptions = {}): Promise<number> {
     if (!existsSync(root)) return 0;
     const resolvedRoot = await realpath(root);
-    const readOnly = options.readOnly === true;
+    return this.loadResolvedDirectory(resolvedRoot, options.readOnly === true);
+  }
+
+  private async loadResolvedDirectory(resolvedRoot: string, readOnly: boolean): Promise<number> {
     this.roots.set(resolvedRoot, { readOnly });
+    if (readOnly) this.builtinDocsForRoot(resolvedRoot);
     const seen = new Set<string>();
-    const loaded = await this.loadTree(resolvedRoot, resolvedRoot, seen);
-    for (const [relative, document] of [...this.docs]) {
+    const loaded = await this.loadTree(resolvedRoot, resolvedRoot, "", seen);
+    for (const [relative, document] of this.docs) {
       if (document.root === resolvedRoot && !seen.has(relative)) this.removeDocument(relative);
     }
-    for (const relative of [...this.diagnosticsByPath.keys()]) {
+    const failedFiles = this.failedFilesByRoot.get(resolvedRoot);
+    if (failedFiles) {
+      for (const relative of failedFiles.keys()) {
+        if (!seen.has(relative)) failedFiles.delete(relative);
+      }
+    }
+    for (const relative of this.diagnosticsByPath.keys()) {
       if (!this.docs.has(relative) && !seen.has(relative) && !this.isBuiltinPath(relative)) this.diagnosticsByPath.delete(relative);
     }
-    if (readOnly) this.builtinPathsByRoot.set(resolvedRoot, seen);
+    if (readOnly) {
+      this.builtinPathsByRoot.set(resolvedRoot, seen);
+      const cachedDocs = this.builtinDocsByRoot.get(resolvedRoot);
+      if (cachedDocs) {
+        for (const relative of cachedDocs.keys()) {
+          if (!seen.has(relative)) cachedDocs.delete(relative);
+        }
+      }
+    }
     return loaded;
   }
 
   /** Rescan every loaded root, registering `writableRoot` first when it is new. Writable roots go first so a deleted override restores its built-in document. */
   async reload(writableRoot?: string): Promise<void> {
-    if (writableRoot && existsSync(writableRoot) && !this.roots.has(await realpath(writableRoot))) await this.loadDirectory(writableRoot);
+    let newlyLoadedRoot: string | undefined;
+    if (writableRoot && existsSync(writableRoot)) {
+      const resolvedWritable = await realpath(writableRoot);
+      if (!this.roots.has(resolvedWritable)) {
+        await this.loadResolvedDirectory(resolvedWritable, false);
+        newlyLoadedRoot = resolvedWritable;
+      }
+    }
     const ordered = [...this.roots].sort(([, a], [, b]) => Number(a.readOnly) - Number(b.readOnly));
-    for (const [root, state] of ordered) await this.loadDirectory(root, state);
+    for (const [root, state] of ordered) {
+      if (root === newlyLoadedRoot) continue;
+      if (state.readOnly && this.builtinDocsByRoot.has(root)) {
+        this.reconcileBuiltinRoot(root);
+      } else if (existsSync(root)) {
+        await this.loadResolvedDirectory(root, state.readOnly);
+      }
+    }
   }
 
-  private async loadTree(directory: string, root: string, seen: Set<string>): Promise<number> {
+  private async loadTree(directory: string, root: string, relativePrefix: string, seen: Set<string>): Promise<number> {
     let loaded = 0;
-    for (const entry of await readdir(directory, { withFileTypes: true })) {
-      const full = path.join(directory, entry.name);
+    const entries = await readdir(directory, { withFileTypes: true });
+    const subdirs: Array<{ readonly full: string; readonly prefix: string }> = [];
+    const mdFiles: Array<{ readonly full: string; readonly relative: string }> = [];
+    for (const entry of entries) {
       if (entry.isSymbolicLink()) continue;
-      if (entry.isDirectory()) loaded += await this.loadTree(full, root, seen);
-      else if (entry.name.endsWith(".md")) {
-        seen.add(path.relative(root, full).split(path.sep).join("/"));
-        if (await this.loadFile(root, full)) loaded += 1;
+      const full = path.join(directory, entry.name);
+      const relative = relativePrefix ? `${relativePrefix}/${entry.name}` : entry.name;
+      if (entry.isDirectory()) subdirs.push({ full, prefix: relative });
+      else if (entry.name.endsWith(".md")) mdFiles.push({ full, relative });
+    }
+
+    if (mdFiles.length > 0) {
+      const readOnly = this.roots.get(root)?.readOnly === true;
+      const failedFiles = this.failedFilesByRoot.get(root);
+      const cachedBuiltins = readOnly ? this.builtinDocsByRoot.get(root) : undefined;
+      const stats = await Promise.all(mdFiles.map(async (item) => ({ ...item, fileStat: await lstat(item.full) })));
+      for (const { full, relative, fileStat } of stats) {
+        if (fileStat.isSymbolicLink()) continue;
+        seen.add(relative);
+        const samePath = this.docs.get(relative);
+        if (samePath && samePath.root === root && samePath.mtimeMs === fileStat.mtimeMs && samePath.size === fileStat.size) {
+          loaded += 1;
+          continue;
+        }
+        const overriddenByWritablePath = Boolean(samePath && samePath.root !== root && readOnly && !samePath.readOnly);
+        if (overriddenByWritablePath) {
+          const cachedBuiltin = cachedBuiltins?.get(relative);
+          if (cachedBuiltin && cachedBuiltin.mtimeMs === fileStat.mtimeMs && cachedBuiltin.size === fileStat.size) {
+            this.overrideBuiltin(relative);
+            continue;
+          }
+        }
+        const cachedFailure = failedFiles?.get(relative);
+        if (cachedFailure && cachedFailure.mtimeMs === fileStat.mtimeMs && cachedFailure.size === fileStat.size) {
+          if (!overriddenByWritablePath) this.diagnosticsByPath.set(relative, cachedFailure.diagnostic);
+          continue;
+        }
+        if (await this.loadFileInternal(root, full)) loaded += 1;
       }
+    }
+
+    for (const subdir of subdirs) {
+      loaded += await this.loadTree(subdir.full, root, subdir.prefix, seen);
     }
     return loaded;
   }
@@ -559,46 +721,16 @@ export class KnowledgeIndex {
     });
   }
 
-  async loadFile(root: string, filePath: string): Promise<boolean> {
-    const resolvedRoot = await realpath(root);
-    const resolvedFile = await realpath(filePath);
-    if (resolvedFile !== resolvedRoot && !resolvedFile.startsWith(`${resolvedRoot}${path.sep}`)) throw new Error("KNOWLEDGE_SYMLINK_ESCAPE");
-    const relative = path.relative(resolvedRoot, resolvedFile).split(path.sep).join("/");
-    if (!relative || relative === ".." || relative.startsWith("../")) throw new Error("KNOWLEDGE_PATH_ESCAPE");
-    const readOnly = this.roots.get(resolvedRoot)?.readOnly === true;
-    const samePath = this.docs.get(relative);
-    if (samePath && samePath.root !== resolvedRoot) {
-      // An earlier built-in root or a user override already owns this path.
-      if (readOnly) {
-        if (!samePath.readOnly) this.overrideBuiltin(relative);
-        return false;
-      }
-      if (!samePath.readOnly) throw new Error(`KNOWLEDGE_PATH_DUPLICATE:${relative}`);
-    }
-    const text = await readFile(resolvedFile, "utf8");
-    let parsed: ParsedFrontmatter;
-    try {
-      parsed = parseFrontmatter(text, relative, this.requireMetadata);
-    } catch (error) {
-      if (!(error instanceof MissingKnowledgeMetadataError)) throw error;
-      if (this.docs.get(relative)?.root === resolvedRoot) this.removeDocument(relative);
-      this.diagnosticsByPath.set(relative, { code: "missing_metadata", path: relative, message: error.message });
-      return false;
-    }
-    this.diagnosticsByPath.delete(relative);
-    const metadata = parsed.metadata ?? fallbackMetadata(relative, parsed.contentLines);
-    const existingPath = this.docsById.get(metadata.knowledgeId);
-    const sameId = existingPath && existingPath !== relative ? this.docs.get(existingPath) : undefined;
-    if (sameId) {
-      if (readOnly && !sameId.readOnly) {
-        this.overrideBuiltin(sameId.path);
-        return false;
-      }
-      if (readOnly === sameId.readOnly) throw new Error(`KNOWLEDGE_ID_DUPLICATE:${metadata.knowledgeId}`);
-      this.overrideBuiltin(relative, sameId);
-    }
-    if (samePath && samePath.root !== resolvedRoot) this.overrideBuiltin(relative, samePath);
-    this.removeDocument(relative);
+  private buildStoredDocument(
+    text: string,
+    parsed: ParsedFrontmatter,
+    metadata: KnowledgeMetadata,
+    relative: string,
+    resolvedRoot: string,
+    readOnly: boolean,
+    mtimeMs: number,
+    size: number,
+  ): StoredDocument {
     const revision = this.hash(text);
     const rawChunks = splitChunks(parsed.contentLines, parsed.contentStartLine, metadata);
     const chunks = rawChunks.map((chunk) => {
@@ -607,6 +739,7 @@ export class KnowledgeIndex {
       for (const token of tokens) tokenMap.set(token, (tokenMap.get(token) ?? 0) + 1);
       return { ...chunk, tokens: tokenMap, length: tokens.length };
     });
+    const indexedChunks: IndexedChunk[] = [];
     const document: StoredDocument = {
       ...metadata,
       path: relative,
@@ -615,20 +748,109 @@ export class KnowledgeIndex {
       content: parsed.contentLines.join("\n"),
       sections: chunks,
       chunks,
+      indexedChunks,
       contentStartLine: parsed.contentStartLine,
       root: resolvedRoot,
       readOnly,
       hasContent: parsed.contentLines.some((line) => line.trim().length > 0),
+      mtimeMs,
+      size,
     };
-    this.docs.set(relative, document);
-    this.docsById.set(metadata.knowledgeId, relative);
+    for (const chunk of chunks) {
+      indexedChunks.push({ relative, document, chunk, order: 0 });
+    }
+    return document;
+  }
+
+  async loadFile(root: string, filePath: string): Promise<boolean> {
+    const resolvedRoot = await realpath(root);
+    return this.loadFileInternal(resolvedRoot, filePath);
+  }
+
+  private async loadFileInternal(resolvedRoot: string, filePath: string): Promise<boolean> {
+    const resolvedFile = await realpath(filePath);
+    if (resolvedFile !== resolvedRoot && !resolvedFile.startsWith(`${resolvedRoot}${path.sep}`)) throw new Error("KNOWLEDGE_SYMLINK_ESCAPE");
+    const relative = path.relative(resolvedRoot, resolvedFile).split(path.sep).join("/");
+    if (!relative || relative === ".." || relative.startsWith("../")) throw new Error("KNOWLEDGE_PATH_ESCAPE");
+    const readOnly = this.roots.get(resolvedRoot)?.readOnly === true;
+    const samePath = this.docs.get(relative);
+    const overriddenByWritablePath = Boolean(samePath && samePath.root !== resolvedRoot && readOnly && !samePath.readOnly);
+    if (samePath && samePath.root !== resolvedRoot) {
+      // An earlier built-in root or a user override already owns this path.
+      if (readOnly) {
+        if (samePath.readOnly) return false;
+      } else if (!samePath.readOnly) {
+        throw new Error(`KNOWLEDGE_PATH_DUPLICATE:${relative}`);
+      }
+    }
+
+    const fileStat = await stat(resolvedFile);
+    if (samePath && samePath.root === resolvedRoot && samePath.mtimeMs === fileStat.mtimeMs && samePath.size === fileStat.size) {
+      return true;
+    }
+    if (overriddenByWritablePath) {
+      const cachedBuiltin = this.builtinDocsByRoot.get(resolvedRoot)?.get(relative);
+      if (cachedBuiltin && cachedBuiltin.mtimeMs === fileStat.mtimeMs && cachedBuiltin.size === fileStat.size) {
+        this.overrideBuiltin(relative);
+        return false;
+      }
+    }
+    const failedFiles = this.failedFilesByRoot.get(resolvedRoot);
+    const cachedFailure = failedFiles?.get(relative);
+    if (cachedFailure && cachedFailure.mtimeMs === fileStat.mtimeMs && cachedFailure.size === fileStat.size) {
+      if (!overriddenByWritablePath) this.diagnosticsByPath.set(relative, cachedFailure.diagnostic);
+      return false;
+    }
+
+    const text = await readFile(resolvedFile, "utf8");
+    let parsed: ParsedFrontmatter;
+    try {
+      parsed = parseFrontmatter(text, relative, this.requireMetadata);
+    } catch (error) {
+      if (!(error instanceof MissingKnowledgeMetadataError)) throw error;
+      if (overriddenByWritablePath) {
+        this.overrideBuiltin(relative);
+        return false;
+      }
+      if (this.docs.get(relative)?.root === resolvedRoot) this.removeDocument(relative);
+      const diagnostic: KnowledgeDiagnostic = { code: "missing_metadata", path: relative, message: error.message };
+      this.failedFilesForRoot(resolvedRoot).set(relative, { mtimeMs: fileStat.mtimeMs, size: fileStat.size, diagnostic });
+      this.diagnosticsByPath.set(relative, diagnostic);
+      return false;
+    }
+    failedFiles?.delete(relative);
+    const metadata = parsed.metadata ?? fallbackMetadata(relative, parsed.contentLines);
+    if (overriddenByWritablePath) {
+      const document = this.buildStoredDocument(text, parsed, metadata, relative, resolvedRoot, readOnly, fileStat.mtimeMs, fileStat.size);
+      this.builtinDocsForRoot(resolvedRoot).set(relative, document);
+      this.overrideBuiltin(relative);
+      return false;
+    }
+    const existingPath = this.docsById.get(metadata.knowledgeId);
+    const sameId = existingPath && existingPath !== relative ? this.docs.get(existingPath) : undefined;
+    if (sameId) {
+      if (readOnly && !sameId.readOnly) {
+        const document = this.buildStoredDocument(text, parsed, metadata, relative, resolvedRoot, readOnly, fileStat.mtimeMs, fileStat.size);
+        this.builtinDocsForRoot(resolvedRoot).set(relative, document);
+        this.overrideBuiltin(sameId.path);
+        return false;
+      }
+      if (readOnly === sameId.readOnly) throw new Error(`KNOWLEDGE_ID_DUPLICATE:${metadata.knowledgeId}`);
+    }
+    this.diagnosticsByPath.delete(relative);
+    if (sameId) this.overrideBuiltin(relative, sameId);
+    if (samePath && samePath.root !== resolvedRoot) this.overrideBuiltin(relative, samePath);
+    this.removeDocument(relative);
+    const document = this.buildStoredDocument(text, parsed, metadata, relative, resolvedRoot, readOnly, fileStat.mtimeMs, fileStat.size);
+    if (readOnly) this.builtinDocsForRoot(resolvedRoot).set(relative, document);
+    this.addDocument(document);
     return true;
   }
 
   catalog(pathFilter?: (relativePath: string, knowledgeId: string) => boolean): KnowledgeCatalogEntry[] {
     return [...this.docs.values()]
       .filter((document) => pathFilter?.(document.path, document.knowledgeId) ?? true)
-      .map(({ chunks: _chunks, content: _content, contentStartLine: _contentStartLine, root: _root, ...entry }) => entry)
+      .map(({ chunks: _chunks, indexedChunks: _indexedChunks, content: _content, contentStartLine: _contentStartLine, root: _root, mtimeMs: _mtimeMs, size: _size, ...entry }) => entry)
       .sort((a, b) => a.knowledgeId.localeCompare(b.knowledgeId));
   }
 
@@ -636,7 +858,7 @@ export class KnowledgeIndex {
     const pathName = this.docsById.get(knowledgeId);
     const document = pathName ? this.docs.get(pathName) : undefined;
     if (!document) throw new Error(`KNOWLEDGE_NOT_FOUND:${knowledgeId}`);
-    const { chunks: _chunks, contentStartLine: _contentStartLine, root: _root, ...publicDocument } = document;
+    const { chunks: _chunks, indexedChunks: _indexedChunks, contentStartLine: _contentStartLine, root: _root, mtimeMs: _mtimeMs, size: _size, ...publicDocument } = document;
     return publicDocument;
   }
 
@@ -671,19 +893,26 @@ export class KnowledgeIndex {
     const sectionId = request.sectionId ?? continuation?.sectionId;
     if (!sectionId && document.lineCount >= MAX_KNOWLEDGE_DOCUMENT_LINES) {
       const allSections = document.sections.map(({ sectionId: id, title, startLine, endLine }) => ({ sectionId: id, title, startLine, endLine }));
+      const message = `Knowledge document ${document.knowledgeId} has ${document.lineCount} lines; use search_knowledge or a sectionId instead of requesting the full document.`;
+      const basePayload = {
+        mode: "section_required",
+        knowledgeId: document.knowledgeId,
+        name: document.name,
+        lineCount: document.lineCount,
+        sections: [] as typeof allSections,
+        omittedSectionCount: 0,
+        message,
+      };
+      // Subtract 1 byte for the single-digit "0" placeholder of omittedSectionCount.
+      const baseBytesWithoutOmittedDigits = Buffer.byteLength(JSON.stringify(basePayload), "utf8") - 1;
       const sections: typeof allSections = [];
+      let accumulatedSectionBytes = 0;
       for (const section of allSections) {
-        const candidate = [...sections, section];
-        const payload = {
-          mode: "section_required",
-          knowledgeId: document.knowledgeId,
-          name: document.name,
-          lineCount: document.lineCount,
-          sections: candidate,
-          omittedSectionCount: allSections.length - candidate.length,
-          message: `Knowledge document ${document.knowledgeId} has ${document.lineCount} lines; use search_knowledge or a sectionId instead of requesting the full document.`,
-        };
-        if (Buffer.byteLength(JSON.stringify(payload), "utf8") > MAX_KNOWLEDGE_RESPONSE_BYTES) break;
+        const sectionBytes = Buffer.byteLength(JSON.stringify(section), "utf8") + (sections.length > 0 ? 1 : 0);
+        const omitted = allSections.length - (sections.length + 1);
+        const totalBytes = baseBytesWithoutOmittedDigits + String(omitted).length + accumulatedSectionBytes + sectionBytes;
+        if (totalBytes > MAX_KNOWLEDGE_RESPONSE_BYTES) break;
+        accumulatedSectionBytes += sectionBytes;
         sections.push(section);
       }
       return {
@@ -693,7 +922,7 @@ export class KnowledgeIndex {
         lineCount: document.lineCount,
         sections,
         omittedSectionCount: allSections.length - sections.length,
-        message: `Knowledge document ${document.knowledgeId} has ${document.lineCount} lines; use search_knowledge or a sectionId instead of requesting the full document.`,
+        message,
       };
     }
     if (sectionId) {
@@ -756,50 +985,86 @@ export class KnowledgeIndex {
   }
 
   search(query: string, limit = MAX_KNOWLEDGE_RESULTS, pathFilter?: (relativePath: string, knowledgeId: string) => boolean): KnowledgeHit[] {
+    const maxResults = Math.max(0, limit);
+    if (maxResults === 0 || this.totalChunkCount === 0) return [];
     const queryTokens = tokenize(query);
-    const all = [...this.docs.entries()]
-      .filter(([relative, document]) => pathFilter?.(relative, document.knowledgeId) ?? true)
-      .flatMap(([relative, document]) => document.chunks.map((chunk) => ({ relative, document, chunk })));
-    if (all.length === 0) return [];
-    const N = all.length;
+    if (queryTokens.length === 0) return [];
+
+    const queryTermCounts = new Map<string, number>();
+    for (const token of queryTokens) {
+      queryTermCounts.set(token, (queryTermCounts.get(token) ?? 0) + 1);
+    }
+
+    let N: number;
+    let allowedDocs: Set<StoredDocument> | undefined;
+    if (pathFilter) {
+      allowedDocs = new Set<StoredDocument>();
+      N = 0;
+      for (const [relative, document] of this.docs) {
+        if (pathFilter(relative, document.knowledgeId)) {
+          allowedDocs.add(document);
+          N += document.chunks.length;
+        }
+      }
+      if (N === 0) return [];
+    } else {
+      N = this.totalChunkCount;
+    }
+
     const average = this.averageLength() || 1;
     const k1 = 1.5;
     const b = 0.75;
-    const df = new Map<string, number>();
-    for (const token of new Set(queryTokens)) {
-      let count = 0;
-      for (const { chunk } of all) if (chunk.tokens.has(token)) count += 1;
-      df.set(token, count);
-    }
-    const scored: KnowledgeHit[] = [];
-    for (const { relative, document, chunk } of all) {
-      let score = 0;
-      for (const token of queryTokens) {
-        const frequency = chunk.tokens.get(token) ?? 0;
-        if (frequency === 0) continue;
-        const idf = Math.log(1 + (N - (df.get(token) ?? 0) + 0.5) / ((df.get(token) ?? 0) + 0.5));
-        score += idf * (frequency * (k1 + 1)) / (frequency + k1 * (1 - b + b * (chunk.length / average)));
+    const scores = new Map<IndexedChunk, number>();
+
+    for (const [token, queryCount] of queryTermCounts) {
+      const postings = this.invertedIndex.get(token);
+      if (!postings || postings.size === 0) continue;
+
+      let df: number;
+      if (allowedDocs) {
+        df = 0;
+        for (const entry of postings.keys()) {
+          if (allowedDocs.has(entry.document)) df += 1;
+        }
+        if (df === 0) continue;
+      } else {
+        df = postings.size;
       }
-      if (score > 0) {
-        const category = relative.includes("/") ? (relative.split("/")[0] ?? "doc") : "doc";
-        scored.push({
-          knowledgeId: document.knowledgeId,
-          name: document.name,
-          description: document.description,
-          path: relative,
-          title: chunk.title,
-          category,
-          chunkId: chunk.sectionId,
-          sectionId: chunk.sectionId,
-          sectionTitle: chunk.title,
-          startLine: chunk.startLine,
-          endLine: chunk.endLine,
-          score,
-          revision: document.revision,
-          snippet: boundTextByLines(chunk.text).content,
-        });
+
+      const idf = Math.log(1 + (N - df + 0.5) / (df + 0.5));
+      for (const [entry, frequency] of postings) {
+        if (allowedDocs && !allowedDocs.has(entry.document)) continue;
+        const termScore = idf * (frequency * (k1 + 1)) / (frequency + k1 * (1 - b + b * (entry.chunk.length / average)));
+        const contribution = queryCount === 1 ? termScore : termScore * queryCount;
+        scores.set(entry, (scores.get(entry) ?? 0) + contribution);
       }
     }
-    return scored.sort((a, z) => z.score - a.score).slice(0, Math.max(0, limit));
+
+    if (scores.size === 0) return [];
+
+    const ranked = [...scores.entries()]
+      .filter(([, score]) => score > 0)
+      .sort(([aEntry, aScore], [bEntry, bScore]) => (bScore - aScore) || (aEntry.order - bEntry.order))
+      .slice(0, maxResults);
+
+    return ranked.map(([{ relative, document, chunk }, score]) => {
+      const category = relative.includes("/") ? (relative.split("/")[0] ?? "doc") : "doc";
+      return {
+        knowledgeId: document.knowledgeId,
+        name: document.name,
+        description: document.description,
+        path: relative,
+        title: chunk.title,
+        category,
+        chunkId: chunk.sectionId,
+        sectionId: chunk.sectionId,
+        sectionTitle: chunk.title,
+        startLine: chunk.startLine,
+        endLine: chunk.endLine,
+        score,
+        revision: document.revision,
+        snippet: boundTextByLines(chunk.text).content,
+      };
+    });
   }
 }
