@@ -11,6 +11,7 @@ import type { HypothesisChoiceAdvisor } from "../judgment/hypothesis-choice.js";
 import type { FanoutAnsweringOptions, QueryBudgetPolicy } from "../answering/public.js";
 import type { SemanticSpecMode } from "../tools/answering.js";
 import type { McpPluginTool } from "../tools/mcp-plugins.js";
+import { DataAgentRuntimeError } from "../errors.js";
 
 export interface HostRequestContext {
   readonly userId: string;
@@ -254,13 +255,13 @@ export class DataAgentSessionApplication {
 
   private async createSessionHost(context: HostRequestContext): Promise<DataAgentSessionHost> {
     const knownOwner = this.sessionOwners.get(context.sessionId);
-    if (knownOwner && knownOwner !== context.userId) throw new Error("SESSION_ACCESS_DENIED");
-    if (this.options.authorizeSession && !(await this.options.authorizeSession(context))) throw new Error("SESSION_ACCESS_DENIED");
+    if (knownOwner && knownOwner !== context.userId) throw new DataAgentRuntimeError("SESSION_ACCESS_DENIED", "SESSION_ACCESS_DENIED");
+    if (this.options.authorizeSession && !(await this.options.authorizeSession(context))) throw new DataAgentRuntimeError("SESSION_ACCESS_DENIED", "SESSION_ACCESS_DENIED");
     this.sessionOwners.set(context.sessionId, context.userId);
     const profile = this.options.resolveProfile
       ? await this.options.resolveProfile(context)
       : this.options.profile;
-    if (!profile) throw new Error("LLM_NOT_CONFIGURED");
+    if (!profile) throw new DataAgentRuntimeError("LLM_NOT_CONFIGURED", "LLM_NOT_CONFIGURED");
     let session: SessionInput | undefined;
     const sessionStore = this.sessionStore;
     if (sessionStore) {

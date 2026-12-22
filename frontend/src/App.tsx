@@ -355,7 +355,7 @@ const App: React.FC = () => {
   const [startupState, setStartupState] = useState<StartupState>('checking');
   const [startupAttempt, setStartupAttempt] = useState(0);
   const [modelMissingSignal, setModelMissingSignal] = useState(0);
-  const { status } = useAuth();
+  const { status, authError, retryAuth } = useAuth();
   const { t } = useLanguage();
 
   useEffect(() => {
@@ -388,6 +388,24 @@ const App: React.FC = () => {
 
   if (status === 'checking') {
     return <div className={APP_LOADING}>{t('app.preparing')}</div>;
+  }
+
+  if (status === 'error') {
+    return (
+      <div className={APP_LOADING} role="alert">
+        <div className="flex max-w-[440px] flex-col items-center gap-3 rounded-2xl border border-border bg-white px-6 py-5 text-center shadow-sm">
+          <p className="m-0 text-sm font-semibold text-foreground">{t('app.connectionError')}</p>
+          {authError && <p className="m-0 text-xs font-normal text-muted-foreground">{authError}</p>}
+          <button
+            type="button"
+            className="inline-flex cursor-pointer items-center rounded-md border border-border bg-background px-3.5 py-1.5 text-sm font-medium text-foreground hover:bg-muted"
+            onClick={retryAuth}
+          >
+            {t('app.retry')}
+          </button>
+        </div>
+      </div>
+    );
   }
 
   if (status === 'anonymous') {

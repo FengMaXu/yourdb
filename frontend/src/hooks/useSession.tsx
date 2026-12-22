@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
+import { toast as notify } from 'sonner';
 import {
     type SessionSnapshotMessage,
 } from '../api/client';
@@ -7,6 +8,7 @@ import { createTaskWithIdViaRuntime, getTranscriptViaRuntime, prepareSessionViaR
 import { createSessionViaRuntime, deleteSessionViaRuntime, deleteTaskViaRuntime, listSessionsViaRuntime, listTasksViaRuntime, renameSessionViaRuntime, renameTaskViaRuntime } from '../api/runtime-client';
 import { useLanguage } from '../context/LanguageContext';
 import { cleanSessionTitle } from '../utils/session-title';
+import { getErrorMessage } from '../utils/errors';
 
 export interface Task {
     id: string;
@@ -37,8 +39,10 @@ interface SessionContextType {
     currentSession: Session | null;
     currentTranscript: SessionSnapshotMessage[];
     attachedFiles: string[];
-    createTask: () => void;
-    createSession: (taskId?: string) => void;
+    loadError: string | null;
+    retryLoad: () => void;
+    createTask: () => Promise<boolean>;
+    createSession: (taskId?: string) => Promise<boolean>;
     switchTask: (taskId: string) => void;
     switchSession: (sessionId: string) => void;
     deleteTask: (taskId: string) => void;
@@ -93,6 +97,8 @@ function writeCurrentSessionId(sessionId: string) {
 export function SessionProvider({ children }: { children: ReactNode }) {
     const { t } = useLanguage();
     const [isLoaded, setIsLoaded] = useState(false);
+    const [loadError, setLoadError] = useState<string | null>(null);
+    const [loadAttempt, setLoadAttempt] = useState(0);
     // Only a successful load that found no tasks is a first use; a failed one must not create anything.
     const [foundNoTasks, setFoundNoTasks] = useState(false);
     const [tasks, setTasks] = useState<Task[]>([]);
@@ -104,6 +110,18 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     const [runActivity, setRunActivity] = useState<RunActivity | null>(null);
     const titleSaveRequestedRef = useRef<Set<string>>(new Set());
     const sessionNamesRef = useRef<Record<string, string>>({});
+
+    const showErrorToast = useCallback((prefix: string, error: unknown) => {
+        const detail = getErrorMessage(error, '');
+        const message = detail && detail !== prefix ? `${prefix}: ${detail}` : prefix;
+        notify.error(message, { id: 'session-error', duration: Infinity, closeButton: true });
+    }, []);
+
+    const retryLoad = useCallback(() => {
+        setLoadError(null);
+        setIsLoaded(false);
+        setLoadAttempt((attempt) => attempt + 1);
+    }, []);
 
     const defaultTaskName = t('task.new') || 'New task';
     const defaultSessionName = t('session.new') || 'New session';
@@ -179,8 +197,12 @@ export function SessionProvider({ children }: { children: ReactNode }) {
                 writeCurrentSessionId(selectedSession?.id || '');
                 setTranscriptsBySession(transcripts);
                 setAttachedFilesBySession(attached);
+                setLoadError(null);
             } catch (error) {
                 console.error('Failed to load tasks:', error);
+                if (!cancelled) {
+                    setLoadError(getErrorMessage(error, t('session.loadFailed')));
+                }
             } finally {
                 if (!cancelled) setIsLoaded(true);
             }
@@ -190,7 +212,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         return () => {
             cancelled = true;
         };
-    }, [toSession, toTask, warmSession]);
+    }, [loadAttempt, t, toSession, toTask, warmSession]);
 
     /*
      * Conversations also change outside this view: a phone through Feishu or WeChat, or another
@@ -278,8 +300,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     }, [sessions, warmSession]);
 
     /** Opens a new empty session in a task and makes it current, ready for the first message. */
-    const openSession = useCallback((taskId: string) => {
-        void createSessionViaRuntime(taskId, defaultSessionName).then((created) => {
+    const openSession = useCallback(async (taskId: string): Promise<boolean> => {
+        try {
+            const created = await createSessionViaRuntime(taskId, defaultSessionName);
             const session: Session = {
                 id: created.id,
                 taskId: created.taskId || taskId,
@@ -294,15 +317,22 @@ export function SessionProvider({ children }: { children: ReactNode }) {
             writeCurrentTaskId(session.taskId);
             writeCurrentSessionId(session.id);
             warmSession(session.id);
-        }).catch((error) => console.warn('Failed to create session:', error));
-    }, [defaultSessionName, warmSession]);
+            return true;
+        } catch (error) {
+            console.warn('Failed to create session:', error);
+            showErrorToast(t('session.createFailed'), error);
+            return false;
+        }
+    }, [defaultSessionName, showErrorToast, t, warmSession]);
 
-    const createSession = useCallback((taskId = currentTask?.id || '') => {
-        if (taskId) openSession(taskId);
+    const createSession = useCallback(async (taskId = currentTask?.id || ''): Promise<boolean> => {
+        if (!taskId) return false;
+        return openSession(taskId);
     }, [currentTask?.id, openSession]);
 
-    const createTask = useCallback(() => {
-        void createTaskWithIdViaRuntime(defaultTaskName).then((created) => {
+    const createTask = useCallback(async (): Promise<boolean> => {
+        try {
+            const created = await createTaskWithIdViaRuntime(defaultTaskName);
             const now = new Date().toISOString();
             const task: Task = {
                 id: created.id,
@@ -316,22 +346,29 @@ export function SessionProvider({ children }: { children: ReactNode }) {
             writeCurrentTaskId(task.id);
             writeCurrentSessionId('');
             // A new task opens straight into a session, so the user can type at once.
-            openSession(task.id);
-        }).catch((error) => console.warn('Failed to create task:', error));
-    }, [defaultTaskName, openSession]);
+            void openSession(task.id);
+            return true;
+        } catch (error) {
+            console.warn('Failed to create task:', error);
+            showErrorToast(t('task.createFailed'), error);
+            return false;
+        }
+    }, [defaultTaskName, openSession, showErrorToast, t]);
 
     // First use: there is nothing to pick, so open a task and a session straight away and let the first question be one step.
     const firstTaskCreatedRef = useRef(false);
     useEffect(() => {
         if (!foundNoTasks || firstTaskCreatedRef.current) return;
         firstTaskCreatedRef.current = true;
-        createTask();
+        void createTask();
     }, [createTask, foundNoTasks]);
 
 
     const switchSession = useCallback((sessionId: string) => {
         if (!sessions.some((session) => session.id === sessionId)) return;
         if (transcriptsBySession[sessionId] === undefined) {
+            const previousTaskId = currentTaskId;
+            const previousSessionId = currentSessionId;
             void getTranscriptViaRuntime(sessionId).then((transcriptMessages) => {
                 setTranscriptsBySession((prev) => ({ ...prev, [sessionId]: transcriptMessages.map((message) => ({
                     ...message,
@@ -339,11 +376,18 @@ export function SessionProvider({ children }: { children: ReactNode }) {
                     visitedStages: message.visitedStages || [],
                 })) }));
                 selectSession(sessionId);
-            }).catch((error: unknown) => console.warn('Failed to load session:', error));
+            }).catch((error: unknown) => {
+                console.warn('Failed to load session:', error);
+                setCurrentTaskId(previousTaskId);
+                setCurrentSessionId(previousSessionId);
+                writeCurrentTaskId(previousTaskId);
+                writeCurrentSessionId(previousSessionId);
+                showErrorToast(t('session.switchFailed'), error);
+            });
             return;
         }
         selectSession(sessionId);
-    }, [selectSession, sessions, transcriptsBySession]);
+    }, [currentSessionId, currentTaskId, selectSession, sessions, showErrorToast, t, transcriptsBySession]);
 
     const switchTask = useCallback((taskId: string) => {
         if (!tasks.some((task) => task.id === taskId)) return;
@@ -361,6 +405,12 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     const deleteSession = useCallback((sessionId: string) => {
         const target = sessions.find((session) => session.id === sessionId);
         if (!target) return;
+        const previousSessions = sessions;
+        const previousTranscript = transcriptsBySession[sessionId];
+        const previousAttached = attachedFilesBySession[sessionId];
+        const previousTaskId = currentTaskId;
+        const previousSessionId = currentSessionId;
+
         const nextSessions = sessions.filter((session) => session.id !== sessionId);
         setSessions(nextSessions);
         setTranscriptsBySession((prev) => {
@@ -373,7 +423,6 @@ export function SessionProvider({ children }: { children: ReactNode }) {
             delete next[sessionId];
             return next;
         });
-        void deleteSessionViaRuntime(sessionId);
         if (sessionId === currentSessionId) {
             const next = nextSessions.find((session) => session.taskId === target.taskId);
             if (next) switchSession(next.id);
@@ -382,9 +431,31 @@ export function SessionProvider({ children }: { children: ReactNode }) {
                 writeCurrentSessionId('');
             }
         }
-    }, [currentSessionId, sessions, switchSession]);
+        void deleteSessionViaRuntime(sessionId).catch((error: unknown) => {
+            console.warn('Failed to delete session:', error);
+            setSessions(previousSessions);
+            if (previousTranscript !== undefined) {
+                setTranscriptsBySession((prev) => ({ ...prev, [sessionId]: previousTranscript }));
+            }
+            if (previousAttached !== undefined) {
+                setAttachedFilesBySession((prev) => ({ ...prev, [sessionId]: previousAttached }));
+            }
+            setCurrentTaskId(previousTaskId);
+            setCurrentSessionId(previousSessionId);
+            writeCurrentTaskId(previousTaskId);
+            writeCurrentSessionId(previousSessionId);
+            showErrorToast(t('session.deleteFailed'), error);
+        });
+    }, [attachedFilesBySession, currentSessionId, currentTaskId, sessions, showErrorToast, switchSession, t, transcriptsBySession]);
 
     const deleteTask = useCallback((taskId: string) => {
+        const previousTasks = tasks;
+        const previousSessions = sessions;
+        const previousTranscripts = transcriptsBySession;
+        const previousAttached = attachedFilesBySession;
+        const previousTaskId = currentTaskId;
+        const previousSessionId = currentSessionId;
+
         const removedSessionIds = new Set(sessions.filter((session) => session.taskId === taskId).map((session) => session.id));
         const nextTasks = tasks.filter((task) => task.id !== taskId);
         const nextSessions = sessions.filter((session) => session.taskId !== taskId);
@@ -392,7 +463,6 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         setSessions(nextSessions);
         setTranscriptsBySession((prev) => Object.fromEntries(Object.entries(prev).filter(([id]) => !removedSessionIds.has(id))));
         setAttachedFilesBySession((prev) => Object.fromEntries(Object.entries(prev).filter(([id]) => !removedSessionIds.has(id))));
-        void deleteTaskViaRuntime(taskId);
         if (taskId === currentTaskId) {
             const nextTask = nextTasks[0] || null;
             const nextSession = nextTask ? nextSessions.find((session) => session.taskId === nextTask.id) || null : null;
@@ -402,22 +472,47 @@ export function SessionProvider({ children }: { children: ReactNode }) {
             writeCurrentSessionId(nextSession?.id || '');
             if (nextSession) warmSession(nextSession.id);
         }
-    }, [currentSessionId, currentTaskId, sessions, tasks, warmSession]);
+        void deleteTaskViaRuntime(taskId).catch((error: unknown) => {
+            console.warn('Failed to delete task:', error);
+            setTasks(previousTasks);
+            setSessions(previousSessions);
+            setTranscriptsBySession(previousTranscripts);
+            setAttachedFilesBySession(previousAttached);
+            setCurrentTaskId(previousTaskId);
+            setCurrentSessionId(previousSessionId);
+            writeCurrentTaskId(previousTaskId);
+            writeCurrentSessionId(previousSessionId);
+            showErrorToast(t('task.deleteFailed'), error);
+        });
+    }, [attachedFilesBySession, currentSessionId, currentTaskId, sessions, showErrorToast, t, tasks, transcriptsBySession, warmSession]);
 
     const updateTaskName = useCallback((taskId: string, name: string) => {
+        const previousName = tasksRef.current.find((task) => task.id === taskId)?.name;
         const nextName = name.trim() || defaultTaskName;
         setTasks((prev) => prev.map((task) => task.id === taskId ? { ...task, name: nextName } : task));
-        void renameTaskViaRuntime(taskId, nextName);
-    }, [defaultTaskName]);
+        void renameTaskViaRuntime(taskId, nextName).catch((error: unknown) => {
+            console.warn('Failed to rename task:', error);
+            if (previousName !== undefined) {
+                setTasks((prev) => prev.map((task) => task.id === taskId ? { ...task, name: previousName } : task));
+            }
+            showErrorToast(t('task.renameFailed'), error);
+        });
+    }, [defaultTaskName, showErrorToast, t]);
 
     const updateSessionName = useCallback((sessionId: string, name: string) => {
+        const previousName = sessionNamesRef.current[sessionId] ?? sessionsRef.current.find((session) => session.id === sessionId)?.name;
         const nextName = name.trim() || defaultSessionName;
         sessionNamesRef.current[sessionId] = nextName;
         setSessions((prev) => prev.map((session) => session.id === sessionId ? { ...session, name: nextName } : session));
-        void renameSessionViaRuntime(sessionId, nextName).catch((error) => {
+        void renameSessionViaRuntime(sessionId, nextName).catch((error: unknown) => {
             console.warn('Failed to rename session:', error);
+            if (previousName !== undefined) {
+                sessionNamesRef.current[sessionId] = previousName;
+                setSessions((prev) => prev.map((session) => session.id === sessionId ? { ...session, name: previousName } : session));
+            }
+            showErrorToast(t('session.renameFailed'), error);
         });
-    }, [defaultSessionName]);
+    }, [defaultSessionName, showErrorToast, t]);
 
     const setCurrentTranscript = useCallback((sessionId: string, messages: SessionSnapshotMessage[]) => {
         setTranscriptsBySession((prev) => ({ ...prev, [sessionId]: messages }));
@@ -475,6 +570,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
             currentSession,
             currentTranscript,
             attachedFiles,
+            loadError,
+            retryLoad,
             createTask,
             createSession,
             switchTask,

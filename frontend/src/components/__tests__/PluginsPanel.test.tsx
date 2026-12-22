@@ -113,4 +113,22 @@ describe('PluginsPanel MCP presets', () => {
         const saved = api.saveMcpConfigViaRuntime.mock.calls[0]![0] as { servers: Array<Record<string, unknown>> };
         expect(saved.servers[0]).toMatchObject({ name: 'qcc', field_values: { apiKey: 'k-1', groups: ['company', 'risk'] } });
     });
+
+    it('clears Connecting badge and shows an inline retryable error when status loading fails', async () => {
+        api.getMcpServersViaRuntime.mockRejectedValueOnce(new Error('MCP status endpoint unavailable'));
+        render(<PluginsPanel tab="MCP" onOpenDatabaseSettings={vi.fn()} />);
+
+        expect(await screen.findByText('数据库')).toBeInTheDocument();
+        const alert = await screen.findByRole('alert');
+        expect(alert).toHaveTextContent('MCP status endpoint unavailable');
+        expect(screen.queryByText('连接中')).toBeNull();
+
+        api.getMcpServersViaRuntime.mockResolvedValueOnce([
+            { name: 'database', enabled: true, connected: true, toolCount: 4, hostManaged: true },
+            { name: 'mine', enabled: true, connected: true, toolCount: 2, hostManaged: false },
+        ]);
+        fireEvent.click(screen.getByRole('button', { name: '重试' }));
+        await waitFor(() => expect(screen.getAllByText('已连接').length).toBeGreaterThan(0));
+        expect(screen.queryByRole('alert')).toBeNull();
+    });
 });

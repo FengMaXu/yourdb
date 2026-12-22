@@ -402,10 +402,12 @@ const Sidebar: React.FC<SidebarProps> = ({ activeView, onNavigate, collapsed = f
                     <div className={cn('flex flex-col', collapsed ? 'items-center gap-1.5' : 'gap-1')}>
 
                         <button type="button" className={cn(NAV_ITEM, 'mb-2')} title={t('sidebar.newTask')} aria-label={t('sidebar.newTask')} onClick={() => {
-                            createTask();
-                            onNavigate(CHAT_VIEW);
-                            onCloseMobile?.();
-                            showToast(t('task.created') || '新任务创建成功');
+                            void createTask().then((created) => {
+                                if (!created) return;
+                                onNavigate(CHAT_VIEW);
+                                onCloseMobile?.();
+                                showToast(t('task.created') || '新任务创建成功');
+                            });
                         }}>
                             <SquareCheck className="shrink-0" size={18} />
                             <span className={NAV_TEXT}>{t('sidebar.newTask')}</span>

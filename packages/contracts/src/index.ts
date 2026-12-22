@@ -129,6 +129,20 @@ export type DataAgentResponse = Static<typeof DataAgentResponseSchema>;
 export const DataAgentResponseEnvelopeSchema = Type.Object({ protocolVersion: Type.Literal(ProtocolVersion), requestId: Type.String({ minLength: 1 }), response: DataAgentResponseSchema });
 export type DataAgentResponseEnvelope = Static<typeof DataAgentResponseEnvelopeSchema>;
 
+export const DataAgentErrorBodySchema = Type.Object({
+  code: Type.String({ minLength: 1 }),
+  message: Type.String(),
+  retryable: Type.Boolean(),
+});
+export type DataAgentErrorBody = Static<typeof DataAgentErrorBodySchema>;
+export const DataAgentErrorEnvelopeSchema = Type.Object({
+  error: DataAgentErrorBodySchema,
+});
+export type DataAgentErrorEnvelope = Static<typeof DataAgentErrorEnvelopeSchema>;
+export function isDataAgentErrorEnvelope(value: unknown): value is DataAgentErrorEnvelope {
+  return Value.Check(DataAgentErrorEnvelopeSchema, value);
+}
+
 const WidgetRecordSchema = Type.Record(Type.String(), Type.Unknown());
 const WidgetEventFields = {
   messageId: Type.String({ minLength: 1 }),
