@@ -50,24 +50,16 @@ export type FieldSection = typeof FIELD_SECTIONS[number];
  * Physical fields are facts about this database rather than the user's
  * meaning; they are settled by schema facts and observations, not by quotes.
  */
-const PHYSICAL_PATHS = new Set<SpecPath>(["population.source", "population.timeField", "population.joinMultiplicity"]);
 export type FieldLayer = "semantic" | "physical";
 
 export function layerOf(path: SpecPath): FieldLayer {
-  return PHYSICAL_PATHS.has(path) ? "physical" : "semantic";
+  return registryEntry(path).layer;
 }
 
-/** Semantic fields that settle the material population (ADR-0006). */
-export const POPULATION_PATHS = new Set<SpecPath>(["population.entity", "population.eligibility", "population.conditions"]);
 
 /** A Report Task owns the population and the named measures; its chart queries inherit them (ADR-0009). */
 export function isSharedPath(path: string): boolean {
-  return path.startsWith("population.") || MEASURE_DEFINITION.test(path);
-}
-
-/** Paths whose open alternatives need advice before a decision when an advisor is configured. */
-export function needsAdvice(path: SpecPath): boolean {
-  return path !== "selection" && path !== "selection.ties" && path !== "output";
+  return isSpecPath(path) && registryEntry(path).shared;
 }
 
 export const MEASURE_OPS = [
@@ -162,16 +154,31 @@ export interface GroupingKeyValue {
 }
 
 /** A Report Task measure definition: the formula and the measure sub-fields a chart query inherits with it. */
+/** What one counted unit is: a stored row, an entity (by its key columns), or an event. */
+export interface CountGrainValue {
+  readonly grain: "row" | "entity" | "event";
+  /** The columns that identify one counted unit; for entity, the entity key. */
+  readonly keyColumns?: readonly string[];
+  readonly note?: string;
+}
+
+/** Whether members with no activity, and rows with a NULL key, belong to the population. */
+export interface EligibilityValue {
+  readonly zeroActivity: "include" | "exclude" | "n/a";
+  readonly nullKey: "include" | "exclude" | "n/a";
+  readonly note?: string;
+}
+
 export interface MeasureDefinitionValue {
   readonly formula: MeasureExpression;
-  readonly countGrain?: string;
+  readonly countGrain?: CountGrainValue;
   readonly denominator?: string;
   readonly window?: string;
 }
 
 export interface FieldValues {
   readonly "population.entity": EntityValue;
-  readonly "population.eligibility": string;
+  readonly "population.eligibility": EligibilityValue;
   readonly "population.conditions": readonly (string | ConditionValue)[];
   readonly "population.source": SourceValue;
   readonly "population.time": TimeValue;
@@ -179,7 +186,7 @@ export interface FieldValues {
   readonly "population.missing": string;
   readonly "population.joinMultiplicity": string;
   readonly "measure.formula": MeasureExpression;
-  readonly "measure.countGrain": string;
+  readonly "measure.countGrain": CountGrainValue;
   readonly "measure.denominator": string;
   readonly "measure.window": string;
   readonly grouping: readonly (string | GroupingKeyValue)[];
@@ -189,6 +196,50 @@ export interface FieldValues {
 }
 
 export type FieldValue = FieldValues[FieldPath] | MeasureDefinitionValue;
+
+/** The value type of each field path. */
+export type FieldValueMap = FieldValues;
+
+/** What the Runtime knows about one field path, in one place. */
+export interface FieldRegistryEntry {
+  /** semantic: the user's meaning; physical: a fact about this database. */
+  readonly layer: FieldLayer;
+  /** A Report Task shares it with its chart queries (ADR-0009). */
+  readonly shared: boolean;
+  /** Settles the material population, so its decisions are governed by ADR-0006. */
+  readonly populationGoverned: boolean;
+}
+
+const entry = (layer: FieldLayer, shared: boolean, populationGoverned: boolean): FieldRegistryEntry => ({ layer, shared, populationGoverned });
+
+export const FIELD_REGISTRY: { readonly [P in FieldPath]: FieldRegistryEntry } = {
+  "population.entity": entry("semantic", true, true),
+  "population.eligibility": entry("semantic", true, true),
+  "population.conditions": entry("semantic", true, true),
+  "population.source": entry("physical", true, false),
+  "population.time": entry("semantic", true, false),
+  "population.timeField": entry("physical", true, false),
+  "population.missing": entry("semantic", true, false),
+  "population.joinMultiplicity": entry("physical", true, false),
+  "measure.formula": entry("semantic", false, false),
+  "measure.countGrain": entry("semantic", false, false),
+  "measure.denominator": entry("semantic", false, false),
+  "measure.window": entry("semantic", false, false),
+  grouping: entry("semantic", false, false),
+  selection: entry("semantic", false, false),
+  "selection.ties": entry("semantic", false, false),
+  output: entry("semantic", false, false),
+};
+
+/** A Report Task measure definition is shared and semantic. */
+const MEASURE_DEFINITION_ENTRY = entry("semantic", true, false);
+
+export function registryEntry(path: SpecPath): FieldRegistryEntry {
+  return isFieldPath(path) ? FIELD_REGISTRY[path] : MEASURE_DEFINITION_ENTRY;
+}
+
+/** Semantic fields that settle the material population (ADR-0006). */
+export const POPULATION_PATHS: ReadonlySet<SpecPath> = new Set<SpecPath>(FIELD_PATHS.filter((path) => FIELD_REGISTRY[path].populationGoverned));
 
 export class FieldValueError extends Error {
   constructor(message: string) {
@@ -278,6 +329,28 @@ function orderByText(value: unknown): string | undefined {
   const direction = typeof body.direction === "string" ? body.direction.trim().toLowerCase() : "";
   if (direction !== "asc" && direction !== "desc") fail('selection.orderBy.direction must be "asc" or "desc"');
   return `${column} ${direction}`;
+}
+
+export const COUNT_GRAIN_FORM = '{"grain": "row" | "entity" | "event", "keyColumns"?: ["<column>", ...], "note"?: "<sentence>"}';
+export const ELIGIBILITY_FORM = '{"zeroActivity": "include" | "exclude" | "n/a", "nullKey": "include" | "exclude" | "n/a", "note"?: "<sentence>"}';
+
+/** measure.countGrain is structured (plan T5.4); a free-text sentence is refused with the exact form. */
+function parseCountGrain(value: unknown, label = "measure.countGrain"): CountGrainValue {
+  const body = asRecord(value) ?? fail(`${label} is structured: write ${COUNT_GRAIN_FORM}${typeof value === "string" ? `, e.g. {"grain": "entity", "keyColumns": ["customer_id"], "note": ${JSON.stringify(value)}}` : ""}`);
+  onlyKeys(body, ["grain", "keyColumns", "note"], `${label} value`);
+  if (body.grain !== "row" && body.grain !== "entity" && body.grain !== "event") fail(`${label}.grain must be "row", "entity" or "event"; write ${COUNT_GRAIN_FORM}`);
+  const keyColumns = body.keyColumns === undefined ? undefined : textList(body.keyColumns, `${label}.keyColumns`);
+  const note = body.note === undefined ? undefined : trimmedText(body.note) ?? fail(`${label}.note must be a sentence`);
+  return { grain: body.grain, ...(keyColumns ? { keyColumns } : {}), ...(note ? { note } : {}) };
+}
+
+/** population.eligibility is structured (plan T5.4); a free-text sentence is refused with the exact form. */
+function parseEligibility(value: unknown): EligibilityValue {
+  const body = asRecord(value) ?? fail(`population.eligibility is structured: write ${ELIGIBILITY_FORM}${typeof value === "string" ? `, e.g. {"zeroActivity": "exclude", "nullKey": "n/a", "note": ${JSON.stringify(value)}}` : ""}`);
+  onlyKeys(body, ["zeroActivity", "nullKey", "note"], "population.eligibility value");
+  const choice = (key: "zeroActivity" | "nullKey") => body[key] === "include" || body[key] === "exclude" || body[key] === "n/a" ? body[key] : fail(`population.eligibility.${key} must be "include", "exclude" or "n/a"; write ${ELIGIBILITY_FORM}`);
+  const note = body.note === undefined ? undefined : trimmedText(body.note) ?? fail("population.eligibility.note must be a sentence");
+  return { zeroActivity: choice("zeroActivity"), nullKey: choice("nullKey"), ...(note ? { note } : {}) };
 }
 
 function parseTies(value: unknown): TiesValue {
@@ -377,8 +450,8 @@ function parseFormula(value: unknown, label: string): MeasureExpression {
 function parseMeasureDefinition(value: unknown, path: string): MeasureDefinitionValue {
   const body = asRecord(value) ?? fail(`${path} value must be {formula, countGrain?, denominator?, window?}`);
   onlyKeys(body, ["formula", "countGrain", "denominator", "window"], `${path} value`);
-  const optional = (key: "countGrain" | "denominator" | "window") => body[key] === undefined ? {} : { [key]: trimmedText(body[key]) ?? fail(`${path}.${key} must be a sentence`) };
-  return { formula: parseFormula(body.formula, `${path}.formula`), ...optional("countGrain"), ...optional("denominator"), ...optional("window") };
+  const optional = (key: "denominator" | "window") => body[key] === undefined ? {} : { [key]: trimmedText(body[key]) ?? fail(`${path}.${key} must be a sentence`) };
+  return { formula: parseFormula(body.formula, `${path}.formula`), ...(body.countGrain === undefined ? {} : { countGrain: parseCountGrain(body.countGrain, `${path}.countGrain`) }), ...optional("denominator"), ...optional("window") };
 }
 
 /** Parses an untrusted field value into its canonical form, naming the part to fix. */
@@ -386,6 +459,8 @@ export function parseFieldValue(path: SpecPath, value: unknown): FieldValue {
   if (MEASURE_DEFINITION.test(path)) return parseMeasureDefinition(value, path);
   switch (path as FieldPath) {
     case "population.entity": return parseEntity(value);
+    case "population.eligibility": return parseEligibility(value);
+    case "measure.countGrain": return parseCountGrain(value);
     case "population.conditions": return qualifiedList(value, "population.conditions value", ["condition", "expression"], "stage", (condition, stage): ConditionValue => ({ condition, ...(stage ? { stage } : {}) }));
     case "population.source": return parseSource(value);
     case "population.time": return parseTime(value);

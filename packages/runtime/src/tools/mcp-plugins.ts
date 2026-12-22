@@ -17,7 +17,7 @@ export interface McpPluginTool {
 export interface McpPluginPort {
   view(): Promise<unknown>;
   save(config: unknown): Promise<unknown>;
-  status(): Promise<Array<{ name: string; enabled: boolean; connected: boolean; toolCount: number; hostManaged: boolean }>>;
+  status(): Promise<Array<{ name: string; enabled: boolean; connected: boolean; toolCount: number; hostManaged: boolean; error?: string }>>;
   test(name: string): Promise<{ ok: boolean; message: string }>;
   restart(name: string): Promise<{ ok: boolean }>;
   tools(): Promise<readonly McpPluginTool[]>;

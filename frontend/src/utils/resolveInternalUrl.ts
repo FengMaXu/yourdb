@@ -12,7 +12,7 @@ const INTERNAL_PREFIXES = ['/workspace/', '/api/'];
 const SESSION_RELATIVE_WORKSPACE_ROOTS = ['data', 'output', 'dashboards', 'reports'];
 /** Kinds of file an agent writes to the workspace and links; a link to anything else is not taken as a workspace file. */
 const WORKSPACE_FILE_EXTENSIONS = new Set([
-    'md', 'markdown', 'txt', 'html', 'htm', 'pdf', 'csv', 'tsv', 'json', 'xlsx', 'xls', 'docx', 'pptx',
+    'md', 'markdown', 'txt', 'log', 'html', 'htm', 'pdf', 'csv', 'tsv', 'json', 'xlsx', 'xls', 'docx', 'pptx',
     'svg', 'png', 'jpg', 'jpeg', 'gif', 'webp', 'sql', 'py', 'ipynb', 'parquet',
 ]);
 const WORKSPACE_FILE_ENDPOINT = '/workspace/files/';

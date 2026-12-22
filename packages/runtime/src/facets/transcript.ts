@@ -162,14 +162,20 @@ export function transcriptMessagesFromSnapshot(snapshot: TranscriptSnapshot, hid
       const owner = toolOwners.get(message.toolCallId);
       if (!owner) continue;
       owner.tool.result = textFromContent(message.content);
-      owner.tool.details = message.details;
       owner.tool.isError = message.isError === true;
       owner.tool.status = message.isError === true ? "error" : "done";
       const details = asRecord(message.details);
       const widgetId = typeof details?.widgetId === "string" ? details.widgetId : undefined;
       const widget = asRecord(details?.widget);
       if (widgetId) owner.tool.widgetId = widgetId;
-      if (widgetId && widget && owner.snapshot.widgetsById) owner.snapshot.widgetsById[widgetId] = widget;
+      if (widgetId && widget && owner.snapshot.widgetsById) {
+        owner.snapshot.widgetsById[widgetId] = widget;
+        const restDetails = { ...details };
+        delete restDetails.widget;
+        owner.tool.details = restDetails;
+      } else {
+        owner.tool.details = message.details;
+      }
     }
   }
   return messages;
