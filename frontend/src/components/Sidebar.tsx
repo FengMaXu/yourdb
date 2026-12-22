@@ -730,7 +730,7 @@ const Sidebar: React.FC<SidebarProps> = ({ activeView, onNavigate, collapsed = f
                             ) : (
                                 <textarea
                                     aria-label={knowledgeLabel(selectedFile, t)}
-                                    className="min-h-0 w-full flex-1 resize-none overflow-auto border-0 bg-background p-4 font-mono text-[0.85rem] leading-relaxed text-foreground outline-none"
+                                    className="min-h-0 w-full flex-1 resize-none overflow-auto border-0 bg-background p-4 font-mono text-[0.85rem] leading-relaxed text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand"
                                     value={fileContent}
                                     onChange={(event) => setFileContent(event.target.value)}
                                 />
