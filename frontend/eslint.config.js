@@ -109,6 +109,13 @@ const designPlugin = {
   },
 }
 
+const CJK_GUARD_MESSAGE = 'Do not hardcode CJK characters or full-width punctuation in frontend source files. Add paired en/zh keys in src/context/LanguageContext.tsx instead.'
+const CJK_SELECTORS = [
+  'Literal:not([regex])[value=/[\\u4e00-\\u9fff\\u3000-\\u303f\\uff00-\\uffef]/]',
+  'TemplateElement[value.raw=/[\\u4e00-\\u9fff\\u3000-\\u303f\\uff00-\\uffef]/]',
+  'JSXText[value=/[\\u4e00-\\u9fff\\u3000-\\u303f\\uff00-\\uffef]/]',
+].map(selector => ({ selector, message: CJK_GUARD_MESSAGE }))
+
 export default defineConfig([
   globalIgnores(['dist', 'release/**', 'release2/**', 'release-final/**', 'release-manual/**', 'rel-*/**', 'electron-host/main.cjs', 'electron-host/metadata-worker.cjs', 'electron-host/mcp-mysql.cjs']),
   {
@@ -135,16 +142,17 @@ export default defineConfig([
       '@typescript-eslint/no-unused-vars': ['error', { argsIgnorePattern: '^_', varsIgnorePattern: '^_' }],
     },
   },
-  {
-    // Colours and radii come from the theme tokens (src/styles/theme.css, DESIGN.md).
-    files: ['src/**/*.{ts,tsx}'],
-    ignores: ['src/**/*.test.{ts,tsx}', 'src/**/__tests__/**', 'src/components/dev/**'],
+  // Apply design checks to all sources, and the language guard outside the translation dictionary.
+  ...[true, false].map(dictionary => ({
+    files: dictionary ? ['src/context/LanguageContext.tsx'] : ['src/**/*.{ts,tsx}'],
+    ignores: dictionary ? [] : ['src/context/LanguageContext.tsx', 'src/**/*.test.{ts,tsx}', 'src/**/__tests__/**', 'src/components/dev/**'],
     plugins: {
       design: designPlugin,
     },
     rules: {
       'design/no-raw-rgba': 'error',
       'no-restricted-syntax': ['error',
+        ...(dictionary ? [] : CJK_SELECTORS),
         {
           selector: 'Literal[value=/#[0-9a-fA-F]{3,8}(?![0-9a-zA-Z-])/]',
           message: 'Use a theme token (text-body, bg-success-soft, var(--brand), …) instead of a raw hex colour. See DESIGN.md.',
@@ -163,5 +171,5 @@ export default defineConfig([
         },
       ],
     },
-  },
+  })),
 ])

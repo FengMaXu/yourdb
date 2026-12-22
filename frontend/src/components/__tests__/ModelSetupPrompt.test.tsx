@@ -1,5 +1,6 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
+import { LanguageProvider } from '../../context/LanguageContext';
 import { DataAgentTransportError } from '@data-agent/transport';
 import { SetupPrompt, isModelNotConfiguredError } from '../ModelSetupPrompt';
 
@@ -34,6 +35,10 @@ describe('isModelNotConfiguredError', () => {
 });
 
 describe('SetupPrompt', () => {
+    afterEach(() => {
+        localStorage.removeItem('app_language');
+    });
+
     it('counts the missing steps and sends the user to the first one', () => {
         const onConfigure = vi.fn();
         render(<SetupPrompt remaining={2} next="model" onConfigure={onConfigure} />);
@@ -46,5 +51,25 @@ describe('SetupPrompt', () => {
         render(<SetupPrompt remaining={1} next="database" onConfigure={() => undefined} />);
         expect(screen.getByText('还差 1 步即可开始')).toBeInTheDocument();
         expect(screen.getByRole('button', { name: '连接数据库' })).toBeInTheDocument();
+    });
+
+    it('renders grammatical singular and plural copy in English', () => {
+        localStorage.setItem('app_language', 'en');
+
+        const { rerender } = render(
+            <LanguageProvider>
+                <SetupPrompt remaining={1} next="database" onConfigure={() => undefined} />
+            </LanguageProvider>,
+        );
+        expect(screen.getByText('1 step left before you can start')).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Connect database' })).toBeInTheDocument();
+
+        rerender(
+            <LanguageProvider>
+                <SetupPrompt remaining={2} next="model" onConfigure={() => undefined} />
+            </LanguageProvider>,
+        );
+        expect(screen.getByText('2 steps left before you can start')).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Configure model' })).toBeInTheDocument();
     });
 });

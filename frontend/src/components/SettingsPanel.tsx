@@ -19,11 +19,12 @@ import {
     type PythonRuntimeUpdate,
 } from '../api/client';
 import { getConfigViaRuntime, saveConfigViaRuntime, testDbViaRuntime, testLlmViaRuntime, testPythonRuntimeViaRuntime } from '../api/runtime-client';
-import { useLanguage } from '../context/LanguageContext';
+import { formatTemplate, useLanguage } from '../context/LanguageContext';
 import {
     DB_DRIVER_DEFAULTS,
     DB_DRIVERS,
     PROVIDER_IDS,
+    providerLabel,
     PROVIDER_REGISTRY,
     detectActiveProvider,
     type ServerDatabaseDriver,
@@ -33,12 +34,7 @@ export type SettingsSection = 'model' | 'database' | 'channels' | 'advanced';
 
 type AdvancedTab = 'mcp' | 'environment' | 'skills';
 
-const SECTION_MENU: Record<SettingsSection, string> = {
-    model: '模型',
-    database: '数据库',
-    channels: '消息渠道',
-    advanced: '高级',
-};
+const MODEL_OVERVIEW_TAB = 'overview';
 
 interface SettingsPanelProps {
     section: SettingsSection;
@@ -52,15 +48,15 @@ const SUB_PAGE = 'mx-auto w-full max-w-[640px] pt-2';
 
 const SettingsPanel: React.FC<SettingsPanelProps> = ({ section, onOpenDatabaseSettings }) => {
     const { t } = useLanguage();
-    const activeMenu = SECTION_MENU[section];
+    const activeMenu = section;
 
-    const [modelProvider, setModelProvider] = useState('模型设置');
+    const [modelProvider, setModelProvider] = useState(MODEL_OVERVIEW_TAB);
     const [advancedTab, setAdvancedTab] = useState<AdvancedTab>('mcp');
     const [showPassword, setShowPassword] = useState(false);
 
     const [saveFeedback, setSaveFeedback] = useState<string | null>(null);
 
-    const providers = PROVIDER_IDS.map(id => ({ id, ...PROVIDER_REGISTRY[id] }));
+    const providers = PROVIDER_IDS.map(id => ({ id, ...PROVIDER_REGISTRY[id], label: providerLabel(id, t) }));
 
     type ProviderConfig = {
         apiKey: string;
@@ -458,17 +454,17 @@ const SettingsPanel: React.FC<SettingsPanelProps> = ({ section, onOpenDatabaseSe
                 <h1 id="settings-page-title">{t(`settings.${section}`)}</h1>
             </header>
 
-            <div className={cn('scrollable-area flex min-h-0 flex-auto flex-col overflow-y-auto', activeMenu === '模型' ? 'overflow-hidden p-0' : 'p-8 max-[720px]:p-4 [&>*]:w-full')}>
-                {/* 模型 (Model) */}
-                {activeMenu === '模型' && (
+            <div className={cn('scrollable-area flex min-h-0 flex-auto flex-col overflow-y-auto', activeMenu === 'model' ? 'overflow-hidden p-0' : 'p-8 max-[720px]:p-4 [&>*]:w-full')}>
+                {/* Model */}
+                {activeMenu === 'model' && (
                     <div className="flex min-h-0 flex-1 max-[720px]:flex-col">
                         {/* Internal Sidebar for Model */}
                         <nav className="flex w-[216px] flex-[0_0_216px] flex-col gap-px overflow-y-auto border-r border-border bg-paper px-3 py-4 max-[720px]:max-h-40 max-[720px]:w-full max-[720px]:flex-none max-[720px]:flex-row max-[720px]:gap-1 max-[720px]:overflow-x-auto max-[720px]:border-r-0 max-[720px]:border-b max-[720px]:p-2" aria-label={t('settings.providers')}>
                             <button
                                 type="button"
-                                className={cn('relative flex w-full cursor-pointer items-center gap-2.5 rounded-md border-0 bg-transparent px-2.5 py-2 text-left text-[0.85rem] font-medium text-body transition-[background-color,color,box-shadow] hover:bg-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand max-[720px]:inline-flex max-[720px]:w-auto max-[720px]:flex-none max-[720px]:whitespace-nowrap mb-3.5 max-[720px]:mb-0', modelProvider === '模型设置' && 'bg-white font-semibold text-foreground shadow-[0_0_0_1px_var(--border),0_1px_2px_rgba(28,25,23,0.05),0_4px_12px_-8px_rgba(28,25,23,0.16)] hover:bg-white')}
-                                aria-current={modelProvider === '模型设置' ? 'page' : undefined}
-                                onClick={() => { setModelProvider('模型设置'); setLlmTestResult(null); setSaveFeedback(null); }}
+                                className={cn('relative flex w-full cursor-pointer items-center gap-2.5 rounded-md border-0 bg-transparent px-2.5 py-2 text-left text-[0.85rem] font-medium text-body transition-[background-color,color,box-shadow] hover:bg-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand max-[720px]:inline-flex max-[720px]:w-auto max-[720px]:flex-none max-[720px]:whitespace-nowrap mb-3.5 max-[720px]:mb-0', modelProvider === MODEL_OVERVIEW_TAB && 'bg-white font-semibold text-foreground shadow-[0_0_0_1px_var(--border),0_1px_2px_rgba(28,25,23,0.05),0_4px_12px_-8px_rgba(28,25,23,0.16)] hover:bg-white')}
+                                aria-current={modelProvider === MODEL_OVERVIEW_TAB ? 'page' : undefined}
+                                onClick={() => { setModelProvider(MODEL_OVERVIEW_TAB); setLlmTestResult(null); setSaveFeedback(null); }}
                             >
                                 <SettingsIcon size={16} />
                                 <span>{t('settings.modelSettings')}</span>
@@ -491,7 +487,7 @@ const SettingsPanel: React.FC<SettingsPanelProps> = ({ section, onOpenDatabaseSe
 
                         {/* Model Content */}
                         <div className="min-w-0 flex-1 overflow-y-auto px-9 pt-7 pb-10 max-[720px]:p-4 [&>*]:max-w-[720px]">
-                            {modelProvider === '模型设置' ? (() => {
+                            {modelProvider === MODEL_OVERVIEW_TAB ? (() => {
                                 const activeProviderId = providers.find((p) => providerConfigs[p.id]?.enabled)?.id ?? detectActiveProvider(config?.base_url, config?.provider);
                                 const activeProviderLabel = providers.find((p) => p.id === activeProviderId)?.label || activeProviderId;
                                 const modelActive = Boolean(config?.model && config?.llm_enabled !== false);
@@ -563,7 +559,7 @@ const SettingsPanel: React.FC<SettingsPanelProps> = ({ section, onOpenDatabaseSe
                                         </div>
                                         <Switch
                                             checked={!!providerConfigs[modelProvider]?.enabled}
-                                            aria-label={providerConfigs[modelProvider]?.enabled ? '停用提供商' : '启用提供商'}
+                                            aria-label={providerConfigs[modelProvider]?.enabled ? t('settings.disableProviderLabel') : t('settings.enableProviderLabel')}
                                             onCheckedChange={() => toggleProvider(modelProvider)}
                                             disabled={isSavingLLM}
                                         />
@@ -609,7 +605,7 @@ const SettingsPanel: React.FC<SettingsPanelProps> = ({ section, onOpenDatabaseSe
                                             spellCheck={false}
                                             value={providerConfigs[modelProvider]?.baseUrl || ''}
                                             onChange={e => updateProviderConfig(modelProvider, { baseUrl: e.target.value })}
-                                            placeholder="例如: https://api.openai.com/v1"
+                                            placeholder={t('settings.apiBaseUrlPlaceholder')}
                                         />
                                     </div>
 
@@ -624,7 +620,7 @@ const SettingsPanel: React.FC<SettingsPanelProps> = ({ section, onOpenDatabaseSe
                                             spellCheck={false}
                                             value={providerConfigs[modelProvider]?.selectedModel || ''}
                                             onChange={e => updateProviderConfig(modelProvider, { selectedModel: e.target.value })}
-                                            placeholder="例如: deepseek-chat"
+                                            placeholder={t('settings.modelNamePlaceholder')}
                                         />
                                         <datalist id={`provider-models-${modelProvider}`}>
                                             {(providerConfigs[modelProvider]?.models || []).map((model) => (
@@ -654,8 +650,8 @@ const SettingsPanel: React.FC<SettingsPanelProps> = ({ section, onOpenDatabaseSe
                     </div>
                 )}
 
-                {/* 数据库 (Database) */}
-                {activeMenu === '数据库' && (
+                {/* Database */}
+                {activeMenu === 'database' && (
                     <div className={cn(UI.stack, UI.enter, SUB_PAGE)}>
                         <section className={cn(UI.stack, 'gap-5')} aria-labelledby="settings-db-heading">
                             <div className={UI.cardHead}>
@@ -678,13 +674,15 @@ const SettingsPanel: React.FC<SettingsPanelProps> = ({ section, onOpenDatabaseSe
                                                         const hostLabel = dbHost.trim() || 'localhost';
                                                         const cleanName = dbName.trim();
                                                         return cleanName
-                                                            ? t('settings.dbSummaryServer')
-                                                                .replace('{driver}', driverLabel)
-                                                                .replace('{name}', cleanName)
-                                                                .replace('{host}', hostLabel)
-                                                            : t('settings.dbSummaryServerNoName')
-                                                                .replace('{driver}', driverLabel)
-                                                                .replace('{host}', hostLabel);
+                                                            ? formatTemplate(t('settings.dbSummaryServer'), {
+                                                                driver: driverLabel,
+                                                                name: cleanName,
+                                                                host: hostLabel,
+                                                            })
+                                                            : formatTemplate(t('settings.dbSummaryServerNoName'), {
+                                                                driver: driverLabel,
+                                                                host: hostLabel,
+                                                            });
                                                     })()}
                                         </div>
                                     </div>
@@ -778,11 +776,11 @@ const SettingsPanel: React.FC<SettingsPanelProps> = ({ section, onOpenDatabaseSe
                 )}
 
 
-                {/* 消息渠道 (Channels) */}
-                {activeMenu === '消息渠道' && <ChannelsSettings />}
+                {/* Channels */}
+                {activeMenu === 'channels' && <ChannelsSettings />}
 
-                {/* 高级 (Advanced: MCP / Environment / Skills) */}
-                {activeMenu === '高级' && (
+                {/* Advanced: MCP / Environment / Skills */}
+                {activeMenu === 'advanced' && (
                     <div className="mx-auto flex w-full max-w-[960px] min-h-0 flex-1 flex-col">
                         <Tabs value={advancedTab} onValueChange={(next) => setAdvancedTab(next as AdvancedTab)} className="mb-6 gap-0">
                             <TabsList aria-label={t('settings.advanced')} className="h-9 bg-paper p-1 border border-border">

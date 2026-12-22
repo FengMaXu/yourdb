@@ -16,6 +16,7 @@ import {
     DB_DRIVER_DEFAULTS,
     DB_DRIVERS,
     PROVIDER_IDS,
+    providerLabel,
     PROVIDER_REGISTRY,
     detectActiveProvider,
     type ServerDatabaseDriver,
@@ -421,7 +422,7 @@ export const QuickSetupDrawer: React.FC<QuickSetupDrawerProps> = ({
                                 >
                                     {PROVIDER_IDS.map((id) => (
                                         <option key={id} value={id}>
-                                            {PROVIDER_REGISTRY[id].label}
+                                            {providerLabel(id, t)}
                                         </option>
                                     ))}
                                 </select>

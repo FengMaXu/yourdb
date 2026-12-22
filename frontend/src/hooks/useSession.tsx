@@ -6,7 +6,7 @@ import {
 } from '../api/client';
 import { createTaskWithIdViaRuntime, getTranscriptViaRuntime, prepareSessionViaRuntime, subscribeRuntimeEvents } from '../api/runtime-client';
 import { createSessionViaRuntime, deleteSessionViaRuntime, deleteTaskViaRuntime, listSessionsViaRuntime, listTasksViaRuntime, renameSessionViaRuntime, renameTaskViaRuntime } from '../api/runtime-client';
-import { useLanguage } from '../context/LanguageContext';
+import { translate, useLanguage } from '../context/LanguageContext';
 import { cleanSessionTitle } from '../utils/session-title';
 import { getErrorMessage } from '../utils/errors';
 
@@ -26,8 +26,8 @@ export interface Session {
 
 const CURRENT_TASK_STORAGE_KEY = 'data-agent:current-task';
 const CURRENT_SESSION_STORAGE_KEY = 'data-agent:current-session';
-const DEFAULT_TASK_NAMES = new Set(['New task', 'New Task', '新任务']);
-const DEFAULT_SESSION_NAMES = new Set(['New session', 'New Session', '新会话']);
+const DEFAULT_TASK_NAMES = new Set(['New task', 'New Task', translate('zh', 'task.new')]);
+const DEFAULT_SESSION_NAMES = new Set(['New session', 'New Session', translate('zh', 'session.new')]);
 
 type SessionTranscriptStore = Record<string, SessionSnapshotMessage[]>;
 type SessionAttachedFilesStore = Record<string, string[]>;

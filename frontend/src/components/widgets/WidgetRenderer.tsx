@@ -672,8 +672,8 @@ const FileLinkWidget: React.FC<FileLinkWidgetProps> = ({ widget, t, currentSessi
                             type="button"
                             className={FILE_ACTION_BUTTON}
                             onClick={() => openPreview(previewUrl, title || file_path || 'preview', normalizedFileType)}
-                            title={t('widgets.preview') || '查看'}
-                            aria-label={t('widgets.preview') || '查看'}
+                            title={t('widgets.preview')}
+                            aria-label={t('widgets.preview')}
                         >
                             <Eye size={15} strokeWidth={2} />
                         </button>
@@ -682,8 +682,8 @@ const FileLinkWidget: React.FC<FileLinkWidgetProps> = ({ widget, t, currentSessi
                         type="button"
                         className={FILE_ACTION_BUTTON}
                         onClick={handleDownload}
-                        title={t('widgets.download') || '下载'}
-                        aria-label={t('widgets.download') || '下载'}
+                        title={t('widgets.download')}
+                        aria-label={t('widgets.download')}
                     >
                         <Download size={15} strokeWidth={2} />
                     </button>

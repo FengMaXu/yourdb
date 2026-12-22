@@ -50,8 +50,7 @@ const BasisDisclosureFooter: React.FC<BasisDisclosureFooterProps> = ({
     verified = true,
     assumedCount,
 }) => {
-    const { language } = useLanguage();
-    const isEn = language === 'en';
+    const { t } = useLanguage();
 
     const assumptionPills = Array.from(new Set([...assumedClauses, ...declaredFields].map((item) => item.trim()).filter(Boolean)));
     const hasAssumptions = assumptionPills.length > 0 || (assumedCount ?? 0) > 0;
@@ -74,19 +73,19 @@ const BasisDisclosureFooter: React.FC<BasisDisclosureFooterProps> = ({
             <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1.5">
                 <div className="order-1 flex shrink-0 items-center gap-2">
                     <span className="shrink-0 text-[11.5px] font-semibold tracking-[0.01em] text-muted-foreground">
-                        {isEn ? 'Data basis' : '数据口径'}
+                        {t('audit.footer.dataBasis')}
                     </span>
                     {hasAssumptions || needsAttention ? (
                         <span className="shrink-0 rounded-full border border-warning-border bg-warning-soft px-2 py-0.5 text-[10.5px] font-medium text-warning">
                             {assumedCount
-                                ? (isEn ? `${assumedCount} assumed` : `含 ${assumedCount} 项模型假设`)
+                                ? t('audit.footer.assumedCount').replace('{count}', String(assumedCount))
                                 : hasAssumptions
-                                    ? (isEn ? 'Assumed' : '含模型假设')
-                                    : (isEn ? 'Check' : '需留意')}
+                                    ? t('audit.footer.assumed')
+                                    : t('audit.footer.check')}
                         </span>
                     ) : isVerified ? (
                         <span className="shrink-0 rounded-full border border-success-border bg-success-soft px-2 py-0.5 text-[10.5px] font-medium text-success">
-                            {isEn ? 'Verified' : '已核实'}
+                            {t('audit.footer.verified')}
                         </span>
                     ) : null}
                 </div>
@@ -106,13 +105,13 @@ const BasisDisclosureFooter: React.FC<BasisDisclosureFooterProps> = ({
                         onClick={onOpenAudit}
                         className="order-2 ml-auto shrink-0 cursor-pointer border-0 bg-transparent p-0 text-[12px] font-medium text-brand hover:underline focus-visible:rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand min-[721px]:order-3 min-[721px]:ml-0"
                     >
-                        {isEn ? 'View sources & SQL ->' : '查看来源与 SQL →'}
+                        {t('audit.footer.openAudit')}
                     </button>
                 )}
             </div>
 
             {assumptionPills.length > 0 && (
-                <div className="mt-2 flex flex-wrap items-center gap-1.5" aria-label={isEn ? 'Assumed items' : '模型假设项'}>
+                <div className="mt-2 flex flex-wrap items-center gap-1.5" aria-label={t('audit.footer.assumedItems')}>
                     {assumptionPills.map((item) => (
                         <span
                             key={item}
@@ -129,7 +128,7 @@ const BasisDisclosureFooter: React.FC<BasisDisclosureFooterProps> = ({
                     <details open className="group/disclosure">
                         <summary className="flex cursor-pointer list-none items-center gap-1.5 text-[11.5px] font-semibold text-muted-foreground select-none hover:text-foreground [&::-webkit-details-marker]:hidden">
                             <ChevronDown className="size-3.5 transition-transform group-open/disclosure:rotate-0 -rotate-90" aria-hidden="true" />
-                            <span>{isEn ? 'Checks & assumptions' : '校验与假设'}</span>
+                            <span>{t('audit.footer.disclosureHeading')}</span>
                         </summary>
                         <div className="mt-1.5 grid gap-1 pl-0.5">
                             {notices.map((notice) => (
@@ -149,9 +148,7 @@ const BasisDisclosureFooter: React.FC<BasisDisclosureFooterProps> = ({
                             )}
                             {declaredFields.length > 0 && (
                                 <div className="text-[12px] text-muted-foreground">
-                                    {isEn
-                                        ? 'Assumed without business glossary verification:'
-                                        : '以下字段由模型推断，未经业务定义文档核实：'}
+                                    {t('audit.declaredFieldsLong')}
                                 </div>
                             )}
                         </div>

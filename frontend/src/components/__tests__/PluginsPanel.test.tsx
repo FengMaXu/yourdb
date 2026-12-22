@@ -114,6 +114,37 @@ describe('PluginsPanel MCP presets', () => {
         expect(saved.servers[0]).toMatchObject({ name: 'qcc', field_values: { apiKey: 'k-1', groups: ['company', 'risk'] } });
     });
 
+    it('surfaces mcpArgsInvalid when saving non-string-array MCP server arguments', async () => {
+        const customStdio = {
+            name: 'mine-stdio',
+            enabled: true,
+            transport: 'stdio',
+            command: 'npx',
+            args: ['-y', 'demo'],
+            headers: { configured: false, count: 0 },
+            env: { configured: false, count: 0 },
+        };
+        api.getMcpConfigViaRuntime.mockResolvedValue({ servers: [database, customStdio] });
+        api.getMcpServersViaRuntime.mockResolvedValue([
+            { name: 'database', enabled: true, connected: true, toolCount: 4, hostManaged: true },
+            { name: 'mine-stdio', enabled: true, connected: true, toolCount: 1, hostManaged: false },
+        ]);
+
+        render(<PluginsPanel tab="MCP" />);
+        await screen.findByText('mine-stdio');
+        fireEvent.click(screen.getAllByRole('tab')[1]!);
+
+        const rawToggle = await screen.findByRole('switch', { name: '原始 JSON' });
+        fireEvent.click(rawToggle);
+        const argsInput = await screen.findByLabelText('启动参数');
+        fireEvent.change(argsInput, { target: { value: '[1, 2]' } });
+        fireEvent.click(screen.getByRole('button', { name: /保存|Save/ }));
+
+        const alert = await screen.findByRole('alert');
+        expect(alert).toHaveTextContent('参数必须是字符串数组');
+        expect(api.saveMcpConfigViaRuntime).not.toHaveBeenCalled();
+    });
+
     it('clears Connecting badge and shows an inline retryable error when status loading fails', async () => {
         api.getMcpServersViaRuntime.mockRejectedValueOnce(new Error('MCP status endpoint unavailable'));
         render(<PluginsPanel tab="MCP" onOpenDatabaseSettings={vi.fn()} />);

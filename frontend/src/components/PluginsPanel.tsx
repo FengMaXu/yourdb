@@ -21,6 +21,8 @@ import { getErrorMessage } from '../utils/errors';
 
 export type PluginsTab = 'MCP' | 'Skills';
 
+class McpArgsValidationError extends Error {}
+
 interface PluginsPanelProps {
     tab: PluginsTab;
     /** Opens Settings → Database, where the database server is configured. */
@@ -76,7 +78,7 @@ function RevealButton({ label, onClick, disabled, children }: { label: string; o
 /** MCP and Skills management shown in the main pane or embedded under Settings → Advanced. */
 const PluginsPanel: React.FC<PluginsPanelProps> = ({ tab, onOpenDatabaseSettings, embedded = false }) => {
     const { t } = useLanguage();
-    const [mcpTab, setMcpTab] = useState('已安装');
+    const [mcpTab, setMcpTab] = useState<'installed' | 'settings'>('installed');
 
     const [mcpConfig, setMcpConfig] = useState<MCPConfig>({ servers: [] });
     const [mcpServers, setMcpServers] = useState<MCPServerStatus[]>([]);
@@ -175,7 +177,7 @@ const PluginsPanel: React.FC<PluginsPanelProps> = ({ tab, onOpenDatabaseSettings
     const addMcpServer = () => {
         setMcpConfig(prev => ({ ...prev, servers: [...prev.servers, emptyMcpServer()] }));
         setSelectedMcpServer(mcpConfig.servers.length);
-        setMcpTab('设置');
+        setMcpTab('settings');
     };
 
     const removeMcpServer = (index: number) => {
@@ -197,7 +199,7 @@ const PluginsPanel: React.FC<PluginsPanelProps> = ({ tab, onOpenDatabaseSettings
         }
         const parsed = JSON.parse(server.args_input);
         if (!Array.isArray(parsed) || parsed.some(value => typeof value !== 'string')) {
-            throw new Error('MCP 参数必须是字符串数组，例如 ["mcp", "stdio"]');
+            throw new McpArgsValidationError(t('plugins.mcpArgsInvalid'));
         }
         return parsed;
     };
@@ -257,7 +259,13 @@ const PluginsPanel: React.FC<PluginsPanelProps> = ({ tab, onOpenDatabaseSettings
             await loadMCPData({ silent: true });
         } catch (e: unknown) {
             console.error('Failed to update MCP status:', e);
-            setMcpError(e instanceof SyntaxError ? t('plugins.invalidJson') : t('plugins.updateFailed'));
+            setMcpError(
+                e instanceof SyntaxError
+                    ? t('plugins.invalidJson')
+                    : e instanceof McpArgsValidationError
+                        ? e.message
+                        : t('plugins.updateFailed')
+            );
             await loadMCPData();
         } finally {
             setPendingToggleServer(null);
@@ -298,7 +306,13 @@ const PluginsPanel: React.FC<PluginsPanelProps> = ({ tab, onOpenDatabaseSettings
             void loadMCPData({ silent: true });
         } catch (e: unknown) {
             console.error('Failed to save MCP configuration:', e);
-            setMcpError(e instanceof SyntaxError ? t('plugins.invalidJson') : t('plugins.saveFailed'));
+            setMcpError(
+                e instanceof SyntaxError
+                    ? t('plugins.invalidJson')
+                    : e instanceof McpArgsValidationError
+                        ? e.message
+                        : t('plugins.saveFailed')
+            );
         } finally {
             setIsSavingMCP(false);
         }
@@ -381,7 +395,7 @@ const PluginsPanel: React.FC<PluginsPanelProps> = ({ tab, onOpenDatabaseSettings
                 {/* MCP */}
                 {tab === 'MCP' && (
                     <div className="flex min-h-0 flex-1 flex-col">
-                        <PaneTabs label={t('plugins.mcp')} value={mcpTab} onChange={setMcpTab} items={[{ value: '已安装', label: t('plugins.installed') }, { value: '设置', label: t('plugins.settings') }]} />
+                        <PaneTabs label={t('plugins.mcp')} value={mcpTab} onChange={(next) => setMcpTab(next as 'installed' | 'settings')} items={[{ value: 'installed', label: t('plugins.installed') }, { value: 'settings', label: t('plugins.settings') }]} />
 
                         <div className="mb-6 flex flex-wrap items-start justify-between gap-3 min-[721px]:flex-nowrap min-[721px]:items-center min-[721px]:gap-4">
                             <p className="m-0 max-w-[64ch] text-sm leading-relaxed text-muted-foreground">{t('plugins.mcpDesc')}</p>
@@ -390,7 +404,7 @@ const PluginsPanel: React.FC<PluginsPanelProps> = ({ tab, onOpenDatabaseSettings
                                     {isLoadingMCP ? <Loader2 className="size-[17px] animate-spin" aria-hidden="true" /> : <RefreshCw className="size-[17px]" aria-hidden="true" />}
                                 </RevealButton>
                                 {/* The settings tab's plugin list has its own add button. */}
-                                {mcpTab === '已安装' && (
+                                {mcpTab === 'installed' && (
                                     <RevealButton label={t('plugins.add')} onClick={addMcpServer}>
                                         <Plus className="size-[17px]" aria-hidden="true" />
                                     </RevealButton>
@@ -413,7 +427,7 @@ const PluginsPanel: React.FC<PluginsPanelProps> = ({ tab, onOpenDatabaseSettings
                             </div>
                         )}
 
-                        {mcpTab === '已安装' && (
+                        {mcpTab === 'installed' && (
                             <ul className={cn('m-0 grid list-none gap-2.5 p-0', REDUCED_MOTION)}>
                                 {displayedMcpServers.length === 0 && (
                                     <li role="status" className="mt-16 text-center text-sm text-muted-foreground">{t('plugins.noServers')}</li>
@@ -469,7 +483,7 @@ const PluginsPanel: React.FC<PluginsPanelProps> = ({ tab, onOpenDatabaseSettings
                             </ul>
                         )}
 
-                        {mcpTab === '设置' && (
+                        {mcpTab === 'settings' && (
                             <McpSettings
                                 servers={mcpConfig.servers}
                                 selected={selectedMcpServer}
@@ -499,7 +513,7 @@ const PluginsPanel: React.FC<PluginsPanelProps> = ({ tab, onOpenDatabaseSettings
                         <div className="mb-6 flex flex-wrap items-start justify-between gap-3 min-[721px]:flex-nowrap min-[721px]:items-center min-[721px]:gap-4">
                             <div className="relative w-[min(320px,100%)] [&_input]:pl-9 [&_svg]:pointer-events-none [&_svg]:absolute [&_svg]:top-1/2 [&_svg]:left-3 [&_svg]:-translate-y-1/2 [&_svg]:text-faint">
                                 <Search className="size-[15px]" aria-hidden="true" />
-                                <Input type="search" placeholder={t('plugins.searchSkill') || "搜索 Skill"} value={skillQuery} onChange={e => setSkillQuery(e.target.value)} aria-label={t('plugins.searchSkill') || '搜索 Skill'} />
+                                <Input type="search" placeholder={t('plugins.searchSkill')} value={skillQuery} onChange={e => setSkillQuery(e.target.value)} aria-label={t('plugins.searchSkill')} />
                             </div>
                             <RevealButton label={t('plugins.refresh')} onClick={loadSkills}>
                                 <RefreshCw className="size-[17px]" aria-hidden="true" />
@@ -528,11 +542,11 @@ const PluginsPanel: React.FC<PluginsPanelProps> = ({ tab, onOpenDatabaseSettings
                                             <div className="font-mono text-[0.9rem] font-[650] text-foreground">{skill.name}</div>
                                             <p className="mt-1 mb-0 text-[0.85rem] leading-[1.6] text-muted-foreground">{skill.description}</p>
                                             {skill.when_to_use && (
-                                                <p className="mt-2.5 mb-0 text-[0.8rem] leading-[1.6] break-all text-body [&_span]:text-muted-foreground"><span>{t('plugins.whenToUse')}：</span>{skill.when_to_use}</p>
+                                                <p className="mt-2.5 mb-0 text-[0.8rem] leading-[1.6] break-all text-body [&_span]:text-muted-foreground"><span>{t('plugins.whenToUse')}{t('common.colon')}</span>{skill.when_to_use}</p>
                                             )}
                                             {/* The runtime's skill list carries no file location; show the row only when one is known. */}
                                             {skill.location && (
-                                                <p className={cn(UI.mono, 'mt-2.5 mb-0 text-[0.8rem] leading-[1.6] break-all text-body [&_span]:text-muted-foreground')}><span>{t('plugins.path')}：</span>{skill.location}</p>
+                                                <p className={cn(UI.mono, 'mt-2.5 mb-0 text-[0.8rem] leading-[1.6] break-all text-body [&_span]:text-muted-foreground')}><span>{t('plugins.path')}{t('common.colon')}</span>{skill.location}</p>
                                             )}
                                         </div>
                                         <span className={cn(UI.pill, 'w-fit self-start')}>{skill.source_scope}</span>

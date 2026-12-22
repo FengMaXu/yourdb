@@ -1,4 +1,7 @@
 import type { WidgetSpec } from '../api/client';
+import { formatTemplate, translate } from '../context/LanguageContext';
+
+const tr = (isEn: boolean, key: string): string => translate(isEn ? 'en' : 'zh', key);
 
 export interface ToolData {
     toolCallId: string;
@@ -181,30 +184,30 @@ const SPEC_PATH_ORDER: readonly string[] = [
     'output',
 ];
 
-const SPEC_PATH_LABELS: Record<string, { zh: string; en: string }> = {
-    'population.entity': { zh: '统计对象', en: 'Entity' },
-    'population.eligibility': { zh: '纳入资格', en: 'Eligibility' },
-    'population.conditions': { zh: '筛选条件', en: 'Conditions' },
-    'population.source': { zh: '数据来源', en: 'Source' },
-    'population.time': { zh: '时间范围', en: 'Time Window' },
-    'population.timeField': { zh: '时间字段', en: 'Time Field' },
-    'population.missing': { zh: '缺期处理', en: 'Missing Periods' },
-    'population.joinMultiplicity': { zh: '连接去重', en: 'Join Grain' },
-    'measure.formula': { zh: '度量公式', en: 'Formula' },
-    'measure.countGrain': { zh: '计数粒度', en: 'Count Grain' },
-    'measure.denominator': { zh: '分母总体', en: 'Denominator' },
-    'measure.window': { zh: '窗口口径', en: 'Window' },
-    grouping: { zh: '分组粒度', en: 'Grouping' },
-    selection: { zh: '排序选取', en: 'Selection' },
-    'selection.ties': { zh: '并列处理', en: 'Ties Policy' },
-    output: { zh: '输出形态', en: 'Output' },
+const SPEC_PATH_LABEL_KEYS: Record<string, string> = {
+    'population.entity': 'audit.specPath.population.entity',
+    'population.eligibility': 'audit.specPath.population.eligibility',
+    'population.conditions': 'audit.specPath.population.conditions',
+    'population.source': 'audit.specPath.population.source',
+    'population.time': 'audit.specPath.population.time',
+    'population.timeField': 'audit.specPath.population.timeField',
+    'population.missing': 'audit.specPath.population.missing',
+    'population.joinMultiplicity': 'audit.specPath.population.joinMultiplicity',
+    'measure.formula': 'audit.specPath.measure.formula',
+    'measure.countGrain': 'audit.specPath.measure.countGrain',
+    'measure.denominator': 'audit.specPath.measure.denominator',
+    'measure.window': 'audit.specPath.measure.window',
+    grouping: 'audit.specPath.grouping',
+    selection: 'audit.specPath.selection',
+    'selection.ties': 'audit.specPath.selection.ties',
+    output: 'audit.specPath.output',
 };
 
 export function specPathLabel(path: string, isEn: boolean): string {
-    const known = SPEC_PATH_LABELS[path];
-    if (known) return isEn ? known.en : known.zh;
+    const key = SPEC_PATH_LABEL_KEYS[path];
+    if (key) return tr(isEn, key);
     if (path.startsWith('measures.')) {
-        return isEn ? `Measure · ${path.slice('measures.'.length)}` : `指标定义 · ${path.slice('measures.'.length)}`;
+        return tr(isEn, 'audit.specPath.measurePrefix').replace('{name}', () => path.slice('measures.'.length));
     }
     return path;
 }
@@ -298,18 +301,18 @@ function formatSpecFieldValue(path: string, value: unknown): string {
 
 function formatCitationSource(source: string, isEn: boolean): string {
     if (source.startsWith('knowledge:')) return source.slice('knowledge:'.length);
-    if (source.startsWith('schema:')) return isEn ? `schema ${source.slice('schema:'.length)}` : `表结构 ${source.slice('schema:'.length)}`;
-    if (source.startsWith('clarification:')) return isEn ? 'User Clarification' : '用户确认';
-    if (source === 'message') return isEn ? 'Conversation' : '对话确认';
+    if (source.startsWith('schema:')) return tr(isEn, 'audit.cite.schema').replace('{name}', () => source.slice('schema:'.length));
+    if (source.startsWith('clarification:')) return tr(isEn, 'audit.cite.clarification');
+    if (source === 'message') return tr(isEn, 'audit.cite.conversation');
     return source;
 }
 
 function badgeFromEvidenceSource(source: string | undefined, isEn: boolean): string {
-    if (!source) return isEn ? 'Verified · Evidence' : '已核实 · 依据';
-    if (source.startsWith('knowledge:')) return isEn ? 'Verified · Doc' : '已核实 · 文档';
-    if (source.startsWith('clarification:') || source === 'message') return isEn ? 'Verified · User' : '已核实 · 确认';
-    if (source.startsWith('schema:')) return isEn ? 'Verified · Schema' : '已核实 · 表结构';
-    return isEn ? 'Verified · Evidence' : '已核实 · 依据';
+    if (!source) return tr(isEn, 'audit.badge.verifiedEvidence');
+    if (source.startsWith('knowledge:')) return tr(isEn, 'audit.badge.verifiedDoc');
+    if (source.startsWith('clarification:') || source === 'message') return tr(isEn, 'audit.badge.verifiedUser');
+    if (source.startsWith('schema:')) return tr(isEn, 'audit.badge.verifiedSchema');
+    return tr(isEn, 'audit.badge.verifiedEvidence');
 }
 
 function splitTopLevelComma(input: string): string[] {
@@ -449,35 +452,40 @@ function extractRevisionSpecRows(
         if (!value) continue;
 
         let status: AuditStatus = 'assumed';
-        let badge = isEn ? 'Assumed' : '模型假设';
+        let badge = tr(isEn, 'audit.badge.assumed');
         if (field.status === 'request') {
             status = 'verified';
-            badge = isEn ? 'Verified · Request' : '已核实 · 题面';
+            badge = tr(isEn, 'audit.badge.verifiedRequest');
         } else if (field.status === 'evidence') {
             status = 'verified';
             badge = badgeFromEvidenceSource(citeSource, isEn);
         } else if (field.status === 'equivalent') {
             status = 'verified';
-            badge = isEn ? 'Verified · Equivalent' : '已核实 · 探针等价';
+            badge = tr(isEn, 'audit.badge.verifiedEquivalent');
         } else if (field.status === 'decided') {
             if (field.verified === true) {
                 status = 'verified';
                 badge = citeSource
                     ? badgeFromEvidenceSource(citeSource, isEn)
-                    : (isEn ? 'Verified' : '已核实');
+                    : tr(isEn, 'audit.badge.verified');
             } else {
                 status = 'assumed';
-                badge = isEn ? 'Assumed Decision' : '模型假设';
+                badge = tr(isEn, 'audit.badge.assumedDecision');
             }
         } else if (field.status === 'open') {
             status = 'assumed';
-            badge = isEn ? 'Pending' : '待确认';
+            badge = tr(isEn, 'audit.badge.pending');
         }
 
         const citation = citeSource
-            ? `${formatCitationSource(citeSource, isEn)}${citeQuote ? `：${citeQuote}` : ''}`
+            ? (citeQuote
+                ? formatTemplate(tr(isEn, 'audit.cite.sourceQuote'), {
+                    source: formatCitationSource(citeSource, isEn),
+                    quote: citeQuote,
+                })
+                : formatCitationSource(citeSource, isEn))
             : requestQuote
-                ? `${isEn ? 'Request' : '题面'}：“${requestQuote}”`
+                ? tr(isEn, 'audit.cite.requestQuote').replace('{quote}', () => requestQuote)
                 : typeof field.rationale === 'string' && field.rationale.trim()
                     ? field.rationale.trim()
                     : undefined;
@@ -509,7 +517,7 @@ function extractFlatSubmittedSpecRows(
                 label: specPathLabel(path, isEn),
                 value: formatSpecFieldValue(path, raw),
                 status: 'assumed',
-                badge: isEn ? 'Assumed' : '模型假设',
+                badge: tr(isEn, 'audit.badge.assumed'),
             });
             continue;
         }
@@ -525,12 +533,17 @@ function extractFlatSubmittedSpecRows(
 
         const status: AuditStatus = hasEvidence ? 'verified' : 'assumed';
         const badge = hasEvidence
-            ? (rec.basis === 'request' ? (isEn ? 'Verified · Request' : '已核实 · 题面') : badgeFromEvidenceSource(citeSource, isEn))
-            : (isEn ? 'Assumed' : '模型假设');
+            ? (rec.basis === 'request' ? tr(isEn, 'audit.badge.verifiedRequest') : badgeFromEvidenceSource(citeSource, isEn))
+            : tr(isEn, 'audit.badge.assumed');
         const citation = citeSource
-            ? `${formatCitationSource(citeSource, isEn)}${citeQuote ? `：${citeQuote}` : ''}`
+            ? (citeQuote
+                ? formatTemplate(tr(isEn, 'audit.cite.sourceQuote'), {
+                    source: formatCitationSource(citeSource, isEn),
+                    quote: citeQuote,
+                })
+                : formatCitationSource(citeSource, isEn))
             : typeof rec.quote === 'string'
-                ? `“${rec.quote}”`
+                ? tr(isEn, 'audit.cite.quote').replace('{quote}', () => rec.quote as string)
                 : typeof rec.rationale === 'string'
                     ? rec.rationale
                     : undefined;
@@ -620,9 +633,7 @@ export function extractBasisAudit(tools: ToolData[], isEn: boolean): BasisAuditD
         ?? parseResultCandidateTable(queryTool?.result);
     const rowCountInfo = queryTool ? extractQueryRowCount(queryTool) : undefined;
     const rowCountText = rowCountInfo
-        ? (isEn
-            ? `${rowCountInfo.count}${rowCountInfo.truncated ? '+' : ''} rows`
-            : `返回 ${rowCountInfo.count}${rowCountInfo.truncated ? '+' : ''} 行`)
+        ? tr(isEn, 'audit.rows').replace('{count}', () => `${rowCountInfo.count}${rowCountInfo.truncated ? '+' : ''}`)
         : undefined;
 
     const publishTool = [...tools].reverse().find((item) => (
@@ -655,7 +666,7 @@ export function extractBasisAudit(tools: ToolData[], isEn: boolean): BasisAuditD
         typeof queryCandidateId !== 'string' || typeof publishedCandidateId !== 'string' || queryCandidateId === publishedCandidateId
     );
     const fanoutFinding = !queryPublished && queryFanout?.status === 'finding'
-        ? (isEn ? 'Potential join multiplicity fanout detected on primary source key.' : '检测到表连接存在潜在指标倍增（Fanout），请核对连接基数约束。')
+        ? tr(isEn, 'audit.fanoutFinding')
         : undefined;
 
     let specItems: AuditSpecRow[] = [];
@@ -670,20 +681,20 @@ export function extractBasisAudit(tools: ToolData[], isEn: boolean): BasisAuditD
 
         const popParts: string[] = [];
         if (sqlAudit.tables.length > 0) {
-            popParts.push(`${isEn ? 'Source' : '数据来源'}：${sqlAudit.tables.join(' ⋈ ')}`);
+            popParts.push(tr(isEn, 'audit.sql.source').replace('{tables}', () => sqlAudit.tables.join(' ⋈ ')));
         }
         if (sqlAudit.entityFilters.length > 0) {
-            popParts.push(`${isEn ? 'Filter' : '资格筛选'}：${sqlAudit.entityFilters.join(' AND ')}`);
+            popParts.push(tr(isEn, 'audit.sql.filter').replace('{filters}', () => sqlAudit.entityFilters.join(' AND ')));
         }
         if (popParts.length > 0) {
             specItems.push({
                 path: 'population.source',
-                label: isEn ? 'Population' : '统计总体',
+                label: tr(isEn, 'audit.sql.population'),
                 value: popParts.join('\n'),
                 status: searchDoc ? 'verified' : 'assumed',
                 badge: searchDoc
-                    ? (isEn ? 'Verified · Doc' : '已核实 · 文档')
-                    : (isEn ? 'Assumed' : '模型假设'),
+                    ? tr(isEn, 'audit.badge.verifiedDoc')
+                    : tr(isEn, 'audit.badge.assumed'),
                 citation: searchDoc?.excerpt,
             });
         }
@@ -691,23 +702,23 @@ export function extractBasisAudit(tools: ToolData[], isEn: boolean): BasisAuditD
         if (sqlAudit.timeFilters.length > 0) {
             specItems.push({
                 path: 'population.time',
-                label: isEn ? 'Time Window' : '时间范围',
+                label: tr(isEn, 'audit.sql.timeWindow'),
                 value: sqlAudit.timeFilters.join(' AND '),
                 // Read off model-written SQL only — nothing checked it against the request.
                 status: 'assumed',
-                badge: isEn ? 'Assumed · From SQL' : '模型假设 · 取自 SQL',
+                badge: tr(isEn, 'audit.badge.assumedFromSql'),
             });
         }
 
         if (sqlAudit.measureExpressions.length > 0) {
             specItems.push({
                 path: 'measure.formula',
-                label: isEn ? 'Measure' : '度量公式',
+                label: tr(isEn, 'audit.sql.measure'),
                 value: sqlAudit.measureExpressions.join('\n'),
                 status: schemaDoc ? 'verified' : 'assumed',
                 badge: schemaDoc
-                    ? (isEn ? 'Verified · Schema' : '已核实 · 表结构')
-                    : (isEn ? 'Assumed' : '模型假设'),
+                    ? tr(isEn, 'audit.badge.verifiedSchema')
+                    : tr(isEn, 'audit.badge.assumed'),
                 citation: schemaDoc ? `${schemaDoc.source}${schemaDoc.excerpt ? ` · ${schemaDoc.excerpt}` : ''}` : undefined,
             });
         }
@@ -715,12 +726,12 @@ export function extractBasisAudit(tools: ToolData[], isEn: boolean): BasisAuditD
         if (sqlAudit.groupBy) {
             specItems.push({
                 path: 'grouping',
-                label: isEn ? 'Grouping' : '分组粒度',
+                label: tr(isEn, 'audit.sql.grouping'),
                 value: sqlAudit.groupBy,
                 status: searchDoc ? 'verified' : 'assumed',
                 badge: searchDoc
-                    ? (isEn ? 'Verified · Doc' : '已核实 · 文档')
-                    : (isEn ? 'Assumed · From SQL' : '模型假设 · 取自 SQL'),
+                    ? tr(isEn, 'audit.badge.verifiedDoc')
+                    : tr(isEn, 'audit.badge.assumedFromSql'),
             });
         }
     }
@@ -767,8 +778,10 @@ function parseDisclosureNotes(value: unknown): DisclosureNote[] {
 }
 
 function listPeriods(periods: readonly string[], isEn: boolean): string {
-    const shown = periods.slice(0, 3).join(isEn ? ', ' : '、');
-    return periods.length > 3 ? `${shown}${isEn ? ` and ${periods.length - 3} more` : ` 等 ${periods.length} 个期间`}` : shown;
+    const shown = periods.slice(0, 3).join(tr(isEn, 'audit.listSep'));
+    return periods.length > 3
+        ? `${shown}${tr(isEn, 'audit.periodMore').replace('{count}', () => String(isEn ? periods.length - 3 : periods.length))}`
+        : shown;
 }
 
 /**
@@ -777,41 +790,42 @@ function listPeriods(periods: readonly string[], isEn: boolean): string {
  * Returns undefined for a note the Spec tree already shows as a badge.
  */
 export function disclosureNoteText(note: DisclosureNote, isEn: boolean, withFields: boolean): string | undefined {
-    const fields = note.paths.map((path) => specPathLabel(path, isEn)).join(isEn ? ', ' : '、');
-    const on = (text: string) => (withFields && fields ? `${fields}${isEn ? ': ' : '：'}${text}` : text);
+    const fields = note.paths.map((path) => specPathLabel(path, isEn)).join(tr(isEn, 'audit.listSep'));
+    const on = (text: string) => (withFields && fields
+        ? formatTemplate(tr(isEn, 'audit.note.withFields'), { fields, text })
+        : text);
     switch (note.kind) {
         case 'assumed':
-            return withFields ? on(isEn ? 'assumed by the model, not confirmed by a document' : '模型假设，没有文档证实') : undefined;
+            return withFields ? on(tr(isEn, 'audit.note.assumed')) : undefined;
         case 'decided':
-            return on(isEn ? 'several readings were possible; the literal one was taken' : '存在多种理解，按字面选了一种');
+            return on(tr(isEn, 'audit.note.decided'));
         case 'deviation':
-            return on(isEn
-                ? `differs from the report's shared definition${note.detail ? ` (${note.detail})` : ''}`
-                : `与报告的共享口径不同${note.detail ? `（${note.detail}）` : ''}`);
+            return on(tr(isEn, 'audit.note.deviation').replace(
+                '{detail}',
+                () => (note.detail ? tr(isEn, 'audit.note.deviationDetail').replace('{detail}', () => note.detail!) : ''),
+            ));
         case 'parent_superseded':
-            return isEn
-                ? "The report's definition has changed; this chart still uses the earlier one."
-                : '报告口径已修改，这张图仍按修改前的口径计算。';
+            return tr(isEn, 'audit.note.parentSuperseded');
         case 'join_fanout':
-            return on(isEn ? 'joined rows may be counted more than once' : '表连接后可能重复计数');
+            return on(tr(isEn, 'audit.note.joinFanout'));
         case 'join_fanout_unknown':
-            return on(isEn ? 'could not fully check whether joins double-count' : '未能完整检查表连接是否重复计数');
+            return on(tr(isEn, 'audit.note.joinFanoutUnknown'));
         case 'realization_conflict':
             return note.paths.length > 0
-                ? on(isEn ? 'the SQL may not follow this definition' : 'SQL 可能没有按这条口径执行')
-                : (isEn ? 'The SQL may not fully follow the agreed definition.' : 'SQL 可能没有完全按已定口径执行。');
+                ? on(tr(isEn, 'audit.note.realizationConflict'))
+                : tr(isEn, 'audit.note.realizationConflictGeneral');
         case 'entity_identity':
-            return on(isEn ? 'source rows do not map one-to-one to the counted entity' : '来源表的行与统计对象不是一一对应');
+            return on(tr(isEn, 'audit.note.entityIdentity'));
         case 'calendar_coverage':
             return on(note.periods && note.periods.length > 0
-                ? (isEn ? `no data in ${listPeriods(note.periods, true)}` : `${listPeriods(note.periods, false)} 没有数据`)
-                : (isEn ? 'some periods have no data' : '部分期间没有数据'));
+                ? tr(isEn, 'audit.note.calendarCoveragePeriods').replace('{periods}', () => listPeriods(note.periods!, isEn))
+                : tr(isEn, 'audit.note.calendarCoverageSome'));
         case 'result_domain':
-            return on(isEn ? 'the values may not fit this measure (e.g. a fraction where a percentage is defined)' : '结果数值可能与度量口径的取值范围不符');
+            return on(tr(isEn, 'audit.note.resultDomain'));
         case 'physical_candidates':
-            return on(isEn ? 'the table has several candidate columns; the one used was assumed' : '来源表有多个同类候选列，所用的一列为假定');
+            return on(tr(isEn, 'audit.note.physicalCandidates'));
         case 'data_falsification':
-            return isEn ? 'A check against the data found the SQL may not answer as intended.' : '与数据核对发现 SQL 可能没有按预期作答。';
+            return tr(isEn, 'audit.note.dataFalsification');
         default:
             return undefined;
     }
@@ -838,8 +852,10 @@ export function formatNotesHeadline(notes: readonly DisclosureNote[], isEn: bool
         ...extra,
     ])];
     if (lines.length === 0) return undefined;
-    const shown = lines.slice(0, max).join(isEn ? '; ' : '；');
-    return lines.length > max ? `${shown}${isEn ? `; ${lines.length - max} more` : `；另有 ${lines.length - max} 项`}` : shown;
+    const shown = lines.slice(0, max).join(tr(isEn, 'audit.headlineSep'));
+    return lines.length > max
+        ? `${shown}${tr(isEn, 'audit.headlineMore').replace('{count}', () => String(lines.length - max))}`
+        : shown;
 }
 
 /** How many clauses the notes say were assumed by the model. */

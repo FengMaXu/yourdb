@@ -11,7 +11,7 @@ import React from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { Download, Eye } from 'lucide-react';
-import { useLanguage } from '../context/LanguageContext';
+import { translate, useLanguage } from '../context/LanguageContext';
 import { usePreview } from '../context/PreviewContext';
 import {
     isInternalApiPath,
@@ -81,8 +81,8 @@ function renderFileActions(
     const fileType = getFileTypeFromPath(filePath);
     const canPreview = PREVIEWABLE_FILE_TYPES.has(fileType);
     const title = getFileTitle(filePath, children);
-    const previewLabel = t?.('widgets.preview') || '查看';
-    const downloadLabel = t?.('widgets.download') || '下载';
+    const previewLabel = t?.('widgets.preview') || translate('zh', 'widgets.preview');
+    const downloadLabel = t?.('widgets.download') || translate('zh', 'widgets.download');
     const triggerDownload = (event: React.MouseEvent<HTMLElement>) => {
         event.preventDefault();
         const link = document.createElement('a');
