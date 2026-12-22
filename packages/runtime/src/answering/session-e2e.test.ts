@@ -22,7 +22,7 @@ const spec = {
   "population.conditions": "n/a",
   "population.time": "n/a",
   "measure.formula": { op: "count", of: "orders" },
-  "measure.countGrain": "one row per order",
+  "measure.countGrain": { grain: "row", note: "one row per order" },
   grouping: "n/a",
   selection: "n/a",
   output: { rowMode: "scalar", rowCount: 1 },
@@ -50,7 +50,8 @@ describe("Pi Session Answering production seam", () => {
       const recovered = await reconstructed.inspect({ taskId: begun.taskId }, context("inspect-1"));
       expect(recovered.publication).toEqual(receipt);
       expect(receipt.resultRef).toBe(candidate.artifact.resultRef);
-      expect(receipt.publicRef).toBe(`/api/runtime/publications/${receipt.receiptId}?session_id=session-1`);
+      // Without a transport route the reference is an opaque handle (the Session Host injects its route).
+      expect(receipt.publicRef).toBe(`publication:${receipt.receiptId}`);
       const encoded = await results.encodeCsv(receipt.resultRef, context("read-published"));
       expect(encoded.content).toBe("count\n1\n");
       expect(receipt.presentationContentHash).toBe(encoded.contentHash);
