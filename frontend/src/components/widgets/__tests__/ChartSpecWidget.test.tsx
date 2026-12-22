@@ -21,9 +21,20 @@ vi.mock('@data-agent/charts', async (importOriginal) => {
     };
 });
 
-vi.mock('echarts', () => ({
+vi.mock('echarts/core', () => ({
+    use: vi.fn(),
     init: initMock,
 }));
+vi.mock('echarts/charts', () => ({
+    BarChart: {}, BoxplotChart: {}, FunnelChart: {}, HeatmapChart: {}, LineChart: {},
+    PieChart: {}, SankeyChart: {}, ScatterChart: {}, SunburstChart: {}, TreemapChart: {},
+}));
+vi.mock('echarts/components', () => ({
+    AriaComponent: {}, DataZoomComponent: {}, GraphicComponent: {}, GridComponent: {}, LegendComponent: {},
+    MarkAreaComponent: {}, MarkLineComponent: {}, TooltipComponent: {}, VisualMapComponent: {},
+}));
+vi.mock('echarts/features', () => ({ LegacyGridContainLabel: {} }));
+vi.mock('echarts/renderers', () => ({ CanvasRenderer: {} }));
 
 vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
 
