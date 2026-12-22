@@ -159,4 +159,51 @@ describe('PluginsPanel MCP presets', () => {
             headers: { Authorization: 'Bearer tok' },
         });
     });
+
+    it('preserves empty-string positional arguments when editing structured rows and removes them only on explicit deletion', async () => {
+        render(<PluginsPanel tab="MCP" />);
+        await screen.findByText('企查查');
+        fireEvent.click(screen.getAllByRole('tab')[1]!);
+        fireEvent.click(await screen.findByRole('button', { name: /mine/ }));
+
+        // Switch to stdio and enter ["one","","three"] in Raw JSON mode.
+        fireEvent.click(screen.getByRole('radio', { name: /stdio/ }));
+        const rawToggle = screen.getByRole('switch', { name: '原始 JSON' });
+        fireEvent.click(rawToggle);
+        fireEvent.change(screen.getByLabelText('启动参数'), { target: { value: '["one","","three"]' } });
+
+        // Switch back to Structured mode, edit only the first argument to -y, and add an untouched placeholder row.
+        fireEvent.click(rawToggle);
+        expect((screen.getByLabelText('启动参数 1') as HTMLInputElement).value).toBe('one');
+        expect((screen.getByLabelText('启动参数 2') as HTMLInputElement).value).toBe('');
+        expect((screen.getByLabelText('启动参数 3') as HTMLInputElement).value).toBe('three');
+
+        fireEvent.change(screen.getByLabelText('启动参数 1'), { target: { value: '-y' } });
+        fireEvent.click(screen.getByRole('button', { name: '添加参数' }));
+
+        // Save: preserves ["-y", "", "three"] and excludes the untouched placeholder row.
+        api.getMcpConfigViaRuntime.mockResolvedValueOnce({
+            servers: [database, qcc, { ...custom, transport: 'stdio', args: ['-y', '', 'three'] }],
+        });
+        fireEvent.click(screen.getByRole('button', { name: /保存|Save/ }));
+        await waitFor(() => expect(api.saveMcpConfigViaRuntime).toHaveBeenCalledTimes(1));
+        const firstSave = api.saveMcpConfigViaRuntime.mock.calls[0]![0] as { servers: Array<Record<string, unknown>> };
+        expect(firstSave.servers[1]).toMatchObject({
+            name: 'mine',
+            transport: 'stdio',
+            args: ['-y', '', 'three'],
+        });
+
+        // Explicitly delete the empty-string second row and save again.
+        const removeButtons = screen.getAllByRole('button', { name: '删除该行' });
+        fireEvent.click(removeButtons[1]!);
+        fireEvent.click(screen.getByRole('button', { name: /保存|Save/ }));
+        await waitFor(() => expect(api.saveMcpConfigViaRuntime).toHaveBeenCalledTimes(2));
+        const secondSave = api.saveMcpConfigViaRuntime.mock.calls[1]![0] as { servers: Array<Record<string, unknown>> };
+        expect(secondSave.servers[1]).toMatchObject({
+            name: 'mine',
+            transport: 'stdio',
+            args: ['-y', 'three'],
+        });
+    });
 });

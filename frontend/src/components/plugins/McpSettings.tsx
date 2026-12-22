@@ -260,22 +260,31 @@ const ChoiceField: React.FC<{ field: MCPPresetField; server: MCPServerConfig; in
     );
 };
 
+interface ArgRow {
+    value: string;
+    isPlaceholder: boolean;
+}
+
 interface KeyValueRow {
     key: string;
     value: string;
 }
 
-function parseArgsRows(server: MCPServerConfig): { ok: true; rows: string[] } | { ok: false } {
+function parseArgsRows(server: MCPServerConfig): { ok: true; rows: ArgRow[] } | { ok: false } {
     if (server.args_input?.trim()) {
         try {
             const parsed = JSON.parse(server.args_input);
             if (!Array.isArray(parsed) || parsed.some((item) => typeof item !== 'string')) return { ok: false };
-            return { ok: true, rows: parsed };
+            return { ok: true, rows: parsed.map((value) => ({ value, isPlaceholder: false })) };
         } catch {
             return { ok: false };
         }
     }
-    return { ok: true, rows: [...(server.args || [])] };
+    return { ok: true, rows: (server.args || []).map((value) => ({ value, isPlaceholder: false })) };
+}
+
+function serializeArgsRows(rows: ArgRow[]): string {
+    return JSON.stringify(rows.filter((row) => !row.isPlaceholder).map((row) => row.value));
 }
 
 function parseKeyValueRows(raw?: string): { ok: true; rows: KeyValueRow[] } | { ok: false } {
@@ -309,7 +318,7 @@ const CustomForm: React.FC<{ server: MCPServerConfig; index: number; onField: Mc
     const [advancedOpen, setAdvancedOpen] = useState(false);
     const [rawJsonMode, setRawJsonMode] = useState(false);
     const [rawJsonError, setRawJsonError] = useState<string | null>(null);
-    const [argRows, setArgRows] = useState<string[]>(() => {
+    const [argRows, setArgRows] = useState<ArgRow[]>(() => {
         const parsed = parseArgsRows(server);
         return parsed.ok ? parsed.rows : [];
     });
@@ -324,10 +333,9 @@ const CustomForm: React.FC<{ server: MCPServerConfig; index: number; onField: Mc
 
     const stdio = server.transport === 'stdio';
 
-    const syncArgs = (nextRows: string[]) => {
+    const syncArgs = (nextRows: ArgRow[]) => {
         setArgRows(nextRows);
-        const cleaned = nextRows.filter((item) => item.trim().length > 0);
-        onField(index, 'args_input', JSON.stringify(cleaned));
+        onField(index, 'args_input', serializeArgsRows(nextRows));
     };
 
     const syncKeyValues = (field: 'env_input' | 'headers_input', nextRows: KeyValueRow[]) => {
@@ -522,9 +530,9 @@ const CustomForm: React.FC<{ server: MCPServerConfig; index: number; onField: Mc
                                                 <Input
                                                     aria-label={`${t('plugins.arguments')} ${rowIndex + 1}`}
                                                     className={cn(MCP_INPUT, MCP_CODE)}
-                                                    value={arg}
+                                                    value={arg.value}
                                                     onChange={(e) => {
-                                                        const next = argRows.map((item, i) => i === rowIndex ? e.target.value : item);
+                                                        const next = argRows.map((item, i) => i === rowIndex ? { value: e.target.value, isPlaceholder: false } : item);
                                                         syncArgs(next);
                                                     }}
                                                     placeholder={t('plugins.argumentPlaceholder')}
@@ -543,7 +551,7 @@ const CustomForm: React.FC<{ server: MCPServerConfig; index: number; onField: Mc
                                     )}
                                     <button
                                         type="button"
-                                        onClick={() => syncArgs([...argRows, ''])}
+                                        onClick={() => syncArgs([...argRows, { value: '', isPlaceholder: true }])}
                                         className={cn('inline-flex w-fit cursor-pointer items-center gap-1.5 rounded-lg border border-border bg-paper px-2.5 py-1.5 text-[0.78rem] font-medium text-body transition-colors hover:border-border-strong hover:bg-hover hover:text-foreground', BRAND_FOCUS)}
                                     >
                                         <Plus className="size-3.5" aria-hidden="true" />
