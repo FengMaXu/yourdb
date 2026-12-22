@@ -79,8 +79,9 @@ vi.mock('../../api/runtime-client', () => ({
     deleteSessionViaRuntime: vi.fn(),
     deleteTaskViaRuntime: vi.fn(),
     getConfigViaRuntime: vi.fn(async () => ({
-        llm: { configured: true, provider: 'openai', model: 'gpt-4o' },
-        database: { configured: true, dialect: 'sqlite', path: ':memory:' },
+        api_key: 'test-key',
+        driver: 'sqlite',
+        database: ':memory:',
     })),
     getRuntimeClient: vi.fn(() => ({ dispatch: vi.fn() })),
     getSessionStateViaRuntime: vi.fn(async () => ({
@@ -103,7 +104,7 @@ vi.mock('../../api/runtime-client', () => ({
     steerAgentViaRuntime: vi.fn(async () => undefined),
     stopAgentViaRuntime: vi.fn(async () => undefined),
     subscribeRuntimeEvents: vi.fn(() => () => undefined),
-    testDbViaRuntime: vi.fn(async () => ({ ok: true })),
+    testDbViaRuntime: vi.fn(async () => ({ success: true })),
 }));
 
 vi.mock('../../hooks/useAuth', () => ({
@@ -316,6 +317,7 @@ describe('ChatArea performance & render isolation', () => {
 
         await waitFor(() => {
             expect(screen.getByText(/Historical \*\*answer\*\* 20/i)).toBeInTheDocument();
+            expect(screen.getByRole('textbox')).toBeEnabled();
         });
 
         vi.useFakeTimers();
@@ -372,7 +374,7 @@ describe('ChatArea performance & render isolation', () => {
         renderShell();
 
         await waitFor(() => {
-            expect(screen.getByRole('textbox')).toBeInTheDocument();
+            expect(screen.getByRole('textbox')).toBeEnabled();
         });
 
         const detailsButton = screen.getByRole('button', { name: /打开详细信息|Open details/i });

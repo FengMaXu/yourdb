@@ -1,33 +1,7 @@
 import React from 'react';
-import { Loader2 } from 'lucide-react';
-import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 
-/** Inputs on the MCP pages: 40px, the stone hairline, the brand focus ring. */
-export const MCP_INPUT = 'h-10 rounded-lg border-input bg-white px-3 text-sm text-foreground md:text-sm placeholder:text-faint hover:border-border-strong focus-visible:border-brand focus-visible:ring-4 focus-visible:ring-brand/15';
 export const MCP_CODE = 'font-mono text-[0.8rem] md:text-[0.8rem]';
-const FOCUS = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand focus-visible:ring-0 focus-visible:border-transparent';
-
-/** A footer or card action: outlined, or ink for the primary one; shows a spinner while busy. */
-export function McpButton({ primary = false, busy = false, className, children, ...props }: React.ComponentProps<typeof Button> & { primary?: boolean; busy?: boolean }) {
-    return (
-        <Button
-            variant={primary ? 'default' : 'outline'}
-            className={cn(
-                'h-[34px] gap-1.5 rounded-md px-4 text-[0.85rem] font-semibold active:not-disabled:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-55',
-                primary
-                    ? 'border-foreground bg-foreground text-white shadow-[0_1px_2px_rgba(28,25,23,0.2),inset_0_1px_0_rgba(255,255,255,0.08)] hover:border-primary-hover hover:bg-primary-hover'
-                    : 'border-input bg-white text-foreground shadow-[0_1px_1px_rgba(28,25,23,0.03)] hover:border-border-strong hover:bg-paper',
-                FOCUS,
-                className,
-            )}
-            {...props}
-        >
-            {busy && <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />}
-            {children}
-        </Button>
-    );
-}
 
 /** A status pill: a dot and a label in the status colours; a live one's dot breathes. */
 export function McpStatus({ label, fg, bg, live }: { label: string; fg: string; bg: string; live?: boolean }) {
@@ -59,7 +33,7 @@ export function McpIconTile({ off = false, children }: { off?: boolean; children
         <span
             className={cn(
                 'grid size-10 flex-none place-items-center rounded-lg transition-colors [&_svg]:size-[18px]',
-                off ? 'bg-muted text-faint shadow-[inset_0_0_0_1px_var(--border)]' : 'bg-brand-soft text-brand shadow-[inset_0_0_0_1px_rgba(194,65,12,0.08)]',
+                off ? 'bg-muted text-faint shadow-[inset_0_0_0_1px_var(--border)]' : 'bg-brand-soft text-brand shadow-[var(--shadow-icon-tile)]',
             )}
             aria-hidden="true"
         >

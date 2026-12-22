@@ -15,6 +15,8 @@ export interface Readiness {
     readonly database: StepState;
     /** Why the saved database did not connect; absent when none is configured yet. */
     readonly databaseProblem?: string;
+    /** Plain-language name of the active database (without protocol prefixes), when ready. */
+    readonly databaseLabel?: string;
     /** True when the connected database is the built-in sample, so the chat page can introduce it. */
     readonly usingSample: boolean;
     /** How many steps are still missing. */
@@ -65,7 +67,27 @@ function isSampleDatabase(config: Record<string, unknown>): boolean {
         && config.database.replace(/\\/g, '/').split('/').pop() === SAMPLE_DATABASE_FILE;
 }
 
-type DatabaseCheck = { state: StepState; problem?: string; sample?: boolean };
+/** Extracts a plain-language database label without protocol prefixes or raw file paths. */
+export function formatDatabaseLabel(config: Record<string, unknown>): string | undefined {
+    if (isSampleDatabase(config)) return 'Sample sales data';
+    const rawDb = typeof config.database === 'string' ? config.database.trim() : '';
+    const strippedDb = rawDb.replace(/^[a-zA-Z][a-zA-Z0-9+.-]*:\/{2,3}/, '').trim();
+    if (config.driver === 'sqlite') {
+        if (!strippedDb) return undefined;
+        const base = strippedDb.replace(/\\/g, '/').split('/').filter(Boolean).pop() ?? '';
+        const stem = base.replace(/\.(sqlite3?|db)$/i, '').trim();
+        return stem || base || undefined;
+    }
+    if (strippedDb) {
+        const segment = strippedDb.replace(/\\/g, '/').split('/').filter(Boolean).pop() ?? strippedDb;
+        return segment.trim() || undefined;
+    }
+    const rawHost = typeof config.host === 'string' ? config.host.trim() : '';
+    const strippedHost = rawHost.replace(/^[a-zA-Z][a-zA-Z0-9+.-]*:\/{2,3}/, '').trim();
+    return strippedHost || undefined;
+}
+
+type DatabaseCheck = { state: StepState; problem?: string; sample?: boolean; label?: string };
 
 /** A saved connection counts only when it actually answers; an untouched form is not one. */
 async function readDatabase(config: Record<string, unknown>): Promise<DatabaseCheck> {
@@ -79,7 +101,9 @@ async function readDatabase(config: Record<string, unknown>): Promise<DatabaseCh
         password: config.password,
         database: config.database,
     });
-    return result.success ? { state: 'ready', sample: isSampleDatabase(config) } : { state: 'missing', problem: result.message };
+    return result.success
+        ? { state: 'ready', sample: isSampleDatabase(config), label: formatDatabaseLabel(config) }
+        : { state: 'missing', problem: result.message };
 }
 
 export function ReadinessProvider({ children, onOpenSettings, modelMissingSignal }: {
@@ -141,6 +165,7 @@ export function ReadinessProvider({ children, onOpenSettings, modelMissingSignal
             model,
             database: database.state,
             ...(database.problem ? { databaseProblem: database.problem } : {}),
+            ...(database.state === 'ready' && database.label ? { databaseLabel: database.label } : {}),
             usingSample: database.state === 'ready' && database.sample === true,
             remaining,
             ready: model === 'ready' && database.state === 'ready',

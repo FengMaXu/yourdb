@@ -15,12 +15,14 @@ export function sendButton(state: 'idle' | 'ready' | 'stop', size = 'size-9 roun
 export interface ChatComposerHandle {
     setDraft: (value: string, options?: { focus?: boolean }) => void;
     clear: () => void;
+    focus: () => void;
 }
 
 interface ChatComposerProps {
     isStreaming: boolean;
     isUploading: boolean;
-    mainComposerLocked: boolean;
+    clarificationLocked: boolean;
+    setupLocked: boolean;
     onSend: (content: string) => void | Promise<void>;
     onStop: () => void | Promise<void>;
     onUploadFiles: (files: File[]) => void | Promise<void>;
@@ -29,7 +31,8 @@ interface ChatComposerProps {
 const ChatComposerInner = forwardRef<ChatComposerHandle, ChatComposerProps>(({
     isStreaming,
     isUploading,
-    mainComposerLocked,
+    clarificationLocked,
+    setupLocked,
     onSend,
     onStop,
     onUploadFiles,
@@ -38,6 +41,7 @@ const ChatComposerInner = forwardRef<ChatComposerHandle, ChatComposerProps>(({
     const [inputValue, setInputValue] = useState('');
     const textareaRef = useRef<HTMLTextAreaElement>(null);
     const fileInputRef = useRef<HTMLInputElement>(null);
+    const mainComposerLocked = clarificationLocked || setupLocked;
 
     useImperativeHandle(ref, () => ({
         setDraft(value: string, options?: { focus?: boolean }) {
@@ -48,6 +52,9 @@ const ChatComposerInner = forwardRef<ChatComposerHandle, ChatComposerProps>(({
         },
         clear() {
             setInputValue('');
+        },
+        focus() {
+            textareaRef.current?.focus();
         },
     }), []);
 
@@ -97,7 +104,7 @@ const ChatComposerInner = forwardRef<ChatComposerHandle, ChatComposerProps>(({
     };
 
     return (
-        <div className="relative flex min-h-14 items-end gap-2 rounded-[20px] border border-border bg-background px-3 py-2 shadow-none transition-[border-color,box-shadow,transform] focus-within:border-[rgba(194,65,12,0.36)] focus-within:shadow-[var(--shadow-ring)] motion-reduce:transition-none">
+        <div className={`relative flex min-h-14 items-end gap-2 rounded-xl border border-border px-3 py-2 shadow-none transition-[border-color,box-shadow,transform] focus-within:border-brand/36 focus-within:shadow-[var(--shadow-ring)] motion-reduce:transition-none ${setupLocked ? 'cursor-not-allowed bg-muted/70' : 'bg-background'}`}>
             <input
                 ref={fileInputRef}
                 type="file"
@@ -107,7 +114,7 @@ const ChatComposerInner = forwardRef<ChatComposerHandle, ChatComposerProps>(({
             />
             <button
                 type="button"
-                className="inline-flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-xl border-0 bg-transparent text-muted-foreground transition-[background-color,color,box-shadow,transform] disabled:cursor-not-allowed disabled:opacity-58 enabled:active:scale-[0.97] motion-reduce:transition-none motion-reduce:enabled:active:scale-100 pointer-fine:enabled:hover:bg-[rgba(120,53,15,0.07)] pointer-fine:enabled:hover:text-foreground"
+                className="inline-flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-xl border-0 bg-transparent text-muted-foreground transition-[background-color,color,box-shadow,transform] disabled:cursor-not-allowed disabled:opacity-58 enabled:active:scale-[0.97] motion-reduce:transition-none motion-reduce:enabled:active:scale-100 pointer-fine:enabled:hover:bg-warm-tint-subtle pointer-fine:enabled:hover:text-foreground"
                 onClick={handleUploadClick}
                 disabled={isUploading || isStreaming || mainComposerLocked}
                 title={t('chat.uploadTooltip')}
@@ -118,7 +125,8 @@ const ChatComposerInner = forwardRef<ChatComposerHandle, ChatComposerProps>(({
             <textarea
                 ref={textareaRef}
                 className="max-h-40 min-h-10 flex-1 resize-none overflow-y-auto border-0 bg-transparent px-1 py-2 text-[15px] leading-normal wrap-anywhere whitespace-pre-wrap text-foreground outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:opacity-60"
-                placeholder={mainComposerLocked ? t('chat.clarificationLockedPlaceholder') : isStreaming ? (t('chat.steerPlaceholder') || '执行中补充说明...') : t('chat.placeholder')}
+                aria-label={t('chat.composerLabel')}
+                placeholder={clarificationLocked ? t('chat.clarificationLockedPlaceholder') : setupLocked ? t('chat.setupLockedPlaceholder') : isStreaming ? t('chat.steerPlaceholder') : t('chat.placeholder')}
                 value={inputValue}
                 onChange={(e) => setInputValue(e.target.value)}
                 onKeyDown={handleKeyDown}

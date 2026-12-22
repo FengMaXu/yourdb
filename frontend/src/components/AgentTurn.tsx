@@ -7,6 +7,7 @@ import { formatDuration, splitTurn, type TraceStep, type TurnAgentLike } from '.
 import AgentOrbitIcon from './AgentOrbitIcon';
 import AgentMarkdown from './AgentMarkdown';
 import BasisDisclosureFooter from './common/BasisDisclosureFooter';
+import ErrorBoundary from './common/ErrorBoundary';
 import WidgetRenderer from './widgets/WidgetRenderer';
 import SubagentProgressLines from './SubagentProgressLines';
 import { Check, ChevronRight, Copy, RotateCcw } from 'lucide-react';
@@ -166,6 +167,9 @@ function AgentTurn<A extends TurnAgentMessage>({ agents, turnKey, running, start
     const assumedCount = turnAudit.publicationReceipt
         ? countAssumedPaths(turnAudit.publicationReceipt.notes)
         : turnAudit.specItems.filter((item) => item.status === 'assumed').length;
+    const assumedClauses = turnAudit.specItems
+        .filter((item) => item.status === 'assumed')
+        .map((item) => item.label);
 
     const renderStep = (step: TraceStep<A>, index: number) => {
         const live = running && index === visibleSteps.length - 1;
@@ -188,7 +192,9 @@ function AgentTurn<A extends TurnAgentMessage>({ agents, turnKey, running, start
                 <li key={step.key} className={STEP}>
                     {/* The note's own tight spacing outranks the document spacing ([&&…] doubles the class). */}
                     <div className={`py-0.5 pr-2 pl-[21px] text-[0.86rem] leading-[1.65] text-body [&&_:is(ol,p,ul)]:mt-0 [&&_:is(ol,p,ul)]:mb-1 ${MARKDOWN_DOCUMENT}`}>
-                        <AgentMarkdown currentSessionId={currentSessionId}>{step.text}</AgentMarkdown>
+                        <ErrorBoundary level="widget" resetKeys={[step.key, step.text]}>
+                            <AgentMarkdown currentSessionId={currentSessionId}>{step.text}</AgentMarkdown>
+                        </ErrorBoundary>
                     </div>
                 </li>
             );
@@ -253,7 +259,9 @@ function AgentTurn<A extends TurnAgentMessage>({ agents, turnKey, running, start
 
                 {answerBody && (
                     <div className={`${AGENT_BODY} animate-trace-in [animation-duration:320ms] motion-reduce:animate-none ${MARKDOWN_ANSWER}`}>
-                        <AgentMarkdown currentSessionId={currentSessionId}>{answerBody}</AgentMarkdown>
+                        <ErrorBoundary level="widget" resetKeys={[turnKey, answerBody]}>
+                            <AgentMarkdown currentSessionId={currentSessionId}>{answerBody}</AgentMarkdown>
+                        </ErrorBoundary>
                     </div>
                 )}
 
@@ -265,6 +273,7 @@ function AgentTurn<A extends TurnAgentMessage>({ agents, turnKey, running, start
                     <BasisDisclosureFooter
                         disclosure={footerDisclosure}
                         assumedCount={assumedCount}
+                        assumedClauses={assumedClauses}
                         onOpenAudit={onOpenToolPanel ? () => onOpenToolPanel({ turnKey, messageId: lastAgent?.messageId, tab: 'basis' }) : undefined}
                         verified={turnVerified}
                     />
