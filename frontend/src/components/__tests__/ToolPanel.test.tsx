@@ -133,14 +133,27 @@ describe('ToolPanel Basis & Audit Drawer', () => {
             </LanguageProvider>,
         );
 
-        // Default tab shows structured Answer Spec Tree clauses across set_answer_spec revisions.
-        expect(screen.getByText('Answer Spec 口径树')).toBeInTheDocument();
-        expect(screen.getByText('population.entity')).toBeInTheDocument();
-        expect(screen.getByText('population.conditions')).toBeInTheDocument();
-        expect(screen.getByText('measure.formula')).toBeInTheDocument();
+        // Default tab shows plain-language metric definitions with dot-paths hidden until Technical details is enabled.
+        expect(screen.getByText('指标口径')).toBeInTheDocument();
+        expect(screen.queryByText('Answer Spec 口径树')).not.toBeInTheDocument();
+        expect(screen.queryByText('population.entity')).not.toBeInTheDocument();
+        expect(screen.queryByText('population.conditions')).not.toBeInTheDocument();
+        expect(screen.queryByText('measure.formula')).not.toBeInTheDocument();
+        expect(screen.getByText('统计对象')).toBeInTheDocument();
+        expect(screen.getByText('筛选条件')).toBeInTheDocument();
+        expect(screen.getByText('度量公式')).toBeInTheDocument();
         expect(screen.getByText('已核实 · 文档')).toBeInTheDocument();
         expect(screen.getByText('模型假设')).toBeInTheDocument();
         expect(screen.getByText(/business-definitions：仅「已完成」订单计入销售统计/)).toBeInTheDocument();
+
+        // Toggling Technical details reveals monospace item.path dot-paths alongside readable labels.
+        const techToggle = screen.getByRole('switch', { name: '技术细节' });
+        expect(techToggle).toHaveAttribute('aria-checked', 'false');
+        fireEvent.click(techToggle);
+        expect(techToggle).toHaveAttribute('aria-checked', 'true');
+        expect(screen.getByText('population.entity')).toBeInTheDocument();
+        expect(screen.getByText('population.conditions')).toBeInTheDocument();
+        expect(screen.getByText('measure.formula')).toBeInTheDocument();
 
         // Disclosure items sit on the clause they concern, in business language; the model-facing
         // summary and check wording are not shown here.

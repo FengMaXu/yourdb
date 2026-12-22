@@ -5,6 +5,7 @@ import type { FieldMeta } from '@data-agent/contracts';
 import { useLanguage } from '../../context/LanguageContext';
 import { usePreview } from '../../context/PreviewContext';
 import { resolveWorkspaceDownloadUrl, resolveWorkspacePreviewUrl } from '../../utils/resolveInternalUrl';
+import ErrorBoundary from '../common/ErrorBoundary';
 import type { DisclosureNote } from '../tool-audit';
 import { ArrowDown, ArrowUp, ArrowUpDown, Check, Copy, Download, Eye, File, FileCode, FileSpreadsheet, FileText, Image } from 'lucide-react';
 
@@ -671,8 +672,8 @@ const FileLinkWidget: React.FC<FileLinkWidgetProps> = ({ widget, t, currentSessi
                             type="button"
                             className={FILE_ACTION_BUTTON}
                             onClick={() => openPreview(previewUrl, title || file_path || 'preview', normalizedFileType)}
-                            title={t('widgets.preview') || '查看'}
-                            aria-label={t('widgets.preview') || '查看'}
+                            title={t('widgets.preview')}
+                            aria-label={t('widgets.preview')}
                         >
                             <Eye size={15} strokeWidth={2} />
                         </button>
@@ -681,8 +682,8 @@ const FileLinkWidget: React.FC<FileLinkWidgetProps> = ({ widget, t, currentSessi
                         type="button"
                         className={FILE_ACTION_BUTTON}
                         onClick={handleDownload}
-                        title={t('widgets.download') || '下载'}
-                        aria-label={t('widgets.download') || '下载'}
+                        title={t('widgets.download')}
+                        aria-label={t('widgets.download')}
                     >
                         <Download size={15} strokeWidth={2} />
                     </button>
@@ -694,46 +695,48 @@ const FileLinkWidget: React.FC<FileLinkWidgetProps> = ({ widget, t, currentSessi
 
 // ─── WidgetRenderer ────────────────────────────────────────────────────────────
 
-const WidgetRenderer: React.FC<WidgetRendererProps> = ({ widget, currentSessionId }) => {
+const WidgetBody: React.FC<WidgetRendererProps> = ({ widget, currentSessionId }) => {
     const { t } = useLanguage();
 
-    const body = (() => {
-        if (widget.status === 'error') {
-            return <div className="text-[13px] text-destructive">{widget.error || t('widgets.renderFail')}</div>;
-        }
+    if (widget.status === 'error') {
+        return <div className="text-[13px] text-destructive">{widget.error || t('widgets.renderFail')}</div>;
+    }
 
-        switch (widget.kind) {
-            case 'kpi':
-            case 'metric_cards':
-                return renderMetricCards(widget, t);
-            case 'table':
-                return <TableWidget widget={widget} t={t} />;
-            case 'chart':
-                // A transcript can hold charts without a resolved ChartSpec; those are drawn from their data rows.
-                return widget.contractVersion === CURRENT_WIDGET_CONTRACT && widget.chartSpec && widget.dataset
-                    ? <Suspense fallback={<div style={{ height: 360 }} />}><ChartSpecWidget widget={{ title: widget.title, chartSpec: widget.chartSpec, dataset: widget.dataset, ...(widget.disclosure ? { disclosure: widget.disclosure } : {}), ...(widget.disclosureItems ? { disclosureItems: widget.disclosureItems } : {}), ...(widget.declaredFields ? { declaredFields: widget.declaredFields } : {}), ...(widget.semanticChecks ? { semanticChecks: widget.semanticChecks } : {}), ...(widget.derivedFrom ? { derivedFrom: widget.derivedFrom } : {}) }} /></Suspense>
-                    : renderChart(widget, t);
-            case 'steps':
-                return renderSteps(widget, t);
-            case 'rich_text':
-                return renderRichText(widget, t);
-            case 'echarts':
-                // A raw ECharts option in a transcript was never checked, so it is not drawn (ADR-0008 decision 11).
-                return <div role="note" className="text-[13px] text-muted-foreground">{t('widgets.uncheckedEcharts')}</div>;
-            case 'file_link':
-                return <FileLinkWidget widget={widget} t={t} currentSessionId={currentSessionId} />;
-            default:
-                return <pre className="m-0 text-[12px] whitespace-pre-wrap">{JSON.stringify(widget, null, 2)}</pre>;
-        }
-    })();
-
-    return (
-        <div className="mt-2.5 rounded-xl border border-border bg-white p-3.5">
-            <div className="text-[15px] font-semibold text-foreground">{widget.title}</div>
-            {widget.subtitle && <div className="mt-1 text-[12px] text-muted-foreground">{widget.subtitle}</div>}
-            <div className="mt-3">{body}</div>
-        </div>
-    );
+    switch (widget.kind) {
+        case 'kpi':
+        case 'metric_cards':
+            return renderMetricCards(widget, t);
+        case 'table':
+            return <TableWidget widget={widget} t={t} />;
+        case 'chart':
+            // A transcript can hold charts without a resolved ChartSpec; those are drawn from their data rows.
+            return widget.contractVersion === CURRENT_WIDGET_CONTRACT && widget.chartSpec && widget.dataset
+                ? <Suspense fallback={<div style={{ height: 360 }} />}><ChartSpecWidget widget={{ title: widget.title, chartSpec: widget.chartSpec, dataset: widget.dataset, ...(widget.disclosure ? { disclosure: widget.disclosure } : {}), ...(widget.disclosureItems ? { disclosureItems: widget.disclosureItems } : {}), ...(widget.declaredFields ? { declaredFields: widget.declaredFields } : {}), ...(widget.semanticChecks ? { semanticChecks: widget.semanticChecks } : {}), ...(widget.derivedFrom ? { derivedFrom: widget.derivedFrom } : {}) }} /></Suspense>
+                : renderChart(widget, t);
+        case 'steps':
+            return renderSteps(widget, t);
+        case 'rich_text':
+            return renderRichText(widget, t);
+        case 'echarts':
+            // A raw ECharts option in a transcript was never checked, so it is not drawn (ADR-0008 decision 11).
+            return <div role="note" className="text-[13px] text-muted-foreground">{t('widgets.uncheckedEcharts')}</div>;
+        case 'file_link':
+            return <FileLinkWidget widget={widget} t={t} currentSessionId={currentSessionId} />;
+        default:
+            return <pre className="m-0 text-[12px] whitespace-pre-wrap">{JSON.stringify(widget, null, 2)}</pre>;
+    }
 };
+
+const WidgetRenderer: React.FC<WidgetRendererProps> = ({ widget, currentSessionId }) => (
+    <div className="mt-2.5 rounded-xl border border-border bg-white p-3.5">
+        <div className="text-[15px] font-semibold text-foreground">{widget.title}</div>
+        {widget.subtitle && <div className="mt-1 text-[12px] text-muted-foreground">{widget.subtitle}</div>}
+        <div className="mt-3">
+            <ErrorBoundary level="widget" resetKeys={[widget.widget_id, widget.kind, widget.status]}>
+                <WidgetBody widget={widget} currentSessionId={currentSessionId} />
+            </ErrorBoundary>
+        </div>
+    </div>
+);
 
 export default WidgetRenderer;
