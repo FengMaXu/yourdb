@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { existsSync } from "node:fs";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { createSqliteServer } from "./index.js";
@@ -116,5 +116,63 @@ describe("SQLite MCP server", () => {
     expect(() => createSqliteServer({ databasePath: missing })).toThrow();
     expect(existsSync(missing)).toBe(false);
     await rm(root, { recursive: true, force: true });
+  });
+
+  it("refuses to open SQLite files outside allowedRoots, inside deniedPaths, or via symlink escapes", async () => {
+    const root = await mkdtemp(join(tmpdir(), "data-agent-mcp-sqlite-policy-"));
+    const allowedDir = join(root, "allowed");
+    const deniedDir = join(root, "metadata");
+    const outsideDir = join(root, "outside");
+    await Promise.all([
+      mkdir(allowedDir, { recursive: true }),
+      mkdir(deniedDir, { recursive: true }),
+      mkdir(outsideDir, { recursive: true }),
+    ]);
+
+    const seedDb = (filePath: string) => {
+      const db = new DatabaseSync(filePath);
+      db.exec("CREATE TABLE items (id INTEGER PRIMARY KEY)");
+      db.close();
+    };
+    const allowedDb = join(allowedDir, "ok.sqlite");
+    const deniedDb = join(deniedDir, "app.db");
+    const outsideDb = join(outsideDir, "canary.sqlite");
+    seedDb(allowedDb);
+    seedDb(deniedDb);
+    seedDb(outsideDb);
+
+    const escapeLink = join(allowedDir, "escape.sqlite");
+    const deniedLink = join(allowedDir, "metadata-link.sqlite");
+    await symlink(outsideDb, escapeLink);
+    await symlink(deniedDb, deniedLink);
+
+    try {
+      const ok = createSqliteServer({ databasePath: allowedDb, allowedRoots: [allowedDir], deniedPaths: [deniedDir] });
+      ok.close();
+
+      expect(() => createSqliteServer({ databasePath: outsideDb, allowedRoots: [allowedDir], deniedPaths: [deniedDir] })).toThrow("SQLITE_DATABASE_PATH_FORBIDDEN");
+      expect(() => createSqliteServer({ databasePath: deniedDb, allowedRoots: [root], deniedPaths: [deniedDir] })).toThrow("SQLITE_DATABASE_PATH_FORBIDDEN");
+      expect(() => createSqliteServer({ databasePath: escapeLink, allowedRoots: [allowedDir], deniedPaths: [deniedDir] })).toThrow("SQLITE_DATABASE_PATH_FORBIDDEN");
+      expect(() => createSqliteServer({ databasePath: deniedLink, allowedRoots: [allowedDir], deniedPaths: [deniedDir] })).toThrow("SQLITE_DATABASE_PATH_FORBIDDEN");
+
+      // Defense-in-depth via environment variables when options omit allowedRoots/deniedPaths.
+      const prevAllowed = process.env.DATA_AGENT_SQLITE_ALLOWED_DIRS;
+      const prevDenied = process.env.DATA_AGENT_SQLITE_DENIED_PATHS;
+      process.env.DATA_AGENT_SQLITE_ALLOWED_DIRS = [allowedDir].join(delimiter);
+      process.env.DATA_AGENT_SQLITE_DENIED_PATHS = [deniedDir].join(delimiter);
+      try {
+        expect(() => createSqliteServer({ databasePath: outsideDb })).toThrow("SQLITE_DATABASE_PATH_FORBIDDEN");
+        expect(() => createSqliteServer({ databasePath: deniedDb })).toThrow("SQLITE_DATABASE_PATH_FORBIDDEN");
+        const envAllowed = createSqliteServer({ databasePath: allowedDb });
+        envAllowed.close();
+      } finally {
+        if (prevAllowed === undefined) delete process.env.DATA_AGENT_SQLITE_ALLOWED_DIRS;
+        else process.env.DATA_AGENT_SQLITE_ALLOWED_DIRS = prevAllowed;
+        if (prevDenied === undefined) delete process.env.DATA_AGENT_SQLITE_DENIED_PATHS;
+        else process.env.DATA_AGENT_SQLITE_DENIED_PATHS = prevDenied;
+      }
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
   });
 });

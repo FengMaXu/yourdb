@@ -1,13 +1,21 @@
 import { afterAll, describe, expect, it } from "vitest";
 import { existsSync } from "node:fs";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { PGlite } from "@electric-sql/pglite";
 import { PGLiteSocketServer } from "@electric-sql/pglite-socket";
-import { createConfiguredQueryExecutor, databaseConnectionFrom, databaseExecutorOptions, testDatabaseConnection, type DatabaseServers } from "./connection.js";
+import {
+  createConfiguredQueryExecutor,
+  databaseConnectionFrom,
+  databaseExecutorOptions,
+  resolveWebHostSqlitePolicy,
+  testDatabaseConnection,
+  type DatabaseServers,
+  type SqlitePathPolicy,
+} from "./connection.js";
 
 const servers: DatabaseServers = {
   mysql: { command: "node", args: ["mysql-server.js"], env: { BASE: "1" } },
@@ -182,5 +190,104 @@ describe("SQLite through its contract MCP server", () => {
     expect(result.success).toBe(false);
     expect(result.message).toContain("SQLite 连接失败");
     expect(existsSync(file)).toBe(false);
+  }, 60_000);
+
+  it("enforces sqlitePolicy allowlist, denylist, missing outside paths, and symlink escapes", async () => {
+    const root = await mkdtemp(path.join(tmpdir(), "data-agent-sqlite-policy-"));
+    const dataRoot = path.join(root, "data");
+    const samplesDir = path.join(dataRoot, "samples");
+    const databasesDir = path.join(dataRoot, "databases");
+    const metadataDir = path.join(dataRoot, "metadata");
+    const outsideDir = path.join(root, "outside");
+    await Promise.all([
+      mkdir(samplesDir, { recursive: true }),
+      mkdir(databasesDir, { recursive: true }),
+      mkdir(metadataDir, { recursive: true }),
+      mkdir(outsideDir, { recursive: true }),
+    ]);
+
+    const seedDb = (filePath: string, table: string) => {
+      const db = new DatabaseSync(filePath);
+      db.exec(`CREATE TABLE ${table} (id INTEGER PRIMARY KEY); INSERT INTO ${table} VALUES (1);`);
+      db.close();
+    };
+
+    const allowedFile = path.join(databasesDir, "sales.sqlite");
+    const sampleFile = path.join(samplesDir, "demo.sqlite");
+    const metadataFile = path.join(metadataDir, "app.db");
+    const outsideFile = path.join(outsideDir, "canary.sqlite");
+    seedDb(allowedFile, "sales");
+    seedDb(sampleFile, "demo");
+    seedDb(metadataFile, "auth_users");
+    seedDb(outsideFile, "secrets");
+
+    const symlinkToOutside = path.join(databasesDir, "escape-outside.sqlite");
+    const symlinkToMetadata = path.join(databasesDir, "escape-metadata.sqlite");
+    const symlinkDirToOutside = path.join(databasesDir, "escape-dir");
+    const danglingSymlink = path.join(databasesDir, "dangling.sqlite");
+    await symlink(outsideFile, symlinkToOutside);
+    await symlink(metadataFile, symlinkToMetadata);
+    await symlink(outsideDir, symlinkDirToOutside);
+    await symlink(path.join(outsideDir, "does-not-exist.sqlite"), danglingSymlink);
+
+    const policy = resolveWebHostSqlitePolicy(dataRoot, {});
+    const traversalPath = path.join(databasesDir, "..", "metadata", "app.db");
+    const missingOutside = path.join(outsideDir, "missing-canary.sqlite");
+
+    try {
+      // Allowed files pass databaseConnectionFrom, testDatabaseConnection, and queryExecutor.
+      expect(databaseConnectionFrom({ driver: "sqlite", database: allowedFile }, { sqlitePolicy: policy }).driver).toBe("sqlite");
+      expect(databaseConnectionFrom({ driver: "sqlite", database: sampleFile }, { sqlitePolicy: policy }).driver).toBe("sqlite");
+      const allowedTest = await testDatabaseConnection({ driver: "sqlite", database: allowedFile }, sqliteServers, { sqlitePolicy: policy });
+      expect(allowedTest.success).toBe(true);
+
+      // Forwarded env vars reach mcp-sqlite for defense-in-depth.
+      const execOpts = databaseExecutorOptions({ driver: "sqlite", database: allowedFile }, sqliteServers, { sqlitePolicy: policy });
+      expect(execOpts.env?.DATA_AGENT_SQLITE_ALLOWED_DIRS).toContain(databasesDir);
+      expect(execOpts.env?.DATA_AGENT_SQLITE_DENIED_PATHS).toContain(metadataDir);
+
+      // Forbidden paths are rejected synchronously with SQLITE_DATABASE_PATH_FORBIDDEN.
+      const forbiddenPaths = [
+        outsideFile,
+        metadataFile,
+        traversalPath,
+        missingOutside,
+        symlinkToOutside,
+        symlinkToMetadata,
+        path.join(symlinkDirToOutside, "canary.sqlite"),
+        danglingSymlink,
+        databasesDir,
+      ];
+      for (const candidate of forbiddenPaths) {
+        expect(() => databaseConnectionFrom({ driver: "sqlite", database: candidate }, { sqlitePolicy: policy })).toThrow("SQLITE_DATABASE_PATH_FORBIDDEN");
+        const tested = await testDatabaseConnection({ driver: "sqlite", database: candidate }, sqliteServers, { sqlitePolicy: policy });
+        expect(tested.success).toBe(false);
+        expect(tested.message).toContain("SQLITE_DATABASE_PATH_FORBIDDEN");
+      }
+
+      // Even if dataRoot itself is allowlisted, metadata/app.db remains denied.
+      const broadPolicy: SqlitePathPolicy = { allowedRoots: [dataRoot], deniedPaths: [metadataDir] };
+      expect(() => databaseConnectionFrom({ driver: "sqlite", database: metadataFile }, { sqlitePolicy: broadPolicy })).toThrow("SQLITE_DATABASE_PATH_FORBIDDEN");
+
+      // createConfiguredQueryExecutor rejects forbidden saved paths before starting mcp-sqlite.
+      let savedSettings: Record<string, unknown> = { driver: "sqlite", database: outsideFile };
+      const configured = createConfiguredQueryExecutor({
+        readSettings: async () => savedSettings,
+        servers: sqliteServers,
+        sqlitePolicy: policy,
+      });
+      try {
+        await expect(configured.resolve()).rejects.toThrow("SQLITE_DATABASE_PATH_FORBIDDEN");
+        savedSettings = { driver: "sqlite", database: metadataFile };
+        await expect(configured.resolve()).rejects.toThrow("SQLITE_DATABASE_PATH_FORBIDDEN");
+        savedSettings = { driver: "sqlite", database: allowedFile };
+        const executor = await configured.resolve();
+        expect(await executor.run("SELECT id FROM sales", 10, { kind: "result" })).toEqual({ columns: ["id"], rows: [[1]], truncated: false });
+      } finally {
+        await configured.close();
+      }
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
   }, 60_000);
 });

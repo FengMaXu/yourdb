@@ -9,6 +9,7 @@ import { ChannelRegistry, type ChannelConfigStore, type ChannelRegistryOptions }
 import { MetadataChannelStore } from "../channels/store.js";
 import { DataAgentRuntime } from "../protocol.js";
 import { DataAgentRuntimeError } from "../errors.js";
+import { resolveDefaultSqlitePolicy, type SqlitePathPolicy } from "../sqlite-path-policy.js";
 import { WorkspaceStore } from "../workspace.js";
 import type { DataAgentModelProfile, SessionQueryExecutor } from "./session-runtime.js";
 import {
@@ -31,6 +32,8 @@ export interface DataAgentApplicationOptions {
   readonly pythonExecutable?: string | (() => string | undefined);
   readonly bundledPythonExecutable?: string;
   readonly queryExecutor?: SessionQueryExecutor | (() => SessionQueryExecutor | Promise<SessionQueryExecutor>);
+  /** Confinement policy for SQLite database connections (defaults to allowlisting samples/databases on web and always denying metadata). */
+  readonly sqlitePolicy?: SqlitePathPolicy;
   readonly resolveProfile: (context: HostRequestContext, application: DataAgentApplication) => DataAgentModelProfile | Promise<DataAgentModelProfile>;
   readonly systemPrompt?: string;
   readonly systemPromptRoots?: readonly string[];
@@ -152,6 +155,7 @@ export class DataAgentApplication implements ApplicationCommandHost {
     const agent = sessions.createAgentAdapter({ ...(options.defaultUserId ? { userId: options.defaultUserId } : {}), host: options.host });
     application = new DataAgentApplication(runtime, sessions, metadata, workspace, knowledge, agent, options.queryExecutor);
     runtime.sampleDatabaseRoot = path.join(dataRoot, "samples");
+    runtime.sqlitePolicy = resolveDefaultSqlitePolicy(dataRoot, options.host, options.sqlitePolicy);
     // The tester speaks the settings' field names; the profile is what a chat in this request would use.
     runtime.savedModelProfile = async (context) => {
       const profile = await options.resolveProfile({ userId: context.userId, sessionId: "", host: options.host }, application);
