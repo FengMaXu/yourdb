@@ -274,6 +274,79 @@ describe("T2.2 store read/write path", () => {
       expect(tx.findAttemptByQuery(taskId, revisionId, "qh-a1", "exploration")?.attemptId).toBe("a3");
     }, context("update-indexes"));
   });
+
+  it("matches snapshot rebuild order when putTask, putCandidate, and putReceipt update into non-empty buckets", async () => {
+    const store = new InMemoryAnsweringStore();
+    const taskA = "task-a" as TaskId;
+    const taskB = "task-b" as TaskId;
+    const revId = "rev-1" as RevisionId;
+
+    // Seed two records per type so A precedes B in primary Map insertion order.
+    await store.transact((tx) => {
+      tx.putTask({ taskId: taskA, sessionId: "session-1", principalId: "user-1", requestId: "first", currentRevisionId: revId } as unknown as QueryTaskRecord);
+      tx.putTask({ taskId: taskB, sessionId: "session-1", principalId: "user-1", requestId: "second", currentRevisionId: revId } as unknown as QueryTaskRecord);
+
+      tx.putCandidate({ candidateId: "cand-a" as CandidateId, taskId: taskA, revisionId: revId, createdByInvocationId: "inv-first", queryHash: "qh-first" } as unknown as ResultCandidateRecord);
+      tx.putCandidate({ candidateId: "cand-b" as CandidateId, taskId: taskA, revisionId: revId, createdByInvocationId: "inv-second", queryHash: "qh-second" } as unknown as ResultCandidateRecord);
+
+      tx.putReceipt({ receiptId: "rec-a" as PublicationId, taskId: taskA, candidateId: "cand-a" as CandidateId, requestId: "pub-first" } as unknown as PublicationReceipt);
+      tx.putReceipt({ receiptId: "rec-b" as PublicationId, taskId: taskA, candidateId: "cand-b" as CandidateId, requestId: "pub-second" } as unknown as PublicationReceipt);
+    }, context("seed-order"));
+
+    // Update each A record to collide with B's non-empty index bucket.
+    await store.transact((tx) => {
+      tx.putTask({ taskId: taskA, sessionId: "session-1", principalId: "user-1", requestId: "second", currentRevisionId: revId } as unknown as QueryTaskRecord);
+      tx.putCandidate({ candidateId: "cand-a" as CandidateId, taskId: taskA, revisionId: revId, createdByInvocationId: "inv-second", queryHash: "qh-second" } as unknown as ResultCandidateRecord);
+      tx.putReceipt({ receiptId: "rec-a" as PublicationId, taskId: taskA, candidateId: "cand-b" as CandidateId, requestId: "pub-second" } as unknown as PublicationReceipt);
+
+      // Read-your-own-writes inside the updating transaction must already return A.
+      expect(tx.findTaskByRequest("session-1", "first")).toBeUndefined();
+      expect(tx.findTaskByRequest("session-1", "second")?.taskId).toBe(taskA);
+      expect(tx.findCandidateByInvocation(taskA, "inv-first")).toBeUndefined();
+      expect(tx.findCandidateByInvocation(taskA, "inv-second")?.candidateId).toBe("cand-a");
+      expect(tx.findCandidateByQuery(taskA, revId, "qh-first")).toBeUndefined();
+      expect(tx.findCandidateByQuery(taskA, revId, "qh-second")?.candidateId).toBe("cand-a");
+      expect(tx.findReceiptByRequest(taskA, "pub-first")).toBeUndefined();
+      expect(tx.findReceiptByRequest(taskA, "pub-second")?.receiptId).toBe("rec-a");
+      expect(tx.findReceiptByCandidate(taskA, "cand-a" as CandidateId)).toBeUndefined();
+      expect(tx.findReceiptByCandidate(taskA, "cand-b" as CandidateId)?.receiptId).toBe("rec-a");
+    }, context("rekey-into-non-empty-buckets"));
+
+    // Also verify when records are created and re-keyed within the same uncommitted transaction.
+    const sameTxStore = new InMemoryAnsweringStore();
+    await sameTxStore.transact((tx) => {
+      tx.putTask({ taskId: taskA, sessionId: "session-1", principalId: "user-1", requestId: "first", currentRevisionId: revId } as unknown as QueryTaskRecord);
+      tx.putTask({ taskId: taskB, sessionId: "session-1", principalId: "user-1", requestId: "second", currentRevisionId: revId } as unknown as QueryTaskRecord);
+      tx.putTask({ taskId: taskA, sessionId: "session-1", principalId: "user-1", requestId: "second", currentRevisionId: revId } as unknown as QueryTaskRecord);
+
+      tx.putCandidate({ candidateId: "cand-a" as CandidateId, taskId: taskA, revisionId: revId, createdByInvocationId: "inv-first", queryHash: "qh-first" } as unknown as ResultCandidateRecord);
+      tx.putCandidate({ candidateId: "cand-b" as CandidateId, taskId: taskA, revisionId: revId, createdByInvocationId: "inv-second", queryHash: "qh-second" } as unknown as ResultCandidateRecord);
+      tx.putCandidate({ candidateId: "cand-a" as CandidateId, taskId: taskA, revisionId: revId, createdByInvocationId: "inv-second", queryHash: "qh-second" } as unknown as ResultCandidateRecord);
+
+      tx.putReceipt({ receiptId: "rec-a" as PublicationId, taskId: taskA, candidateId: "cand-a" as CandidateId, requestId: "pub-first" } as unknown as PublicationReceipt);
+      tx.putReceipt({ receiptId: "rec-b" as PublicationId, taskId: taskA, candidateId: "cand-b" as CandidateId, requestId: "pub-second" } as unknown as PublicationReceipt);
+      tx.putReceipt({ receiptId: "rec-a" as PublicationId, taskId: taskA, candidateId: "cand-b" as CandidateId, requestId: "pub-second" } as unknown as PublicationReceipt);
+    }, context("same-tx-rekey"));
+
+    // Live hot index, new InMemoryAnsweringStore(snapshot), and adopt(snapshot) must all agree.
+    for (const baseStore of [store, sameTxStore]) {
+      const snapshot = baseStore.snapshot();
+      for (const candidateStore of [baseStore, new InMemoryAnsweringStore(snapshot), InMemoryAnsweringStore.adopt(snapshot)]) {
+        await candidateStore.transact((tx) => {
+          expect(tx.findTaskByRequest("session-1", "first")).toBeUndefined();
+          expect(tx.findTaskByRequest("session-1", "second")?.taskId).toBe(taskA);
+          expect(tx.findCandidateByInvocation(taskA, "inv-first")).toBeUndefined();
+          expect(tx.findCandidateByInvocation(taskA, "inv-second")?.candidateId).toBe("cand-a");
+          expect(tx.findCandidateByQuery(taskA, revId, "qh-first")).toBeUndefined();
+          expect(tx.findCandidateByQuery(taskA, revId, "qh-second")?.candidateId).toBe("cand-a");
+          expect(tx.findReceiptByRequest(taskA, "pub-first")).toBeUndefined();
+          expect(tx.findReceiptByRequest(taskA, "pub-second")?.receiptId).toBe("rec-a");
+          expect(tx.findReceiptByCandidate(taskA, "cand-a" as CandidateId)).toBeUndefined();
+          expect(tx.findReceiptByCandidate(taskA, "cand-b" as CandidateId)?.receiptId).toBe("rec-a");
+        }, context("verify-rekey-order"));
+      }
+    }
+  });
 });
 
 describe("T2.4 reclaiming unreferenced result files", () => {

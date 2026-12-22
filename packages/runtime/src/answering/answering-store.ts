@@ -170,10 +170,11 @@ function receiptCandidateKey(receipt: PublicationReceipt | undefined): string | 
 interface MapView<K, V> {
   get(key: K): V | undefined;
   set(key: K, value: V): unknown;
+  keys(): IterableIterator<K>;
   values(): IterableIterator<V>;
 }
 
-function addToIndex<Id>(index: MapView<string, readonly Id[]>, key: string, id: Id, order?: ReadonlyMap<Id, unknown>): void {
+function addToIndex<Id>(index: MapView<string, readonly Id[]>, key: string, id: Id, order?: Pick<MapView<Id, unknown>, "keys">): void {
   const bucket = index.get(key);
   if (!bucket || bucket.length === 0) {
     index.set(key, [id]);
@@ -189,7 +190,10 @@ function addToIndex<Id>(index: MapView<string, readonly Id[]>, key: string, id: 
   members.add(id);
   const ordered: Id[] = [];
   for (const keyId of order.keys()) {
-    if (members.has(keyId)) ordered.push(keyId);
+    if (members.has(keyId)) {
+      ordered.push(keyId);
+      if (ordered.length === members.size) break;
+    }
   }
   index.set(key, ordered);
 }
@@ -201,7 +205,7 @@ function removeFromIndex<Id>(index: MapView<string, readonly Id[]>, key: string,
   if (next.length !== bucket.length) index.set(key, next);
 }
 
-function updateIndex<Id>(index: MapView<string, readonly Id[]>, oldKey: string | undefined, newKey: string | undefined, id: Id, order?: ReadonlyMap<Id, unknown>): void {
+function updateIndex<Id>(index: MapView<string, readonly Id[]>, oldKey: string | undefined, newKey: string | undefined, id: Id, order?: Pick<MapView<Id, unknown>, "keys">): void {
   if (oldKey === newKey) return;
   if (oldKey !== undefined) removeFromIndex(index, oldKey, id);
   if (newKey !== undefined) addToIndex(index, newKey, id, order);
@@ -220,6 +224,10 @@ class Overlay<K, V> implements MapView<K, V> {
   constructor(private readonly base: Map<K, V>) {}
   get(key: K): V | undefined { return this.writes.has(key) ? this.writes.get(key) : this.base.get(key); }
   set(key: K, value: V): this { this.writes.set(key, value); return this; }
+  *keys(): IterableIterator<K> {
+    for (const key of this.base.keys()) yield key;
+    for (const key of this.writes.keys()) if (!this.base.has(key)) yield key;
+  }
   *values(): IterableIterator<V> {
     for (const [key, value] of this.base) yield this.writes.has(key) ? this.writes.get(key)! : value;
     for (const [key, value] of this.writes) if (!this.base.has(key)) yield value;
@@ -262,7 +270,7 @@ function createTransaction(state: StateView): AnsweringTransaction {
       const previous = state.tasks.get(task.taskId);
       const stored = clone(task);
       state.tasks.set(stored.taskId, stored);
-      updateIndex(state.tasksByRequest, taskRequestKey(previous), taskRequestKey(stored), stored.taskId);
+      updateIndex(state.tasksByRequest, taskRequestKey(previous), taskRequestKey(stored), stored.taskId, previous ? state.tasks : undefined);
     },
     getRevision: (revisionId) => state.revisions.get(revisionId),
     getCurrentRevision: (taskId) => {
@@ -322,8 +330,9 @@ function createTransaction(state: StateView): AnsweringTransaction {
       const previous = state.candidates.get(candidate.candidateId);
       const stored = clone(candidate);
       state.candidates.set(stored.candidateId, stored);
-      updateIndex(state.candidatesByInvocation, candidateInvocationKey(previous), candidateInvocationKey(stored), stored.candidateId);
-      updateIndex(state.candidatesByQuery, candidateQueryKey(previous), candidateQueryKey(stored), stored.candidateId);
+      const order = previous ? state.candidates : undefined;
+      updateIndex(state.candidatesByInvocation, candidateInvocationKey(previous), candidateInvocationKey(stored), stored.candidateId, order);
+      updateIndex(state.candidatesByQuery, candidateQueryKey(previous), candidateQueryKey(stored), stored.candidateId, order);
     },
     getReceipt: (publicationId) => state.receipts.get(publicationId),
     findReceiptByRequest: (taskId, requestId) => {
@@ -338,8 +347,9 @@ function createTransaction(state: StateView): AnsweringTransaction {
       const previous = state.receipts.get(receipt.receiptId);
       const stored = clone(receipt);
       state.receipts.set(stored.receiptId, stored);
-      updateIndex(state.receiptsByRequest, receiptRequestKey(previous), receiptRequestKey(stored), stored.receiptId);
-      updateIndex(state.receiptsByCandidate, receiptCandidateKey(previous), receiptCandidateKey(stored), stored.receiptId);
+      const order = previous ? state.receipts : undefined;
+      updateIndex(state.receiptsByRequest, receiptRequestKey(previous), receiptRequestKey(stored), stored.receiptId, order);
+      updateIndex(state.receiptsByCandidate, receiptCandidateKey(previous), receiptCandidateKey(stored), stored.receiptId, order);
     },
   };
 }
@@ -368,7 +378,7 @@ export class InMemoryAnsweringStore implements AnsweringStore {
         const stored = copy(task);
         const previous = this.state.tasks.get(stored.taskId);
         this.state.tasks.set(stored.taskId, stored);
-        updateIndex(this.state.tasksByRequest, taskRequestKey(previous), taskRequestKey(stored), stored.taskId);
+        updateIndex(this.state.tasksByRequest, taskRequestKey(previous), taskRequestKey(stored), stored.taskId, previous ? this.state.tasks : undefined);
       }
       for (const revision of snapshot.revisions) this.state.revisions.set(revision.revisionId, copy(revision));
       for (const group of snapshot.evidence) this.state.evidence.set(group.taskId, new Map(group.items.map((item) => [item.id, copy(item)])));
@@ -388,15 +398,17 @@ export class InMemoryAnsweringStore implements AnsweringStore {
         const stored = copy(candidate);
         const previous = this.state.candidates.get(stored.candidateId);
         this.state.candidates.set(stored.candidateId, stored);
-        updateIndex(this.state.candidatesByInvocation, candidateInvocationKey(previous), candidateInvocationKey(stored), stored.candidateId);
-        updateIndex(this.state.candidatesByQuery, candidateQueryKey(previous), candidateQueryKey(stored), stored.candidateId);
+        const order = previous ? this.state.candidates : undefined;
+        updateIndex(this.state.candidatesByInvocation, candidateInvocationKey(previous), candidateInvocationKey(stored), stored.candidateId, order);
+        updateIndex(this.state.candidatesByQuery, candidateQueryKey(previous), candidateQueryKey(stored), stored.candidateId, order);
       }
       for (const receipt of snapshot.receipts) {
         const stored = copy(receipt);
         const previous = this.state.receipts.get(stored.receiptId);
         this.state.receipts.set(stored.receiptId, stored);
-        updateIndex(this.state.receiptsByRequest, receiptRequestKey(previous), receiptRequestKey(stored), stored.receiptId);
-        updateIndex(this.state.receiptsByCandidate, receiptCandidateKey(previous), receiptCandidateKey(stored), stored.receiptId);
+        const order = previous ? this.state.receipts : undefined;
+        updateIndex(this.state.receiptsByRequest, receiptRequestKey(previous), receiptRequestKey(stored), stored.receiptId, order);
+        updateIndex(this.state.receiptsByCandidate, receiptCandidateKey(previous), receiptCandidateKey(stored), stored.receiptId, order);
       }
     }
   }
