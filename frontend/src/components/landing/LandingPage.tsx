@@ -138,7 +138,7 @@ const WorkbenchDemo: React.FC = () => {
     ];
 
     return (
-        <figure className="m-0 rounded-[20px] bg-[var(--frame-backdrop)] p-1.5 shadow-[0_30px_80px_-40px_rgba(28,25,23,0.45)] sm:p-2.5">
+        <figure className="m-0 rounded-xl bg-[var(--frame-backdrop)] p-1.5 shadow-[0_30px_80px_-40px_rgba(28,25,23,0.45)] sm:p-2.5">
             <figcaption className="sr-only">{t('landing.hero.demoLabel')}</figcaption>
             <div className="grid overflow-hidden rounded-xl bg-white ring-1 ring-foreground/5 md:grid-cols-[184px_minmax(0,1fr)]" aria-hidden="true">
                 <aside className="hidden flex-col gap-1 border-r border-border bg-paper px-3 py-4 md:flex">
@@ -285,7 +285,9 @@ const PHONE_BARS = [46, 70, 58, 84, 66, 100];
 const Phone: React.FC = () => {
     const { t } = useLanguage();
     return (
+        // eslint-disable-next-line no-restricted-syntax -- Decorative phone bezel frame (out of scope per DESIGN.md)
         <div className="mx-auto w-[300px] max-w-full flex-none rounded-[40px] border border-white/15 bg-white/5 p-2.5" role="img" aria-label={t('landing.phone.label')}>
+            {/* eslint-disable-next-line no-restricted-syntax -- Decorative phone bezel frame (out of scope per DESIGN.md) */}
             <div className="flex min-h-[560px] flex-col overflow-hidden rounded-[32px] bg-white text-foreground" aria-hidden="true">
                 <div className="flex items-center gap-2 border-b border-border px-[18px] pt-5 pb-3.5">
                     <BrandMark className="h-5" />

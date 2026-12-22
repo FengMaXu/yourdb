@@ -424,10 +424,12 @@ const Sidebar: React.FC<SidebarProps> = ({ activeView, onNavigate, collapsed = f
                     <div className={cn('flex flex-col', collapsed ? 'items-center gap-1.5' : 'gap-1')}>
 
                         <button type="button" className={cn(NAV_ITEM, 'mb-2')} title={t('sidebar.newTask')} aria-label={t('sidebar.newTask')} onClick={() => {
-                            createTask();
-                            onNavigate(CHAT_VIEW);
-                            onCloseMobile?.();
-                            showToast(t('task.created'));
+                            void createTask().then((created) => {
+                                if (!created) return;
+                                onNavigate(CHAT_VIEW);
+                                onCloseMobile?.();
+                                showToast(t('task.created'));
+                            });
                         }}>
                             <SquareCheck className="shrink-0" size={18} />
                             <span className={NAV_TEXT}>{t('sidebar.newTask')}</span>
@@ -466,7 +468,7 @@ const Sidebar: React.FC<SidebarProps> = ({ activeView, onNavigate, collapsed = f
                                                 }}
                                                 editor={editing ? (
                                                     <input
-                                                        className="mr-[30px] h-6 min-w-0 flex-auto rounded-md border border-border bg-[var(--frame-surface)] px-1.5 text-[0.82rem] text-foreground outline-none focus:border-[rgba(194,65,12,0.45)]"
+                                                        className="mr-[30px] h-6 min-w-0 flex-auto rounded-md border border-border bg-[var(--frame-surface)] px-1.5 text-[0.82rem] text-foreground outline-none focus:border-brand/45"
                                                         value={editTaskName}
                                                         onChange={(event) => setEditTaskName(event.target.value)}
                                                         onKeyDown={(event) => {
@@ -525,7 +527,7 @@ const Sidebar: React.FC<SidebarProps> = ({ activeView, onNavigate, collapsed = f
                                                 }}
                                                 editor={editing ? (
                                                     <input
-                                                        className="mr-[30px] h-6 min-w-0 flex-auto rounded-md border border-border bg-[var(--frame-surface)] px-1.5 text-[0.82rem] text-foreground outline-none focus:border-[rgba(194,65,12,0.45)]"
+                                                        className="mr-[30px] h-6 min-w-0 flex-auto rounded-md border border-border bg-[var(--frame-surface)] px-1.5 text-[0.82rem] text-foreground outline-none focus:border-brand/45"
                                                         value={editTaskName}
                                                         onChange={(event) => setEditTaskName(event.target.value)}
                                                         onKeyDown={(event) => {
@@ -580,7 +582,7 @@ const Sidebar: React.FC<SidebarProps> = ({ activeView, onNavigate, collapsed = f
                                                                 }}
                                                                 editor={editingSess ? (
                                                                     <input
-                                                                        className="mr-[30px] h-6 min-w-0 flex-auto rounded-md border border-border bg-[var(--frame-surface)] px-1.5 text-[0.82rem] text-foreground outline-none focus:border-[rgba(194,65,12,0.45)]"
+                                                                        className="mr-[30px] h-6 min-w-0 flex-auto rounded-md border border-border bg-[var(--frame-surface)] px-1.5 text-[0.82rem] text-foreground outline-none focus:border-brand/45"
                                                                         value={editSessionName}
                                                                         onChange={(event) => setEditSessionName(event.target.value)}
                                                                         onKeyDown={(event) => {
@@ -704,8 +706,8 @@ const Sidebar: React.FC<SidebarProps> = ({ activeView, onNavigate, collapsed = f
                 {selectedFile && (
                     <DialogContent
                         showCloseButton={false}
-                        overlayClassName="z-[2000] bg-[rgba(31,22,12,0.42)] backdrop-blur-[6px] supports-backdrop-filter:backdrop-blur-[6px] motion-reduce:animate-none"
-                        className="z-[2000] flex h-full max-h-none w-[calc(100vw-32px)] max-w-none flex-col gap-0 overflow-hidden rounded-2xl bg-background p-0 text-[length:inherit] shadow-[0_34px_90px_-42px_rgba(28,25,23,0.7)] ring-0 motion-reduce:animate-none sm:max-w-none min-[421px]:h-[calc(100%-16px)] min-[721px]:h-[80vh] min-[721px]:max-h-[90vh] min-[721px]:w-[800px] min-[721px]:max-w-[calc(100vw-32px)] min-[721px]:rounded-3xl"
+                        overlayClassName="z-[2000] bg-overlay backdrop-blur-[6px] supports-backdrop-filter:backdrop-blur-[6px] motion-reduce:animate-none"
+                        className="z-[2000] flex h-full max-h-none w-[calc(100vw-32px)] max-w-none flex-col gap-0 overflow-hidden rounded-xl bg-background p-0 text-[length:inherit] shadow-[0_34px_90px_-42px_rgba(28,25,23,0.7)] ring-0 motion-reduce:animate-none sm:max-w-none min-[421px]:h-[calc(100%-16px)] min-[721px]:h-[80vh] min-[721px]:max-h-[90vh] min-[721px]:w-[800px] min-[721px]:max-w-[calc(100vw-32px)]"
                     >
                         <div className="flex items-start justify-between gap-3 border-b border-border bg-paper px-5 py-4">
                             <div className="min-w-0 flex-1">
@@ -738,7 +740,7 @@ const Sidebar: React.FC<SidebarProps> = ({ activeView, onNavigate, collapsed = f
                 )}
             </Dialog>
             <Dialog open={newKnowledgeDialogOpen} onOpenChange={setNewKnowledgeDialogOpen}>
-                <DialogContent overlayClassName="z-[2000] bg-[rgba(31,22,12,0.42)] backdrop-blur-[4px] motion-reduce:animate-none" className="z-[2000] sm:max-w-md">
+                <DialogContent overlayClassName="z-[2000] bg-overlay backdrop-blur-[4px] motion-reduce:animate-none" className="z-[2000] sm:max-w-md">
                     <form onSubmit={confirmNewKnowledgeFile} className="grid gap-4">
                         <DialogHeader>
                             <DialogTitle>{t('common.knowledgeNewTitle')}</DialogTitle>
@@ -761,7 +763,7 @@ const Sidebar: React.FC<SidebarProps> = ({ activeView, onNavigate, collapsed = f
             </Dialog>
 
             <Dialog open={pendingDelete !== null} onOpenChange={(open) => { if (!open) setPendingDelete(null); }}>
-                <DialogContent overlayClassName="z-[2000] bg-[rgba(31,22,12,0.42)] backdrop-blur-[4px] motion-reduce:animate-none" className="z-[2000] sm:max-w-md">
+                <DialogContent overlayClassName="z-[2000] bg-overlay backdrop-blur-[4px] motion-reduce:animate-none" className="z-[2000] sm:max-w-md">
                     {pendingDelete && (
                         <>
                             <DialogHeader>

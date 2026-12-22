@@ -186,7 +186,7 @@ const ThreadSection: React.FC<ThreadSectionProps> = ({ label, copyText, copyKey,
                 {copyText && (
                     <button
                         type="button"
-                        className={cn(ICON_ACTION, 'ml-auto min-h-6 min-w-6 rounded-sm p-1 text-muted-foreground hover:bg-[rgba(120,53,15,0.08)] hover:text-foreground')}
+                        className={cn(ICON_ACTION, 'ml-auto min-h-6 min-w-6 rounded-sm p-1 text-muted-foreground hover:bg-warm-tint hover:text-foreground')}
                         onClick={() => onCopy(copyText, copyKey)}
                         title={t('tools.copy')}
                         aria-label={t('tools.copy')}
@@ -718,7 +718,7 @@ const ToolPanel: React.FC<ToolPanelProps> = ({ tools = [], focusTarget, onClose 
             <div className="box-border flex h-14 min-h-14 items-center justify-between border-b border-border bg-[var(--frame-surface)] pr-3.5 pl-[22px]">
                 <div className="flex items-center gap-2.5">
                     <span className="text-[0.94rem] font-bold tracking-[-0.01em] text-foreground">{t('tools.details')}</span>
-                    <span className="inline-flex h-6 min-w-6 items-center justify-center rounded-full bg-[rgba(120,53,15,0.08)] px-2 font-[family-name:var(--font-code)] text-[0.76rem] font-medium text-muted-foreground">{tools.length}</span>
+                    <span className="inline-flex h-6 min-w-6 items-center justify-center rounded-full bg-warm-tint px-2 font-[family-name:var(--font-code)] text-[0.76rem] font-medium text-muted-foreground">{tools.length}</span>
                 </div>
                 <button type="button" className={cn(ICON_ACTION, 'size-8 min-h-8 min-w-8 p-0 text-muted-foreground hover:text-foreground')} onClick={onClose} aria-label={t('common.close')} title={t('common.close')}>
                     <X className="size-4" aria-hidden="true" />

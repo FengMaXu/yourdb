@@ -1,9 +1,21 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { LanguageProvider } from '../../context/LanguageContext';
+import { DataAgentTransportError } from '@data-agent/transport';
 import { SetupPrompt, isModelNotConfiguredError } from '../ModelSetupPrompt';
 
 describe('isModelNotConfiguredError', () => {
+    it('recognizes structured LLM_NOT_CONFIGURED errors from transport or objects', () => {
+        const transportErr = new DataAgentTransportError({
+            status: 422,
+            code: 'LLM_NOT_CONFIGURED',
+            message: 'Model API key is not configured',
+            retryable: false,
+        });
+        expect(isModelNotConfiguredError(transportErr)).toBe(true);
+        expect(isModelNotConfiguredError({ code: 'LLM_NOT_CONFIGURED', message: 'missing key' })).toBe(true);
+    });
+
     it('recognizes the runtime code inside an Electron IPC rejection', () => {
         const ipc = new Error("Error invoking remote method 'data-agent:command': Error: LLM_NOT_CONFIGURED: add a model API key in Settings → Model");
         expect(isModelNotConfiguredError(ipc)).toBe(true);
@@ -12,6 +24,12 @@ describe('isModelNotConfiguredError', () => {
 
     it('ignores other failures', () => {
         expect(isModelNotConfiguredError(new Error('DataAgent HTTP command failed: 500'))).toBe(false);
+        expect(isModelNotConfiguredError(new DataAgentTransportError({
+            status: 500,
+            code: 'INTERNAL_ERROR',
+            message: 'Internal server error',
+            retryable: true,
+        }))).toBe(false);
         expect(isModelNotConfiguredError(undefined)).toBe(false);
     });
 });

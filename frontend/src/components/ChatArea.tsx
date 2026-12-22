@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useReducer, useRef, useState } from 'rea
 import { AGENT_ICON_SVG, AGENT_ROW, MESSAGE_COLUMN, USER_ROW, agentIcon } from './chat-styles';
 import {
     ArrowDown,
+    Folder,
     Loader2,
     Send,
     Square,
@@ -24,6 +25,7 @@ import {
 import { answerClarificationViaRuntime, getSessionStateViaRuntime, getTranscriptViaRuntime, steerAgentViaRuntime, stopAgentViaRuntime, type RuntimeResyncReason, type RuntimeSessionState } from '../api/runtime-client';
 import { attachRunViaRuntime, sendChatViaRuntime, type ChatStreamOptions, type RuntimeChatHandle } from '../api/chat-events';
 import { isModelNotConfiguredError } from './ModelSetupPrompt';
+import { getErrorMessage } from '../utils/errors';
 import type { ToolData, ToolPanelFocusTarget } from './ToolPanel';
 import { asRecord, extractQueryRowCount, specPathLabel } from './tool-audit';
 import { useSession, type Session, type Task } from '../hooks/useSession';
@@ -33,6 +35,7 @@ import { IdCard } from 'lucide-react';
 import { isAgentMessageEmpty } from '../utils/agent-message';
 import { groupIntoTurns } from '../utils/agent-turns';
 import AgentTurn from './AgentTurn';
+import { Button } from '@/components/ui/button';
 import { SampleDatabaseIntro } from './SampleDatabaseIntro';
 import { SetupChecklist } from './SetupChecklist';
 import { useReadiness } from '../hooks/useReadiness';
@@ -86,9 +89,13 @@ interface ChatAreaProps {
     onOpenToolPanel?: (target?: Omit<ToolPanelFocusTarget, 'seq'>) => void;
     onToggleToolPanel?: () => void;
     isToolPanelOpen?: boolean;
+    onToggleFilesDrawer?: () => void;
+    isFilesDrawerOpen?: boolean;
     hasTools?: boolean;
     /** Called when the runtime refuses a turn because no model is configured. */
     onModelNotConfigured?: () => void;
+    /** Opens the inline guided setup drawer from the empty-session checklist. */
+    onStartSetup?: (step: 'model' | 'database') => void;
 }
 
 /** Starter questions an empty session offers; a click puts one in the input to edit before sending. */
@@ -372,8 +379,11 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
     onOpenToolPanel,
     onToggleToolPanel,
     isToolPanelOpen = false,
+    onToggleFilesDrawer,
+    isFilesDrawerOpen = false,
     hasTools = false,
     onModelNotConfigured,
+    onStartSetup,
 }) => {
     const {
         currentTranscript,
@@ -403,7 +413,9 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
     const pendingClarification = runState.clarification?.request ?? null;
     const isSubmittingClarification = runState.clarification?.submitting ?? false;
     const [isUploading, setIsUploading] = useState(false);
-    const [uploadError, setUploadError] = useState(false);
+    const [uploadError, setUploadError] = useState<string | null>(null);
+    const [actionError, setActionError] = useState<string | null>(null);
+    const [clarificationError, setClarificationError] = useState<string | null>(null);
     const [shouldAutoScroll, setShouldAutoScroll] = useState(true);
     const [clarificationInput, setClarificationInput] = useState('');
     const [selectedClarificationOption, setSelectedClarificationOption] = useState<string | null>(null);
@@ -425,6 +437,15 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
     const clarificationInputRef = useRef<HTMLTextAreaElement>(null);
     const streamHandleRef = useRef<RuntimeChatHandle | null>(null);
     const isRestoringRef = useRef(false);
+    const prevSetupDoneRef = useRef(setupDone);
+
+    // Focus the composer as soon as onboarding finishes and unlocks the chat input.
+    useEffect(() => {
+        if (!prevSetupDoneRef.current && setupDone) {
+            textareaRef.current?.focus();
+        }
+        prevSetupDoneRef.current = setupDone;
+    }, [setupDone]);
 
     useEffect(() => {
         onUpdateToolsRef.current = onUpdateTools;
@@ -566,7 +587,7 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
     }, [messages]);
 
     useEffect(() => {
-        if (shouldAutoScroll) {
+        if (shouldAutoScroll && messages.length > 0) {
             messagesEndRef.current?.scrollIntoView({ behavior: isStreaming ? 'instant' : 'smooth' });
         }
     }, [messages, shouldAutoScroll, pendingClarification, isStreaming]);
@@ -667,10 +688,13 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
 
     const handleStop = async () => {
         if (!isStreaming) return;
+        setActionError(null);
         try {
             await stopAgentViaRuntime(currentSession.id);
         } catch (err) {
             console.error('Failed to stop agent:', err);
+            const detail = getErrorMessage(err, '');
+            setActionError(detail ? `${t('chat.stopFailed')}: ${detail}` : t('chat.stopFailed'));
         }
     };
 
@@ -682,7 +706,8 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
         if (files.length === 0 || isUploading || isStreaming || Boolean(pendingClarification)) return;
 
         setIsUploading(true);
-        setUploadError(false);
+        setUploadError(null);
+        setActionError(null);
         const uploadedPaths: string[] = [];
         try {
             for (const file of files) {
@@ -691,10 +716,15 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
             }
         } catch (err) {
             console.error('Failed to upload files:', err);
-            setUploadError(true);
+            const detail = getErrorMessage(err, '');
+            const base = t('chat.uploadFailed');
+            setUploadError(detail && detail !== 'Failed to upload file' && detail !== base ? `${base}: ${detail}` : base);
         } finally {
             // Keep whatever did upload attached, even when a later file failed.
-            if (uploadedPaths.length > 0) setAttachedFiles([...attachedFiles, ...uploadedPaths]);
+            if (uploadedPaths.length > 0) {
+                setAttachedFiles([...attachedFiles, ...uploadedPaths]);
+                window.dispatchEvent(new CustomEvent('workspace_updated'));
+            }
             setIsUploading(false);
         }
     };
@@ -727,14 +757,19 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
 
         if (isStreaming) {
             flushAllBuffers();
+            setActionError(null);
             try {
                 await steerAgentViaRuntime(content, currentSession.id);
             } catch (err) {
                 console.error('Failed to steer agent:', err);
+                const detail = getErrorMessage(err, '');
+                setActionError(detail ? `${t('chat.steerFailed')}: ${detail}` : t('chat.steerFailed'));
             }
             return;
         }
 
+        setActionError(null);
+        setClarificationError(null);
         dispatchRun({ type: 'run_started' });
         setClarificationInput('');
         setSelectedClarificationOption(null);
@@ -859,7 +894,11 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
                     activeAgentMessageIdRef.current = targetId;
                     const message = ensureBufferedAgentMessage(targetId);
                     const advanced = setTerminalReason(advanceStage(message, 'generating_answer'), 'error');
-                    advanced.content += `${advanced.content ? '\n\n' : ''}**${t('chat.requestFailed')}**\n\n${t('chat.retryHint')}`;
+                    const detail = getErrorMessage(event.error, '');
+                    const errorBlock = detail
+                        ? `**${t('chat.requestFailed')}**\n\n${detail}\n\n${t('chat.retryHint')}`
+                        : `**${t('chat.requestFailed')}**\n\n${t('chat.retryHint')}`;
+                    advanced.content += `${advanced.content ? '\n\n' : ''}${errorBlock}`;
                     agentBufferRef.current[targetId] = advanced;
                     scheduleFlush(targetId, true);
                     return;
@@ -1061,6 +1100,18 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
                 if (!current()) return;
                 console.error('Chat error:', err);
                 if (isModelNotConfiguredError(err)) onModelNotConfigured?.();
+                const targetId = activeAgentMessageIdRef.current ?? pendingAgentMessageIdRef.current ?? `error-${Date.now()}`;
+                activeAgentMessageIdRef.current = targetId;
+                const message = ensureBufferedAgentMessage(targetId);
+                const advanced = setTerminalReason(advanceStage(message, 'generating_answer'), 'error');
+                const detail = getErrorMessage(err, '');
+                const errorBlock = detail
+                    ? `**${t('chat.requestFailed')}**\n\n${detail}\n\n${t('chat.retryHint')}`
+                    : `**${t('chat.requestFailed')}**\n\n${t('chat.retryHint')}`;
+                if (!advanced.content.includes(t('chat.requestFailed'))) {
+                    advanced.content += `${advanced.content ? '\n\n' : ''}${errorBlock}`;
+                }
+                agentBufferRef.current[targetId] = advanced;
                 // endRun stops following, so the onFinish that follows returns early: reload the lost events here.
                 if (!endRun('error', true)) return;
                 if (streamLostEvents) void resyncFromServer(runSessionId);
@@ -1153,7 +1204,8 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
         endRun(reason === 'restarted' ? 'interrupted' : lastAgent?.terminalReason === 'error' ? 'error' : null, true);
     };
 
-    const mainComposerLocked = Boolean(pendingClarification);
+    const setupLocked = !setupDone;
+    const mainComposerLocked = Boolean(pendingClarification) || setupLocked;
     const showStopButton = isStreaming && (mainComposerLocked || !inputValue.trim());
     const effectiveClarificationAnswer = (selectedClarificationOption !== null ? selectedClarificationOption : clarificationInput).trim();
 
@@ -1172,6 +1224,7 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
         if (!answer) return;
 
         dispatchRun({ type: 'clarification_submitting', submitting: true });
+        setClarificationError(null);
         try {
             // The answer reaches the agent as the tool result; it is not a chat turn.
             await answerClarificationViaRuntime(pendingClarification.clarification_id, answer, currentSession.id);
@@ -1180,6 +1233,8 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
             setSelectedClarificationOption(null);
         } catch (err) {
             console.error('Failed to answer clarification:', err);
+            const detail = getErrorMessage(err, '');
+            setClarificationError(detail ? `${t('chat.clarificationFailed')}: ${detail}` : t('chat.clarificationFailed'));
         } finally {
             dispatchRun({ type: 'clarification_submitting', submitting: false });
         }
@@ -1209,7 +1264,7 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
         const items = groupIntoTurns<UserMessage, AgentMessage>(messages);
         // A run that has not produced a step yet still shows that it is working.
         const last = items[items.length - 1];
-        if ((isStreaming || runReason === 'interrupted' || runReason === 'rejected') && last?.kind === 'user') {
+        if ((isStreaming || runReason === 'error' || runReason === 'interrupted' || runReason === 'rejected') && last?.kind === 'user') {
             items.push({ kind: 'turn', key: `turn-${last.message.id}`, ...(last.message.timestamp !== undefined ? { startedAt: last.message.timestamp } : {}), agents: [] });
         }
         return items;
@@ -1254,6 +1309,7 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
         event.preventDefault();
         dragDepthRef.current = 0;
         setIsDraggingOver(false);
+        if (isStreaming || mainComposerLocked) return;
         if (event.dataTransfer.files.length > 0) {
             void uploadFiles(Array.from(event.dataTransfer.files));
         }
@@ -1295,7 +1351,7 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
                     )}
                 </div>
 
-                <div className="flex shrink-0 items-center gap-2">
+                <div className="flex shrink-0 items-center gap-1.5">
                     {activeDatabaseLabel && (
                         <button
                             type="button"
@@ -1306,6 +1362,18 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
                         >
                             <Database size={13} className="shrink-0 text-muted-foreground" aria-hidden="true" />
                             <span className="min-w-0 truncate">{activeDatabaseLabel}</span>
+                        </button>
+                    )}
+                    {onToggleFilesDrawer && (
+                        <button
+                            type="button"
+                            className={`inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium whitespace-nowrap transition-[background-color,border-color,color,transform] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand active:scale-[0.97] motion-reduce:transition-none motion-reduce:active:scale-100 ${isFilesDrawerOpen ? 'border-brand/25 bg-brand-soft text-brand' : 'border-transparent bg-transparent text-muted-foreground pointer-fine:hover:bg-hover pointer-fine:hover:text-foreground'}`}
+                            onClick={onToggleFilesDrawer}
+                            aria-pressed={isFilesDrawerOpen}
+                            aria-label={isFilesDrawerOpen ? t('files.closeDrawer') : t('files.openDrawer')}
+                        >
+                            <Folder size={15} aria-hidden="true" />
+                            <span className="max-[480px]:hidden">{t('files.toggle')}</span>
                         </button>
                     )}
                     <button
@@ -1338,7 +1406,7 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
                         <h2 className="m-0 animate-rise-sm text-[clamp(1.5rem,2.4vw,1.95rem)] leading-[1.2] font-[650] tracking-[-0.02em] text-balance text-foreground [animation-delay:40ms] [animation-duration:480ms] motion-reduce:animate-none">{t('chat.starterTitle')}</h2>
                         <p className="m-0 animate-rise-sm text-[length:var(--font-size-body-sm)] leading-[1.65] text-pretty text-muted-foreground [animation-delay:80ms] [animation-duration:480ms] motion-reduce:animate-none">{t('chat.starterHint')}</p>
                         </>) : (<>
-                        <SetupChecklist />
+                        <SetupChecklist onStartSetup={onStartSetup} />
                         <p className="m-0 mt-5 text-[0.8rem] text-faint">{t('setup.examplesLocked')}</p>
                         </>)}
                         {/* On the sample database its own introduction and questions replace the general starters, which are written for the user's data. */}
@@ -1444,7 +1512,7 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
                                         })}
                                     </div>
                                 )}
-                                <div className="mt-2.5 flex items-end gap-2 rounded-[var(--radius-md)] border border-border bg-[var(--frame-surface)] py-1.5 pr-1.5 pl-3 transition-[border-color,box-shadow] focus-within:border-[rgba(194,65,12,0.36)] focus-within:shadow-[var(--shadow-ring)] motion-reduce:transition-none">
+                                <div className="mt-2.5 flex items-end gap-2 rounded-md border border-border bg-[var(--frame-surface)] py-1.5 pr-1.5 pl-3 transition-[border-color,box-shadow] focus-within:border-brand/36 focus-within:shadow-[var(--shadow-ring)] motion-reduce:transition-none">
                                     <textarea
                                         ref={clarificationInputRef}
                                         className="max-h-40 min-h-9 flex-1 resize-none border-0 bg-transparent py-[7px] text-[length:var(--font-size-body-sm)] leading-normal text-foreground outline-none [field-sizing:content] placeholder:text-muted-foreground"
@@ -1466,6 +1534,11 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
                                         <Send size={16} aria-hidden="true" />
                                     </button>
                                 </div>
+                                {clarificationError && (
+                                    <div className="mt-2 text-[0.8rem] text-destructive" role="alert">
+                                        {clarificationError}
+                                    </div>
+                                )}
                             </div>
                         </div>
                     </div>
@@ -1501,7 +1574,7 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
                                 <span>{file}</span>
                                 <button
                                     type="button"
-                                    className="grid size-[18px] shrink-0 cursor-pointer place-items-center rounded-[5px] border-0 bg-transparent text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                                    className="grid size-[18px] shrink-0 cursor-pointer place-items-center rounded-sm border-0 bg-transparent text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
                                     onClick={() => setAttachedFiles(attachedFiles.filter((item) => item !== file))}
                                     aria-label={t('chat.removeAttachment').replace('{name}', () => file)}
                                     title={t('chat.removeAttachment').replace('{name}', () => file)}
@@ -1514,11 +1587,13 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
                 )}
                 <div className="mb-2 flex items-center justify-between gap-4 text-[0.75rem] text-muted-foreground max-[480px]:flex-col max-[480px]:items-start max-[480px]:gap-1">
                     {uploadError
-                        ? <span className="text-destructive" role="alert">{t('chat.uploadFailed')}</span>
-                        : <span>{isStreaming ? t('chat.steerHint') : null}</span>}
+                        ? <span className="text-destructive" role="alert">{uploadError}</span>
+                        : actionError
+                            ? <span className="text-destructive" role="alert">{actionError}</span>
+                            : <span>{isStreaming ? t('chat.steerHint') : null}</span>}
                     {runReason && <span>{t('chat.status')}{t('common.colon')}{runReason === 'completed' ? t('tools.statusDone') : runReason === 'stopped' ? t('chat.stopped') : runReason === 'interrupted' || runReason === 'rejected' ? t('chat.interrupted') : t('tools.statusError')}</span>}
                 </div>
-                <div className="relative flex min-h-14 items-end gap-2 rounded-[20px] border border-border bg-background px-3 py-2 shadow-none transition-[border-color,box-shadow,transform] focus-within:border-[rgba(194,65,12,0.36)] focus-within:shadow-[var(--shadow-ring)] motion-reduce:transition-none">
+                <div className={`relative flex min-h-14 items-end gap-2 rounded-xl border border-border px-3 py-2 shadow-none transition-[border-color,box-shadow,transform] focus-within:border-brand/36 focus-within:shadow-[var(--shadow-ring)] motion-reduce:transition-none ${setupLocked ? 'cursor-not-allowed bg-muted/70' : 'bg-background'}`}>
                     <input
                         ref={fileInputRef}
                         type="file"
@@ -1528,7 +1603,7 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
                     />
                     <button
                         type="button"
-                        className="inline-flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-xl border-0 bg-transparent text-muted-foreground transition-[background-color,color,box-shadow,transform] disabled:cursor-not-allowed disabled:opacity-58 enabled:active:scale-[0.97] motion-reduce:transition-none motion-reduce:enabled:active:scale-100 pointer-fine:enabled:hover:bg-[rgba(120,53,15,0.07)] pointer-fine:enabled:hover:text-foreground"
+                        className="inline-flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-xl border-0 bg-transparent text-muted-foreground transition-[background-color,color,box-shadow,transform] disabled:cursor-not-allowed disabled:opacity-58 enabled:active:scale-[0.97] motion-reduce:transition-none motion-reduce:enabled:active:scale-100 pointer-fine:enabled:hover:bg-warm-tint-subtle pointer-fine:enabled:hover:text-foreground"
                         onClick={handleUploadClick}
                         disabled={isUploading || isStreaming || mainComposerLocked}
                         title={t('chat.uploadTooltip')}
@@ -1539,7 +1614,7 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
                     <textarea
                         ref={textareaRef}
                         className="max-h-40 min-h-10 flex-1 resize-none overflow-y-auto border-0 bg-transparent px-1 py-2 text-[15px] leading-normal wrap-anywhere whitespace-pre-wrap text-foreground outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:opacity-60"
-                        placeholder={mainComposerLocked ? t('chat.clarificationLockedPlaceholder') : isStreaming ? t('chat.steerPlaceholder') : t('chat.placeholder')}
+                        placeholder={pendingClarification ? t('chat.clarificationLockedPlaceholder') : setupLocked ? t('chat.setupLockedPlaceholder') : isStreaming ? t('chat.steerPlaceholder') : t('chat.placeholder')}
                         value={inputValue}
                         onChange={(e) => setInputValue(e.target.value)}
                         onKeyDown={handleKeyDown}
@@ -1548,7 +1623,7 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
                             // bitmap and must paste as text; while uploads are blocked, let the paste through.
                             const clipboard = event.clipboardData;
                             if (!clipboard?.files?.length || clipboard.getData('text/plain')) return;
-                            if (isUploading || isStreaming || Boolean(pendingClarification)) return;
+                            if (isUploading || isStreaming || mainComposerLocked) return;
                             event.preventDefault();
                             void uploadFiles(Array.from(clipboard.files));
                         }}
@@ -1568,7 +1643,7 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
                 </div>
             </div>
             {isDraggingOver && (
-                <div className="pointer-events-none absolute inset-3 z-30 flex flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-brand bg-brand-soft/90 text-brand backdrop-blur-[2px]">
+                <div className="pointer-events-none absolute inset-3 z-30 flex flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-brand bg-brand-soft/90 text-brand backdrop-blur-[2px]">
                     <Upload size={26} aria-hidden="true" />
                     <span className="text-[0.95rem] font-semibold">{t('chat.dropFilesHint')}</span>
                 </div>
@@ -1588,7 +1663,7 @@ function sendButton(state: 'idle' | 'ready' | 'stop', size = 'size-9 rounded-xl'
 }
 
 const ChatArea: React.FC<ChatAreaProps> = (props) => {
-    const { currentTask, currentSession, createSession, createTask } = useSession();
+    const { currentTask, currentSession, createSession, createTask, loadError, retryLoad } = useSession();
     const { t } = useLanguage();
 
     if (currentTask && currentSession) {
@@ -1612,13 +1687,21 @@ const ChatArea: React.FC<ChatAreaProps> = (props) => {
                     )}
                 </div>
             </header>
-            <div className="mt-[88px] flex w-[min(520px,100%)] flex-col items-center gap-3.5 self-center rounded-3xl border border-[rgba(120,53,15,0.1)] bg-white/58 px-[26px] py-[22px] text-center text-muted-foreground shadow-[inset_0_1px_0_rgba(255,255,255,0.72)]">
-                <div>{currentTask ? t('session.emptyPrompt') : t('task.emptyPrompt')}</div>
-                <button type="button" className="inline-flex cursor-pointer items-center gap-[7px] rounded-md [font:inherit] border border-[rgba(120,53,15,0.14)] bg-white px-[13px] py-2 text-body hover:border-[rgba(120,53,15,0.28)] hover:text-foreground" onClick={() => (currentTask ? createSession(currentTask.id) : createTask())}>
-                    <Plus size={14} />
-                    <span>{currentTask ? t('session.create') : t('task.startAsking')}</span>
-                </button>
-            </div>
+            {loadError ? (
+                <div role="alert" className="mt-[88px] flex w-[min(520px,100%)] flex-col items-center gap-3.5 self-center rounded-xl border border-destructive/20 bg-white/80 px-[26px] py-[22px] text-center text-foreground shadow-[var(--shadow-inset-highlight)]">
+                    <div className="font-semibold text-destructive">{t('session.loadFailed')}</div>
+                    <div className="text-sm text-muted-foreground">{loadError}</div>
+                    <Button type="button" variant="outline" onClick={retryLoad}>{t('common.retry')}</Button>
+                </div>
+            ) : (
+                <div className="mt-[88px] flex w-[min(520px,100%)] flex-col items-center gap-3.5 self-center rounded-xl border border-warm-tint-border-subtle bg-white/58 px-[26px] py-[22px] text-center text-muted-foreground shadow-[var(--shadow-inset-highlight)]">
+                    <div>{currentTask ? t('session.emptyPrompt') : t('task.emptyPrompt')}</div>
+                    <Button type="button" variant="outline" onClick={() => void (currentTask ? createSession(currentTask.id) : createTask())}>
+                        <Plus size={14} />
+                        <span>{currentTask ? t('session.create') : t('task.startAsking')}</span>
+                    </Button>
+                </div>
+            )}
         </main>
     );
 };

@@ -5,6 +5,7 @@ import { Loader2, Plus, QrCode, Trash2 } from 'lucide-react';
 import QRCode from 'qrcode';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
+import { Switch } from '@/components/ui/switch';
 import { useLanguage, type Language } from '../context/LanguageContext';
 import {
     configureChannelViaRuntime,
@@ -172,7 +173,7 @@ const LinkAccount: React.FC = () => {
     const remainingSeconds = seconds % 60;
     return (
         <Row title={t('channels.link.title')} desc={t('channels.link.desc')}>
-            <button type="button" className={UI.btn} onClick={() => { void issue(); }}>{link ? t('channels.link.reissue') : t('channels.link.issue')}</button>
+            <Button type="button" variant="outline" onClick={() => { void issue(); }}>{link ? t('channels.link.reissue') : t('channels.link.issue')}</Button>
             {(link || failed) && (
                 <div className="basis-full max-[720px]:basis-auto">
                     {link && seconds > 0 && (
@@ -220,7 +221,7 @@ const AccessList: React.FC<{ channelId: string; access: ChannelAccessView | unde
     return (
         <Panel label={t('channels.access.title')}>
             <Row title={t('channels.access.title')} desc={t('channels.access.desc')}>
-                <button type="button" className={UI.btn} onClick={() => { void apply(listChannelAccessViaRuntime); }}>{t('channels.access.refresh')}</button>
+                <Button type="button" variant="outline" onClick={() => { void apply(listChannelAccessViaRuntime); }}>{t('channels.access.refresh')}</Button>
             </Row>
             <div className="grid gap-4 border-t border-border px-5 py-4">
                 {!access ? <Loader2 size={20} className="animate-spin" /> : (
@@ -235,9 +236,9 @@ const AccessList: React.FC<{ channelId: string; access: ChannelAccessView | unde
                                                 <div>{shortId(request.requester.externalUserId)} · {request.audience === 'group' ? t('channels.access.audienceGroup') : t('channels.access.audienceDirect')} · {when(request.at, language)}</div>
                                                 {request.text && <div className="mt-1 break-all text-muted-foreground">{t('channels.access.quote').replace('{text}', request.text)}</div>}
                                             </div>
-                                            <button
+                                            <Button
                                                 type="button"
-                                                className={cn(UI.btn, UI.btnPrimary, UI.btnSm)}
+                                                size="sm"
                                                 onClick={() => setPendingAction({
                                                     title: t('channels.access.allowConfirmTitle'),
                                                     description: t('channels.access.allowConfirmDesc'),
@@ -246,8 +247,8 @@ const AccessList: React.FC<{ channelId: string; access: ChannelAccessView | unde
                                                 })}
                                             >
                                                 {t('channels.access.allow')}
-                                            </button>
-                                            <button type="button" className={cn(UI.btn, UI.btnSm)} onClick={() => { void apply(() => decideChannelAccessViaRuntime(request.id, 'deny')); }}>{t('channels.access.deny')}</button>
+                                            </Button>
+                                            <Button type="button" variant="outline" size="sm" onClick={() => { void apply(() => decideChannelAccessViaRuntime(request.id, 'deny')); }}>{t('channels.access.deny')}</Button>
                                         </div>
                                     ))}
                                 </div>
@@ -265,9 +266,11 @@ const AccessList: React.FC<{ channelId: string; access: ChannelAccessView | unde
                                                 <td><span className={UI.pill}>{member.role === 'account' ? t('channels.access.roleAccount') : t('channels.access.roleGuest')}</span></td>
                                                 <td>{when(member.since, language)}</td>
                                                 <td className={UI.tableAction}>
-                                                    <button
+                                                    <Button
                                                         type="button"
-                                                        className={cn(UI.btn, UI.btnQuiet, UI.btnDanger, UI.btnSm)}
+                                                        variant="ghost"
+                                                        size="sm"
+                                                        className="text-destructive hover:border-destructive-border hover:bg-destructive-soft hover:text-destructive"
                                                         onClick={() => setPendingAction({
                                                             title: t('channels.access.revokeConfirmTitle'),
                                                             description: t('channels.access.revokeConfirmDesc'),
@@ -277,7 +280,7 @@ const AccessList: React.FC<{ channelId: string; access: ChannelAccessView | unde
                                                         })}
                                                     >
                                                         {t('channels.access.revoke')}
-                                                    </button>
+                                                    </Button>
                                                 </td>
                                             </tr>
                                         ))}
@@ -290,7 +293,7 @@ const AccessList: React.FC<{ channelId: string; access: ChannelAccessView | unde
                 )}
             </div>
             <Dialog open={pendingAction !== null} onOpenChange={(open) => { if (!open) setPendingAction(null); }}>
-                <DialogContent overlayClassName="z-[2000] bg-[rgba(31,22,12,0.42)] backdrop-blur-[4px] motion-reduce:animate-none" className="z-[2000] sm:max-w-md">
+                <DialogContent overlayClassName="z-[2000] bg-overlay backdrop-blur-[4px] motion-reduce:animate-none" className="z-[2000] sm:max-w-md">
                     {pendingAction && (
                         <>
                             <DialogHeader>
@@ -397,15 +400,12 @@ const BotDetail: React.FC<{
                     </p>
                 </div>
                 {settings && (
-                    <button
-                        type="button"
-                        role="switch"
-                        aria-checked={settings.enabled}
+                    <Switch
+                        checked={settings.enabled}
                         aria-label={settings.enabled ? t('channels.detail.disableBot') : t('channels.detail.enableBot')}
                         title={settings.enabled ? t('channels.detail.disableBot') : t('channels.detail.enableBot')}
-                        className={UI.switch}
                         disabled={busy}
-                        onClick={() => onConfigure({ enabled: !settings.enabled })}
+                        onCheckedChange={(checked) => onConfigure({ enabled: checked })}
                     />
                 )}
             </div>
@@ -417,10 +417,10 @@ const BotDetail: React.FC<{
                         {channel.state === 'paused' && <span className={UI.pill} data-tone="idle">{t('channels.detail.pillPaused')}</span>}
                         {channel.state === 'failed' && <span className={UI.pill} data-tone="error">{t('channels.detail.pillFailed')}</span>}
                         {channel.provisionable && (
-                            <button type="button" className={UI.btn} disabled={busy} onClick={onRescan}>
-                                {busy ? <Loader2 size={15} className="animate-spin" /> : <QrCode size={15} aria-hidden="true" />}
+                            <Button type="button" variant="outline" disabled={busy} busy={busy} onClick={onRescan}>
+                                {!busy && <QrCode size={15} aria-hidden="true" />}
                                 {t('channels.detail.rescan')}
-                            </button>
+                            </Button>
                         )}
                     </div>
                 </Row>
@@ -443,7 +443,7 @@ const BotDetail: React.FC<{
                     <Row title={t('channels.detail.replyDetail')} desc={detail.hint}>
                         <select
                             aria-label={t('channels.detail.replyDetail')}
-                            className={cn(UI.input, UI.select, 'w-[180px] max-[720px]:w-full')}
+                            className={cn(UI.select, 'w-[180px] max-[720px]:w-full')}
                             value={settings.replyDetail}
                             disabled={busy}
                             onChange={(event) => onConfigure({ replyDetail: event.target.value as ReplyDetailView })}
@@ -469,10 +469,10 @@ const BotDetail: React.FC<{
 
             <Panel label={t('channels.detail.deleteTitle')}>
                 <Row title={t('channels.detail.deleteTitle')} desc={t('channels.detail.deleteDesc')}>
-                    <button type="button" className={cn(UI.btn, 'border-destructive-border bg-destructive-soft text-destructive enabled:hover:border-destructive-border enabled:hover:bg-destructive-soft')} disabled={busy} onClick={onDelete}>
+                    <Button type="button" variant="destructive" disabled={busy} onClick={onDelete}>
                         <Trash2 size={15} aria-hidden="true" />
                         {t('channels.detail.deleteTitle')}
-                    </button>
+                    </Button>
                 </Row>
             </Panel>
         </div>
@@ -546,15 +546,16 @@ const ChannelsSettings: React.FC = () => {
             <p className={UI.lead}>{t('channels.lead')}</p>
             <div className="grid grid-cols-[248px_minmax(0,1fr)] items-start gap-4 max-[900px]:grid-cols-1">
                 <nav aria-label={t('channels.navLabel')} className="grid gap-1.5 rounded-xl border border-border bg-paper p-2">
-                    <button
+                    <Button
                         type="button"
-                        className={cn(UI.btn, 'w-full justify-start', !current && 'border-border-strong bg-white')}
+                        variant="outline"
+                        className={cn('w-full justify-start', !current && 'border-border-strong bg-white')}
                         aria-current={!current ? 'page' : undefined}
                         onClick={() => setSelected('new')}
                     >
                         <Plus size={15} aria-hidden="true" />
                         {t('channels.newBot')}
-                    </button>
+                    </Button>
                     {bots.length === 0 && <p className="m-0 px-2.5 py-3 text-[0.8rem] leading-[1.6] text-muted-foreground">{t('channels.noBots')}</p>}
                     {bots.map((bot) => {
                         const active = current?.id === bot.id;
@@ -607,7 +608,7 @@ const ChannelsSettings: React.FC = () => {
                 </div>
             </div>
             <Dialog open={pendingDeleteChannel !== null} onOpenChange={(open) => { if (!open) setPendingDeleteChannel(null); }}>
-                <DialogContent overlayClassName="z-[2000] bg-[rgba(31,22,12,0.42)] backdrop-blur-[4px] motion-reduce:animate-none" className="z-[2000] sm:max-w-md">
+                <DialogContent overlayClassName="z-[2000] bg-overlay backdrop-blur-[4px] motion-reduce:animate-none" className="z-[2000] sm:max-w-md">
                     {pendingDeleteChannel && (
                         <>
                             <DialogHeader>

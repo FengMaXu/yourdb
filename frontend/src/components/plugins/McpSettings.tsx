@@ -1,12 +1,13 @@
 import React, { useState } from 'react';
 import { Check, ChevronRight, Code, ExternalLink, Plus, PlugZap, Server, Terminal, Trash2 } from 'lucide-react';
 import type { MCPPreset, MCPPresetField, MCPServerConfig } from '../../api/client';
+import { Button } from '@/components/ui/button';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
 import { cn } from '@/lib/utils';
-import { MCP_CODE, MCP_INPUT, McpBadge, McpButton, McpDot, McpIconTile, McpStatus, REDUCED_MOTION } from './parts';
+import { MCP_CODE, McpBadge, McpDot, McpIconTile, McpStatus, REDUCED_MOTION } from './parts';
 
 export interface McpStatusMeta {
     label: string;
@@ -69,7 +70,7 @@ const McpSettings: React.FC<McpSettingsProps> = (props) => {
     const server = selected === null ? undefined : servers[selected];
     return (
         // overflow-clip, not hidden: the footer below must stick to the page's scroller.
-        <div className={cn('grid min-h-0 flex-1 grid-cols-1 overflow-clip rounded-2xl border border-border bg-white min-[761px]:grid-cols-[232px_minmax(0,1fr)]', REDUCED_MOTION)}>
+        <div className={cn('grid min-h-0 flex-1 grid-cols-1 overflow-clip rounded-xl border border-border bg-white min-[761px]:grid-cols-[232px_minmax(0,1fr)]', REDUCED_MOTION)}>
             <aside className="flex min-h-0 flex-col gap-0.5 overflow-y-auto border-b border-border bg-paper px-2.5 py-3 min-[761px]:border-r min-[761px]:border-b-0" aria-label={t('plugins.listTitle')}>
                 <div className="flex items-center justify-between pt-0.5 pr-1 pb-2 pl-2 text-xs font-semibold text-muted-foreground">
                     <span>{t('plugins.listTitle')}</span>
@@ -142,7 +143,6 @@ const Editor: React.FC<McpSettingsProps & { server: MCPServerConfig; index: numb
                         id={switchId}
                         checked={server.enabled}
                         onCheckedChange={(checked) => onField(index, 'enabled', checked)}
-                        className="data-[size=default]:h-5 data-[size=default]:w-9 data-checked:bg-brand data-unchecked:bg-border-strong hover:data-unchecked:bg-border-strong focus-visible:border-transparent focus-visible:ring-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
                     />
                     <label htmlFor={switchId} className="cursor-pointer text-[0.85rem] text-foreground select-none">{t('plugins.enableServer')}</label>
                 </div>
@@ -163,8 +163,8 @@ const Editor: React.FC<McpSettingsProps & { server: MCPServerConfig; index: numb
                         </span>
                     )}
                 </div>
-                <McpButton onClick={onTest} disabled={testing} busy={testing}>{t('plugins.test')}</McpButton>
-                <McpButton primary onClick={onSave} disabled={saving} busy={saving}>{t('plugins.saveConfig')}</McpButton>
+                <Button type="button" variant="outline" onClick={onTest} disabled={testing} busy={testing}>{t('plugins.test')}</Button>
+                <Button type="button" onClick={onSave} disabled={saving} busy={saving}>{t('plugins.saveConfig')}</Button>
             </footer>
         </>
     );
@@ -201,7 +201,6 @@ const TextField: React.FC<{ presetId: string; field: MCPPresetField; server: MCP
             </div>
             <Input
                 id={id}
-                className={MCP_INPUT}
                 type={secret ? 'password' : 'text'}
                 autoComplete="off"
                 spellCheck={false}
@@ -232,7 +231,7 @@ const ChoiceField: React.FC<{ field: MCPPresetField; server: MCPServerConfig; in
                             data-checked={on ? 'true' : undefined}
                             className={cn(
                                 'group/choice relative flex cursor-pointer items-start gap-2.5 rounded-lg border border-input bg-white p-3 transition-[border-color,background-color,box-shadow,transform] hover:border-border-strong hover:bg-paper active:scale-[0.985]',
-                                'data-[checked=true]:border-brand/50 data-[checked=true]:bg-brand-soft data-[checked=true]:shadow-[inset_0_0_0_0.5px_rgba(194,65,12,0.5)]',
+                                'data-[checked=true]:border-brand/50 data-[checked=true]:bg-brand-soft data-[checked=true]:ring-1 data-[checked=true]:ring-brand/50',
                             )}
                         >
                             <input
@@ -242,7 +241,7 @@ const ChoiceField: React.FC<{ field: MCPPresetField; server: MCPServerConfig; in
                                 onChange={(e) => onPresetValue(index, field.key, e.target.checked ? [...chosen, choice.value] : chosen.filter((value) => value !== choice.value), false)}
                             />
                             <span
-                                className="mt-px grid size-4 flex-none place-items-center rounded-[5px] border-[1.5px] border-border-strong bg-white text-transparent transition-colors peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-brand group-data-[checked=true]/choice:animate-pop group-data-[checked=true]/choice:border-brand group-data-[checked=true]/choice:bg-brand group-data-[checked=true]/choice:text-white"
+                                className="mt-px grid size-4 flex-none place-items-center rounded-sm border-[1.5px] border-border-strong bg-white text-transparent transition-colors peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-brand group-data-[checked=true]/choice:animate-pop group-data-[checked=true]/choice:border-brand group-data-[checked=true]/choice:bg-brand group-data-[checked=true]/choice:text-white"
                                 aria-hidden="true"
                             >
                                 <Check className="size-[11px]" />
@@ -367,7 +366,7 @@ const CustomForm: React.FC<{ server: MCPServerConfig; index: number; onField: Mc
     const text = (id: string, label: string, field: keyof MCPServerConfig, placeholder: string, required = false, help?: string) => (
         <div className={FIELD}>
             <div className={FIELD_HEAD}><label htmlFor={id} className="cursor-pointer whitespace-nowrap">{label}{required && <Required />}</label></div>
-            <Input id={id} className={MCP_INPUT} value={String(server[field] ?? '')} onChange={(e) => onField(index, field, e.target.value)} placeholder={placeholder} spellCheck={false} />
+            <Input id={id} value={String(server[field] ?? '')} onChange={(e) => onField(index, field, e.target.value)} placeholder={placeholder} spellCheck={false} />
             {help && <p className={HELP}>{help}</p>}
         </div>
     );
@@ -389,7 +388,7 @@ const CustomForm: React.FC<{ server: MCPServerConfig; index: number; onField: Mc
             {rawJsonMode ? (
                 <Textarea
                     id={id}
-                    className={cn(MCP_INPUT, MCP_CODE, 'h-auto min-h-[76px] resize-y py-2.5 leading-[1.55]')}
+                    className={cn(MCP_CODE, 'h-auto min-h-[76px] resize-y py-2.5 leading-[1.55]')}
                     rows={3}
                     value={server[field] ?? ''}
                     onChange={(e) => { setRawJsonError(null); onField(index, field, e.target.value); }}
@@ -405,7 +404,7 @@ const CustomForm: React.FC<{ server: MCPServerConfig; index: number; onField: Mc
                             <div key={rowIndex} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)_auto] items-center gap-2">
                                 <Input
                                     aria-label={`${label} ${t('plugins.keyPlaceholder')} ${rowIndex + 1}`}
-                                    className={cn(MCP_INPUT, MCP_CODE)}
+                                    className={MCP_CODE}
                                     value={row.key}
                                     onChange={(e) => {
                                         const next = rows.map((item, i) => i === rowIndex ? { ...item, key: e.target.value } : item);
@@ -416,7 +415,7 @@ const CustomForm: React.FC<{ server: MCPServerConfig; index: number; onField: Mc
                                 />
                                 <Input
                                     aria-label={`${label} ${t('plugins.valuePlaceholder')} ${rowIndex + 1}`}
-                                    className={cn(MCP_INPUT, MCP_CODE)}
+                                    className={MCP_CODE}
                                     value={row.value}
                                     onChange={(e) => {
                                         const next = rows.map((item, i) => i === rowIndex ? { ...item, value: e.target.value } : item);
@@ -514,7 +513,7 @@ const CustomForm: React.FC<{ server: MCPServerConfig; index: number; onField: Mc
                             {rawJsonMode ? (
                                 <Input
                                     id="mcp-server-args"
-                                    className={cn(MCP_INPUT, MCP_CODE)}
+                                    className={MCP_CODE}
                                     value={server.args_input ?? JSON.stringify(server.args || [])}
                                     onChange={(e) => { setRawJsonError(null); onField(index, 'args_input', e.target.value); }}
                                     placeholder='["-y", "some-mcp-server"]'
@@ -529,7 +528,7 @@ const CustomForm: React.FC<{ server: MCPServerConfig; index: number; onField: Mc
                                             <div key={rowIndex} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
                                                 <Input
                                                     aria-label={`${t('plugins.arguments')} ${rowIndex + 1}`}
-                                                    className={cn(MCP_INPUT, MCP_CODE)}
+                                                    className={MCP_CODE}
                                                     value={arg.value}
                                                     onChange={(e) => {
                                                         const next = argRows.map((item, i) => i === rowIndex ? { value: e.target.value, isPlaceholder: false } : item);
