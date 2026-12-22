@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { MARKDOWN_DOCUMENT } from './markdown-styles';
 import {
     Bot,
@@ -318,7 +318,7 @@ const Sidebar: React.FC<SidebarProps> = ({ activeView, onNavigate, collapsed = f
         });
     };
 
-    const buildKnowledgeFileTree = (): KnowledgeFileNode[] => {
+    const knowledgeFileTree = useMemo<KnowledgeFileNode[]>(() => {
         const pathMap = new Map<string, KnowledgeFileNode>();
         knowledgeFiles.forEach((file) => {
             const parts = file.path.split('/');
@@ -362,7 +362,7 @@ const Sidebar: React.FC<SidebarProps> = ({ activeView, onNavigate, collapsed = f
         }
 
         return roots;
-    };
+    }, [knowledgeFiles]);
 
     const renderKnowledgeNode = (node: KnowledgeFileNode): React.ReactNode => {
         const { item, children, level } = node;
@@ -387,9 +387,8 @@ const Sidebar: React.FC<SidebarProps> = ({ activeView, onNavigate, collapsed = f
         );
     };
 
-    const knowledgeFileTree = buildKnowledgeFileTree();
     const isMarkdown = selectedFile?.name.toLowerCase().endsWith('.md');
-    const parsedKnowledge = parseKnowledgeFrontmatter(fileContent);
+    const parsedKnowledge = useMemo(() => parseKnowledgeFrontmatter(fileContent), [fileContent]);
     const knowledgeDescription = selectedFile?.description || parsedKnowledge.description;
 
     return (
@@ -794,4 +793,4 @@ const Sidebar: React.FC<SidebarProps> = ({ activeView, onNavigate, collapsed = f
     );
 };
 
-export default Sidebar;
+export default React.memo(Sidebar);

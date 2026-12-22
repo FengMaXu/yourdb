@@ -737,34 +737,60 @@ export function SessionProvider({
 
     const isFileAttached = useCallback((filePath: string) => attachedFiles.includes(filePath), [attachedFiles]);
 
+    const contextValue = useMemo<SessionContextType>(() => ({
+        initialSessionState,
+        tasks,
+        sessions,
+        currentTask,
+        currentSession,
+        currentTranscript,
+        attachedFiles,
+        loadError,
+        retryLoad,
+        createTask,
+        createSession,
+        switchTask,
+        switchSession,
+        deleteTask,
+        deleteSession,
+        updateTaskName,
+        updateSessionName,
+        setCurrentTranscript,
+        setAttachedFiles,
+        toggleAttachedFile,
+        clearAttachedFiles,
+        isFileAttached,
+        runActivity,
+    }), [
+        initialSessionState,
+        tasks,
+        sessions,
+        currentTask,
+        currentSession,
+        currentTranscript,
+        attachedFiles,
+        loadError,
+        retryLoad,
+        createTask,
+        createSession,
+        switchTask,
+        switchSession,
+        deleteTask,
+        deleteSession,
+        updateTaskName,
+        updateSessionName,
+        setCurrentTranscript,
+        setAttachedFiles,
+        toggleAttachedFile,
+        clearAttachedFiles,
+        isFileAttached,
+        runActivity,
+    ]);
+
     if (!isLoaded) return null;
 
     return (
-        <SessionContext.Provider value={{
-            tasks,
-            sessions,
-            currentTask,
-            currentSession,
-            currentTranscript,
-            initialSessionState,
-            attachedFiles,
-            loadError,
-            retryLoad,
-            createTask,
-            createSession,
-            switchTask,
-            switchSession,
-            deleteTask,
-            deleteSession,
-            updateTaskName,
-            updateSessionName,
-            setCurrentTranscript,
-            setAttachedFiles,
-            toggleAttachedFile,
-            clearAttachedFiles,
-            isFileAttached,
-            runActivity,
-        }}>
+        <SessionContext.Provider value={contextValue}>
             {children}
         </SessionContext.Provider>
     );

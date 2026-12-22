@@ -133,7 +133,7 @@ const AppShell: React.FC<AppShellProps> = ({ startupState, startupError, onRetry
   }, []);
 
   const handleUpdateTools = useCallback((newTools: ToolData[]) => {
-    setTools(newTools);
+    setTools((prev) => (prev.length === 0 && newTools.length === 0 ? prev : newTools));
     previousToolsRef.current = newTools;
   }, []);
 

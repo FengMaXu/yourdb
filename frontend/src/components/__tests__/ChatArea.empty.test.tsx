@@ -8,8 +8,10 @@ const calls = vi.hoisted(() => ({ sent: [] as { prompt: string; attachments: rea
 
 vi.mock('../../api/runtime-client', () => ({
     answerClarificationViaRuntime: vi.fn(),
+    getConfigViaRuntime: vi.fn(async () => ({})),
     steerAgentViaRuntime: vi.fn(),
     stopAgentViaRuntime: vi.fn(),
+    testDbViaRuntime: vi.fn(async () => ({ success: false, message: '' })),
     getTranscriptViaRuntime: vi.fn(async () => []),
     getSessionRunStateViaRuntime: vi.fn(async () => ({ inProgressRun: null, pendingClarification: null, eventSequence: 0 })),
     getSessionStateViaRuntime: vi.fn(async () => ({ messages: [], inProgressRun: null, pendingClarification: null, eventSequence: 0 })),
@@ -48,10 +50,10 @@ vi.mock('../../hooks/useSession', () => ({
 }));
 
 import ChatArea from '../ChatArea';
-import { getSessionRunStateViaRuntime } from '../../api/runtime-client';
+import { getConfigViaRuntime, getSessionRunStateViaRuntime, testDbViaRuntime } from '../../api/runtime-client';
 import { LanguageProvider } from '../../context/LanguageContext';
 import { PreviewProvider } from '../../context/PreviewContext';
-import { ReadinessProvider } from '../../hooks/useReadiness';
+import { ReadinessProvider, useReadiness } from '../../hooks/useReadiness';
 
 describe('ChatArea empty session', () => {
     beforeEach(() => {
@@ -128,6 +130,44 @@ describe('ChatArea empty session', () => {
         const composer = screen.getByRole('textbox', { name: '对话消息' });
         await waitFor(() => expect(composer).toBeDisabled());
         expect(screen.getByRole('textbox', { name: '对话消息' })).toBeDisabled();
+        expect(composer).toHaveAttribute('placeholder', '请先在上方澄清卡片中选择或输入回答...');
+    });
+
+    it('focuses the composer and clears the setup-locked placeholder once setup completes', async () => {
+        vi.mocked(getConfigViaRuntime)
+            .mockResolvedValueOnce({})
+            .mockResolvedValueOnce({ api_key: 'sk-test', driver: 'sqlite', database: 'sales.sqlite' });
+        vi.mocked(testDbViaRuntime).mockResolvedValueOnce({ success: true, message: '' });
+
+        const RecheckTrigger = () => {
+            const { recheck } = useReadiness();
+            return <button type="button" onClick={recheck}>recheck-setup</button>;
+        };
+
+        render(
+            <LanguageProvider>
+                <PreviewProvider>
+                    <ReadinessProvider onOpenSettings={vi.fn()}>
+                        <RecheckTrigger />
+                        <ChatArea />
+                    </ReadinessProvider>
+                </PreviewProvider>
+            </LanguageProvider>,
+        );
+
+        const composer = screen.getByRole('textbox', { name: '对话消息' });
+        await waitFor(() => {
+            expect(composer).toBeDisabled();
+            expect(composer).toHaveAttribute('placeholder', '请先完成上方配置再开始提问...');
+        });
+
+        fireEvent.click(screen.getByRole('button', { name: 'recheck-setup' }));
+
+        await waitFor(() => {
+            expect(composer).toBeEnabled();
+            expect(composer).toHaveAttribute('placeholder', '在这里输入您的问题或请求...');
+            expect(composer).toHaveFocus();
+        });
     });
 
     it('localizes the primary chat composer accessible name in English', () => {

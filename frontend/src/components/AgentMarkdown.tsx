@@ -195,6 +195,8 @@ interface AgentMarkdownProps {
     currentSessionId?: string;
 }
 
+const REMARK_PLUGINS = [remarkGfm];
+
 const AgentMarkdown: React.FC<AgentMarkdownProps> = ({ children, currentSessionId }) => {
     const { openPreview } = usePreview();
     const { t } = useLanguage();
@@ -204,10 +206,10 @@ const AgentMarkdown: React.FC<AgentMarkdownProps> = ({ children, currentSessionI
     );
 
     return (
-        <ReactMarkdown remarkPlugins={[remarkGfm]} components={components}>
+        <ReactMarkdown remarkPlugins={REMARK_PLUGINS} components={components}>
             {children}
         </ReactMarkdown>
     );
 };
 
-export default AgentMarkdown;
+export default React.memo(AgentMarkdown);
