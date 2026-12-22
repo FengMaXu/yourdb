@@ -275,6 +275,28 @@ function tokenizeMysql(sql: string): SqlToken[] | null {
   return tokens;
 }
 
+function isAllowedContextualKeyword(tokens: readonly SqlToken[], index: number): boolean {
+  const token = tokens[index]!;
+  if (token.kind !== "word") return false;
+  const first = tokens[0]!;
+  const prev = index > 0 ? tokens[index - 1] : undefined;
+  const next = index + 1 < tokens.length ? tokens[index + 1] : undefined;
+
+  // Read-only metadata inspection: `SHOW CREATE TABLE/VIEW/DATABASE/...`
+  if (token.value === "CREATE") {
+    return index === 1 && first.kind === "word" && first.value === "SHOW";
+  }
+  // Read-only charset expressions and metadata: `CAST(... AS CHAR CHARACTER SET utf8mb4)`, `SHOW CHARACTER SET`
+  if (token.value === "SET") {
+    return prev?.kind === "word" && prev.value === "CHARACTER";
+  }
+  // Read-only string function call: `REPLACE(str, from_str, to_str)`
+  if (token.value === "REPLACE") {
+    return index > 0 && next?.kind === "lparen";
+  }
+  return false;
+}
+
 /**
  * Validates that `sql` is a single read-only MySQL statement permitted for `mode`.
  */
@@ -304,7 +326,9 @@ export function validateReadOnlySql(sql: string, mode: ReadOnlySqlMode): ReadOnl
       continue;
     }
     if (token.kind === "word") {
-      if (FORBIDDEN_KEYWORDS.has(token.value)) return { ok: false };
+      if (FORBIDDEN_KEYWORDS.has(token.value) && !isAllowedContextualKeyword(tokens, i)) {
+        return { ok: false };
+      }
       for (const sequence of FORBIDDEN_SEQUENCES) {
         if (token.value === sequence[0] && i + sequence.length <= tokens.length) {
           let matched = true;

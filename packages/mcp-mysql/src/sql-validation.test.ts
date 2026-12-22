@@ -68,6 +68,56 @@ describe("validateReadOnlySql", () => {
     expect(validateReadOnlySql("SELECT 1--1", "preview")).toMatchObject({ ok: true, isIntrospection: false });
   });
 
+  it("allows SHOW CREATE metadata queries, CHARACTER SET expressions, and REPLACE() string function calls", () => {
+    // Metadata inspection using CREATE / CHARACTER SET
+    expect(validateReadOnlySql("SHOW CREATE TABLE employees", "preview")).toEqual({
+      ok: true,
+      sql: "SHOW CREATE TABLE employees",
+      isIntrospection: true,
+    });
+    expect(validateReadOnlySql("SHOW /* c */ CREATE TABLE `employees`", "preview")).toMatchObject({
+      ok: true,
+      isIntrospection: true,
+    });
+    expect(validateReadOnlySql("SHOW CREATE VIEW active_employees", "preview")).toMatchObject({
+      ok: true,
+      isIntrospection: true,
+    });
+    expect(validateReadOnlySql("SHOW CREATE DATABASE app_db", "preview")).toMatchObject({
+      ok: true,
+      isIntrospection: true,
+    });
+    expect(validateReadOnlySql("SHOW CHARACTER SET", "preview")).toEqual({
+      ok: true,
+      sql: "SHOW CHARACTER SET",
+      isIntrospection: true,
+    });
+    expect(validateReadOnlySql("SHOW CHARACTER SET LIKE 'utf8%'", "preview")).toMatchObject({
+      ok: true,
+      isIntrospection: true,
+    });
+
+    // Read-only CHARACTER SET expressions and REPLACE() calls across preview, export, and explain
+    const readOnlyExpressions = [
+      "SELECT CAST(name AS CHAR CHARACTER SET utf8mb4) FROM employees",
+      "SELECT CAST(name AS CHAR(64) CHARACTER /* c */ SET utf8mb4) FROM employees",
+      "SELECT CONVERT(name, CHAR CHARACTER SET utf8mb4) FROM employees",
+      "SELECT REPLACE(name, 'a', 'b') FROM employees",
+      "SELECT REPLACE (name, 'a', 'b') FROM employees WHERE s = 'delete' -- update",
+      "SELECT REPLACE /* c */ (name, 'a', 'b') FROM employees",
+      "WITH cleaned AS (SELECT REPLACE(name, 'x', 'y') AS name FROM employees) SELECT CAST(name AS CHAR CHARACTER SET utf8mb4) FROM cleaned",
+    ];
+    for (const sql of readOnlyExpressions) {
+      for (const mode of ["preview", "export", "explain"] as const) {
+        expect(validateReadOnlySql(sql, mode), `${mode}: ${sql}`).toEqual({
+          ok: true,
+          sql,
+          isIntrospection: false,
+        });
+      }
+    }
+  });
+
   it("preserves string literals and backtick identifiers containing keywords, parentheses, or semicolons", () => {
     expect(validateReadOnlySql("SELECT 'into outfile (test)' AS note", "preview")).toMatchObject({ ok: true });
     expect(validateReadOnlySql("SELECT 'it''s a (delete); drop table' AS note", "export")).toMatchObject({ ok: true });
@@ -81,6 +131,8 @@ describe("validateReadOnlySql", () => {
   it("rejects introspection statements in export and explain modes", () => {
     for (const mode of ["export", "explain"] as const) {
       expect(validateReadOnlySql("SHOW TABLES", mode)).toEqual({ ok: false });
+      expect(validateReadOnlySql("SHOW CREATE TABLE employees", mode)).toEqual({ ok: false });
+      expect(validateReadOnlySql("SHOW CHARACTER SET", mode)).toEqual({ ok: false });
       expect(validateReadOnlySql("DESCRIBE orders", mode)).toEqual({ ok: false });
       expect(validateReadOnlySql("DESC orders", mode)).toEqual({ ok: false });
     }
@@ -113,7 +165,17 @@ describe("validateReadOnlySql", () => {
       "SELECT `unterminated",
       "SELECT 1 /* unterminated",
       "SET @a = 1",
+      "SET NAMES utf8mb4",
+      "SELECT 1 FROM employees SET @a = 1",
+      "SELECT 1; SET @a = 1",
       "CREATE TABLE t (id INT)",
+      "SHOW TABLES CREATE",
+      "SHOW CREATE TABLE employees; DROP TABLE employees",
+      "SELECT 1 FROM (CREATE TABLE t (id INT))",
+      "REPLACE INTO employees VALUES (1, 'a')",
+      "WITH x AS (SELECT 1) REPLACE INTO t SELECT * FROM x",
+      "WITH x AS (SELECT 1) REPLACE t VALUES (1)",
+      "REPLACE('abc', 'a', 'b')",
       "LOAD DATA INFILE '/etc/passwd' INTO TABLE t",
       "SELECT LOAD_FILE('/etc/passwd')",
       "DELETE FROM orders",
@@ -232,6 +294,32 @@ describe("MySQL MCP server read-only enforcement over wire protocol", () => {
       expect(receivedQueries).toEqual([
         "START TRANSACTION READ ONLY",
         "SHOW TABLES",
+        "COMMIT",
+      ]);
+
+      // Preview SHOW CREATE TABLE (introspection)
+      receivedQueries.length = 0;
+      const showCreate = await client.callTool({
+        name: "execute_query_preview",
+        arguments: { sql: "SHOW CREATE TABLE employees", limit: 5 },
+      });
+      expect(JSON.parse((showCreate.content as any)[0].text).rows).toEqual([{ value: "ok" }]);
+      expect(receivedQueries).toEqual([
+        "START TRANSACTION READ ONLY",
+        "SHOW CREATE TABLE employees",
+        "COMMIT",
+      ]);
+
+      // Preview CAST(... CHARACTER SET ...) and REPLACE(...)
+      receivedQueries.length = 0;
+      const castReplace = await client.callTool({
+        name: "execute_query_preview",
+        arguments: { sql: "SELECT REPLACE(CAST(name AS CHAR CHARACTER SET utf8mb4), 'a', 'b') AS value FROM employees", limit: 5 },
+      });
+      expect(JSON.parse((castReplace.content as any)[0].text).rows).toEqual([{ value: "ok" }]);
+      expect(receivedQueries).toEqual([
+        "START TRANSACTION READ ONLY",
+        "SELECT * FROM (SELECT REPLACE(CAST(name AS CHAR CHARACTER SET utf8mb4), 'a', 'b') AS value FROM employees\n) __preview",
         "COMMIT",
       ]);
 

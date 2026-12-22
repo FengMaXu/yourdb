@@ -93,6 +93,18 @@ describe.runIf(enabled)("MySQL Reference MCP Server contract", () => {
     });
     expect(JSON.parse((withCte.content as any)[0].text).error).toBeUndefined();
 
+    const showCreate = await client.callTool({
+      name: "execute_query_preview",
+      arguments: { sql: "SHOW CREATE TABLE contract_sales" },
+    });
+    expect(JSON.parse((showCreate.content as any)[0].text).error).toBeUndefined();
+
+    const castCharsetAndReplace = await client.callTool({
+      name: "execute_query_preview",
+      arguments: { sql: "SELECT REPLACE(CAST(id AS CHAR CHARACTER SET utf8mb4), '1', 'one') AS label FROM contract_sales", limit: 1 },
+    });
+    expect(JSON.parse((castCharsetAndReplace.content as any)[0].text).error).toBeUndefined();
+
     const explainSelect = await client.callTool({
       name: "explain_query",
       arguments: { sql: "SELECT * FROM contract_sales" },
