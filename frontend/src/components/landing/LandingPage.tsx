@@ -14,6 +14,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { Trace, TraceDescription, TraceIcon, TraceLine, TraceTitle } from '@/components/ui/trace';
 import { cn } from '@/lib/utils';
 import { useLanguage } from '../../context/LanguageContext';
+import { useDocumentTitle } from '../../hooks/useDocumentTitle';
 
 /*
  * yourdb is a desktop product, so "get started" always offers the installer; the web build of the
@@ -214,13 +215,13 @@ const WorkbenchDemo: React.FC = () => {
 
 /** A section's head: number and tag in mono (as the workbench's empty state does), then title and lead. */
 const SectionHead: React.FC<{ id: SectionId; dark?: boolean; children?: React.ReactNode }> = ({ id, dark, children }) => {
-    const { t } = useLanguage();
+    const { t, language } = useLanguage();
     const index = SECTIONS.findIndex((section) => section.id === id);
     return (
         <div className="max-w-[640px]">
             <p className="flex items-center gap-2 font-mono text-xs">
                 <span className={dark ? 'text-brand-bright' : 'text-brand'}>0{index + 1}</span>
-                <span className={dark ? 'text-muted-foreground' : 'text-faint'}>-- {SECTIONS[index].keyword} · {t(`landing.${id}.kicker`)}</span>
+                <span className={dark ? 'text-muted-foreground' : 'text-faint'}>-- <span lang={language === 'zh' ? 'en' : undefined}>{SECTIONS[index].keyword}</span> · {t(`landing.${id}.kicker`)}</span>
             </p>
             <h2 className={cn('mt-4 text-[clamp(1.9rem,3.6vw,2.75rem)] leading-[1.15] font-[650] tracking-[-0.02em] [font-feature-settings:"halt"]', dark ? 'text-white' : 'text-foreground')}>
                 {children ?? t(`landing.${id}.title`)}
@@ -509,6 +510,8 @@ const DownloadDialog: React.FC<{ open: boolean; onOpenChange: (open: boolean) =>
 const LandingPage: React.FC = () => {
     const { t, language, toggleLanguage } = useLanguage();
     const [downloadOpen, setDownloadOpen] = useState(false);
+    useDocumentTitle(t('landing.hero.subtitle'));
+    const englishPartLang = language === 'zh' ? 'en' : undefined;
 
     const getStarted = (className: string, children: React.ReactNode) => (
         <Button className={className} onClick={() => setDownloadOpen(true)}>{children}</Button>
@@ -532,8 +535,8 @@ const LandingPage: React.FC = () => {
                         ))}
                     </nav>
                     <div className="flex items-center gap-1.5">
-                        <Button variant="ghost" className="h-9 gap-1.5 px-3 text-body" onClick={toggleLanguage}>
-                            <Languages />{language === 'zh' ? 'EN' : '中文'}
+                        <Button variant="ghost" className="h-9 gap-1.5 px-3 text-body" onClick={toggleLanguage} lang={language === 'zh' ? 'en' : 'zh-CN'}>
+                            <Languages aria-hidden="true" />{language === 'zh' ? 'EN' : '中文'}
                         </Button>
                         {getStarted('h-9 px-4', t('landing.enterApp'))}
                     </div>
@@ -543,7 +546,7 @@ const LandingPage: React.FC = () => {
             <section id="landing-content" className="relative">
                 <div className={cn(WRAP, 'pt-16 pb-20 text-center md:pt-24 md:pb-28')}>
                     <p className="font-mono text-xs text-faint">-- {t('landing.hero.subtitle')}</p>
-                    <h1 className="mx-auto mt-5 max-w-[16ch] text-[clamp(2.4rem,6vw,4.5rem)] leading-[1.05] font-bold tracking-[-0.04em] text-foreground">
+                    <h1 lang={englishPartLang} className="mx-auto mt-5 max-w-[16ch] text-[clamp(2.4rem,6vw,4.5rem)] leading-[1.05] font-bold tracking-[-0.04em] text-foreground">
                         Anytime, anywhere, it&apos;s <span className="text-brand">yourdb</span>.
                     </h1>
                     <p className="mx-auto mt-6 max-w-[640px] text-[1.1rem] leading-relaxed text-balance text-body">{t('landing.hero.lead')}</p>
@@ -567,7 +570,7 @@ const LandingPage: React.FC = () => {
                 <InkBackdrop />
                 <div className={cn(WRAP, 'py-24 md:py-32')}>
                     <p className="font-mono text-xs text-muted-foreground">
-                        <span className="text-brand-bright">LIMIT</span> 1; -- {t('landing.final.kicker')}
+                        <span lang={englishPartLang} className="text-brand-bright">LIMIT</span> 1; -- {t('landing.final.kicker')}
                     </p>
                     <h2 className="mt-6 max-w-[18ch] text-[clamp(2.2rem,5vw,4rem)] leading-[1.1] font-bold tracking-[-0.03em] text-white">{t('landing.final.title')}</h2>
                     <div className="mt-10 flex flex-wrap items-center justify-between gap-6">
@@ -583,7 +586,7 @@ const LandingPage: React.FC = () => {
                         <BrandMark className="h-[18px]" />
                         <BrandWordmark className="h-3.5" />
                     </a>
-                    <span>Anytime, anywhere, it&apos;s yourdb.</span>
+                    <span lang={englishPartLang}>Anytime, anywhere, it&apos;s yourdb.</span>
                     <span>© 2026</span>
                 </div>
             </footer>

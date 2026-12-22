@@ -15,6 +15,7 @@ vi.mock('../../api/runtime-client', () => api);
 vi.mock('qrcode', () => ({ default: { toDataURL: vi.fn(async (url: string) => `data:image/png;base64,${btoa(url)}`) } }));
 
 import ChannelsSettings from '../ChannelsSettings';
+import { LanguageProvider } from '../../context/LanguageContext';
 
 const feishu = { id: 'feishu', label: '飞书', provisionable: true };
 const weixin = { id: 'weixin', label: '微信', provisionable: true };
@@ -126,5 +127,37 @@ describe('ChannelsSettings', () => {
         api.listChannelsViaRuntime.mockRejectedValueOnce(new Error('DataAgent HTTP command failed: 400'));
         render(<ChannelsSettings />);
         expect(await screen.findByText(/没有启用消息渠道/)).toBeInTheDocument();
+    });
+
+    it('marks Chinese containers and portaled dialogs with lang="zh-CN" when document language is English', async () => {
+        localStorage.setItem('app_language', 'en');
+        api.listChannelsViaRuntime.mockResolvedValueOnce([{ ...feishu, state: 'connected', settings: on }]);
+        const { container } = render(
+            <LanguageProvider>
+                <ChannelsSettings />
+            </LanguageProvider>,
+        );
+
+        const deleteButton = await screen.findByRole('button', { name: '删除机器人' });
+        expect(container.firstElementChild).toHaveAttribute('lang', 'zh-CN');
+
+        fireEvent.click(deleteButton);
+        const dialog = await screen.findByRole('dialog');
+        expect(dialog).toHaveAttribute('lang', 'zh-CN');
+        localStorage.clear();
+    });
+
+    it('marks the unavailable fallback message with lang="zh-CN" when document language is English', async () => {
+        localStorage.setItem('app_language', 'en');
+        api.listChannelsViaRuntime.mockRejectedValueOnce(new Error('DataAgent HTTP command failed: 400'));
+        render(
+            <LanguageProvider>
+                <ChannelsSettings />
+            </LanguageProvider>,
+        );
+
+        const fallback = await screen.findByText(/没有启用消息渠道/);
+        expect(fallback).toHaveAttribute('lang', 'zh-CN');
+        localStorage.clear();
     });
 });

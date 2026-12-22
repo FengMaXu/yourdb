@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { useAuth } from '../hooks/useAuth';
+import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import { useLanguage } from '../context/LanguageContext';
 
 /** The brand's SQL voice, set beside the form: keyword, then value. */
@@ -35,6 +36,7 @@ const LoginView: React.FC = () => {
     const [submitting, setSubmitting] = useState(false);
 
     const isRegister = mode === 'register';
+    useDocumentTitle(isRegister ? t('auth.createAccount') : t('auth.signIn'));
 
     const handleSubmit = async (event: React.FormEvent) => {
         event.preventDefault();

@@ -591,7 +591,7 @@ const Sidebar: React.FC<SidebarProps> = ({ activeView, onNavigate, collapsed = f
                         <span className={NAV_TEXT}>{displayName}</span>
                     </div>
                     <button type="button" className={cn(NAV_ITEM, FOOTER_ITEM)} onClick={toggleLanguage} title={t('sidebar.langToggle')} aria-label={t('sidebar.langToggle')}>
-                        <Languages className="shrink-0" size={18} />
+                        <Languages className="shrink-0" size={18} aria-hidden="true" />
                         <span className={NAV_TEXT}>{t('sidebar.language')}</span>
                     </button>
                     <button

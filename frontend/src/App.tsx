@@ -12,6 +12,7 @@ import type { SettingsSection } from './components/SettingsPanel';
 import { SessionProvider } from './hooks/useSession';
 import { NARROW_QUERY, useMediaQuery } from './hooks/useMediaQuery';
 import { AuthProvider, useAuth } from './hooks/useAuth';
+import { useDocumentTitle } from './hooks/useDocumentTitle';
 import { useLanguage } from './context/LanguageContext';
 import { PreviewProvider } from './context/PreviewContext';
 import { getConfigViaRuntime } from './api/runtime-client';
@@ -41,6 +42,17 @@ const SIDEBAR_PEEK_CLOSE_DELAY = 180;
 /** The full-window screen shown while the app starts or when it could not. */
 const APP_LOADING = 'grid min-h-screen place-items-center bg-paper font-semibold tracking-[0.02em] text-body';
 
+export function getWorkspaceViewTitle(view: WorkspaceView, t: (key: string) => string): string {
+  switch (view.kind) {
+    case 'chat':
+      return t('sidebar.chat');
+    case 'plugins':
+      return `${view.tab} - ${t('sidebar.plugins')}`;
+    case 'settings':
+      return `${t(`settings.${view.section}`)} - ${t('sidebar.settings')}`;
+  }
+}
+
 /** The "N steps left" strip; it also re-checks setup on the way back from settings, which save without notifying the shell. */
 const SetupBanner: React.FC<{ isChatView: boolean; hidden: boolean }> = ({ isChatView, hidden }) => {
   const readiness = useReadiness();
@@ -69,6 +81,7 @@ const AppShell: React.FC<AppShellProps> = ({ startupState, onRetryStartup, model
   const isSidebarOpen = sidebarOverride ?? (!isToolPanelOpen && !isNarrow);
   const [isSidebarPeeking, setIsSidebarPeeking] = useState(false);
   const [activeView, setActiveView] = useState<WorkspaceView>(CHAT_VIEW);
+  useDocumentTitle(startupState === 'ready' ? getWorkspaceViewTitle(activeView, t) : undefined);
   const sidebarPeekTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const previousToolsRef = useRef<ToolData[]>([]);

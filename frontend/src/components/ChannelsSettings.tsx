@@ -5,6 +5,7 @@ import { Loader2, Plus, QrCode, Trash2 } from 'lucide-react';
 import QRCode from 'qrcode';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
+import { useLanguage } from '../context/LanguageContext';
 import {
     configureChannelViaRuntime,
     createChannelBindCodeViaRuntime,
@@ -174,6 +175,8 @@ const when = (at: number) => new Date(at).toLocaleString('zh-CN', { month: '2-di
 
 /** Who may use this bot, and who is waiting. Deciding here is the same as tapping the card in the IM. */
 const AccessList: React.FC<{ channelId: string; access: ChannelAccessView | undefined; failed: boolean; apply: (action: () => Promise<ChannelAccessView>) => Promise<void> }> = ({ channelId, access, failed, apply }) => {
+    const { language } = useLanguage();
+    const zhLang = language === 'en' ? 'zh-CN' : undefined;
     const [pendingAction, setPendingAction] = useState<{
         title: string;
         description: string;
@@ -258,7 +261,7 @@ const AccessList: React.FC<{ channelId: string; access: ChannelAccessView | unde
                 )}
             </div>
             <Dialog open={pendingAction !== null} onOpenChange={(open) => { if (!open) setPendingAction(null); }}>
-                <DialogContent overlayClassName="z-[2000] bg-[rgba(31,22,12,0.42)] backdrop-blur-[4px] motion-reduce:animate-none" className="z-[2000] sm:max-w-md">
+                <DialogContent lang={zhLang} overlayClassName="z-[2000] bg-[rgba(31,22,12,0.42)] backdrop-blur-[4px] motion-reduce:animate-none" className="z-[2000] sm:max-w-md">
                     {pendingAction && (
                         <>
                             <DialogHeader>
@@ -434,6 +437,8 @@ const BotDetail: React.FC<{
 
 /** Settings page for chat bots: a list of bots, one bot's details beside it, and 新建机器人 for the platforms not yet connected. Credentials never reach the page. */
 const ChannelsSettings: React.FC = () => {
+    const { language } = useLanguage();
+    const zhLang = language === 'en' ? 'zh-CN' : undefined;
     const [channels, setChannels] = useState<ChannelStatusView[]>();
     const [unavailable, setUnavailable] = useState(false);
     const [busy, setBusy] = useState<string>();
@@ -486,7 +491,7 @@ const ChannelsSettings: React.FC = () => {
     };
 
     if (unavailable) {
-        return <p className={cn(UI.lead, 'mx-auto w-full max-w-[640px]')}>当前运行方式没有启用消息渠道，或暂时无法读取渠道状态。</p>;
+        return <p lang={zhLang} className={cn(UI.lead, 'mx-auto w-full max-w-[640px]')}>当前运行方式没有启用消息渠道，或暂时无法读取渠道状态。</p>;
     }
     if (!channels) return <Loader2 size={20} className="mx-auto animate-spin" />;
 
@@ -494,7 +499,7 @@ const ChannelsSettings: React.FC = () => {
     const current = selected === 'new' ? undefined : bots.find((bot) => bot.id === selected) ?? bots[0];
 
     return (
-        <div className="mx-auto flex w-full max-w-[1040px] flex-col gap-4">
+        <div lang={zhLang} className="mx-auto flex w-full max-w-[1040px] flex-col gap-4">
             <p className={UI.lead}>把飞书、微信接入数据智能体：在手机上直接提问，接收查询结果和看板。</p>
             <div className="grid grid-cols-[248px_minmax(0,1fr)] items-start gap-4 max-[900px]:grid-cols-1">
                 <nav aria-label="机器人列表" className="grid gap-1.5 rounded-xl border border-border bg-paper p-2">
@@ -559,7 +564,7 @@ const ChannelsSettings: React.FC = () => {
                 </div>
             </div>
             <Dialog open={pendingDeleteChannel !== null} onOpenChange={(open) => { if (!open) setPendingDeleteChannel(null); }}>
-                <DialogContent overlayClassName="z-[2000] bg-[rgba(31,22,12,0.42)] backdrop-blur-[4px] motion-reduce:animate-none" className="z-[2000] sm:max-w-md">
+                <DialogContent lang={zhLang} overlayClassName="z-[2000] bg-[rgba(31,22,12,0.42)] backdrop-blur-[4px] motion-reduce:animate-none" className="z-[2000] sm:max-w-md">
                     {pendingDeleteChannel && (
                         <>
                             <DialogHeader>
