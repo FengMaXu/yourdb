@@ -46,7 +46,7 @@ interface SessionContextType {
     updateTaskName: (taskId: string, name: string) => void;
     updateSessionName: (sessionId: string, name: string) => void;
     setCurrentTranscript: (sessionId: string, messages: SessionSnapshotMessage[]) => void;
-    setAttachedFiles: (files: string[]) => void;
+    setAttachedFiles: (files: string[] | ((prev: string[]) => string[]), targetSessionId?: string) => void;
     toggleAttachedFile: (filePath: string) => void;
     clearAttachedFiles: () => void;
     isFileAttached: (filePath: string) => boolean;
@@ -445,18 +445,32 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         }
     }, [defaultTaskName, updateTaskName]);
 
-    const setAttachedFiles = useCallback((files: string[]) => {
-        if (!currentSession) return;
-        const deduped = Array.from(new Set(files));
-        setAttachedFilesBySession((prev) => ({ ...prev, [currentSession.id]: deduped }));
-    }, [currentSession]);
+    const setAttachedFiles = useCallback((
+        files: string[] | ((prev: string[]) => string[]),
+        targetSessionId?: string,
+    ) => {
+        const resolvedSessionId = targetSessionId ?? currentSession?.id;
+        if (!resolvedSessionId) return;
+        setAttachedFilesBySession((prev) => {
+            const current = prev[resolvedSessionId] || [];
+            const nextFiles = typeof files === 'function' ? files(current) : files;
+            const deduped = Array.from(new Set(nextFiles));
+            if (deduped.length === current.length && deduped.every((item, index) => item === current[index])) {
+                return prev;
+            }
+            return { ...prev, [resolvedSessionId]: deduped };
+        });
+    }, [currentSession?.id]);
 
     const toggleAttachedFile = useCallback((filePath: string) => {
         if (!currentSession) return;
-        const current = attachedFilesBySession[currentSession.id] || [];
-        const next = current.includes(filePath) ? current.filter((item) => item !== filePath) : [...current, filePath];
-        setAttachedFilesBySession((prev) => ({ ...prev, [currentSession.id]: next }));
-    }, [attachedFilesBySession, currentSession]);
+        const sessionId = currentSession.id;
+        setAttachedFilesBySession((prev) => {
+            const current = prev[sessionId] || [];
+            const next = current.includes(filePath) ? current.filter((item) => item !== filePath) : [...current, filePath];
+            return { ...prev, [sessionId]: next };
+        });
+    }, [currentSession]);
 
     const clearAttachedFiles = useCallback(() => {
         if (!currentSession) return;

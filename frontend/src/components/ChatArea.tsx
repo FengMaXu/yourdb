@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useReducer, useRef, useState } from 'rea
 import { AGENT_ICON_SVG, AGENT_ROW, MESSAGE_COLUMN, USER_ROW, agentIcon } from './chat-styles';
 import {
     ArrowDown,
+    Folder,
     Loader2,
     Send,
     Square,
@@ -87,6 +88,8 @@ interface ChatAreaProps {
     onOpenToolPanel?: (target?: Omit<ToolPanelFocusTarget, 'seq'>) => void;
     onToggleToolPanel?: () => void;
     isToolPanelOpen?: boolean;
+    onToggleFilesDrawer?: () => void;
+    isFilesDrawerOpen?: boolean;
     hasTools?: boolean;
     /** Called when the runtime refuses a turn because no model is configured. */
     onModelNotConfigured?: () => void;
@@ -387,6 +390,8 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
     onOpenToolPanel,
     onToggleToolPanel,
     isToolPanelOpen = false,
+    onToggleFilesDrawer,
+    isFilesDrawerOpen = false,
     hasTools = false,
     onModelNotConfigured,
 }) => {
@@ -702,7 +707,10 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
             setUploadError(true);
         } finally {
             // Keep whatever did upload attached, even when a later file failed.
-            if (uploadedPaths.length > 0) setAttachedFiles([...attachedFiles, ...uploadedPaths]);
+            if (uploadedPaths.length > 0) {
+                setAttachedFiles([...attachedFiles, ...uploadedPaths]);
+                window.dispatchEvent(new CustomEvent('workspace_updated'));
+            }
             setIsUploading(false);
         }
     };
@@ -1299,7 +1307,7 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
                     )}
                 </div>
 
-                <div className="flex shrink-0 items-center gap-2">
+                <div className="flex shrink-0 items-center gap-1.5">
                     {activeDatabaseLabel && (
                         <button
                             type="button"
@@ -1310,6 +1318,18 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
                         >
                             <Database size={13} className="shrink-0 text-muted-foreground" aria-hidden="true" />
                             <span className="min-w-0 truncate">{activeDatabaseLabel}</span>
+                        </button>
+                    )}
+                    {onToggleFilesDrawer && (
+                        <button
+                            type="button"
+                            className={`inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium whitespace-nowrap transition-[background-color,border-color,color,transform] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand active:scale-[0.97] motion-reduce:transition-none motion-reduce:active:scale-100 ${isFilesDrawerOpen ? 'border-brand/25 bg-brand-soft text-brand' : 'border-transparent bg-transparent text-muted-foreground pointer-fine:hover:bg-hover pointer-fine:hover:text-foreground'}`}
+                            onClick={onToggleFilesDrawer}
+                            aria-pressed={isFilesDrawerOpen}
+                            aria-label={isFilesDrawerOpen ? t('files.closeDrawer') : t('files.openDrawer')}
+                        >
+                            <Folder size={15} aria-hidden="true" />
+                            <span className="max-[480px]:hidden">{t('files.toggle')}</span>
                         </button>
                     )}
                     <button
