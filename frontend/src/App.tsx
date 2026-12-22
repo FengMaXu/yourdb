@@ -106,7 +106,7 @@ const AppShell: React.FC<AppShellProps> = ({ startupState, onRetryStartup, model
   const openSettings = useCallback((section: SettingsSection) => setActiveView({ kind: 'settings', section }), []);
 
   const handleUpdateTools = useCallback((newTools: ToolData[]) => {
-    setTools(newTools);
+    setTools((prev) => (prev.length === 0 && newTools.length === 0 ? prev : newTools));
     previousToolsRef.current = newTools;
   }, []);
 

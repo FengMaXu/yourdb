@@ -697,6 +697,21 @@ const FileLinkWidget: React.FC<FileLinkWidgetProps> = ({ widget, t, currentSessi
 const WidgetRenderer: React.FC<WidgetRendererProps> = ({ widget, currentSessionId }) => {
     const { t } = useLanguage();
 
+    const chartSpecWidgetProp = useMemo(() => (
+        widget.kind === 'chart' && widget.contractVersion === CURRENT_WIDGET_CONTRACT && widget.chartSpec && widget.dataset
+            ? {
+                title: widget.title,
+                chartSpec: widget.chartSpec,
+                dataset: widget.dataset,
+                ...(widget.disclosure ? { disclosure: widget.disclosure } : {}),
+                ...(widget.disclosureItems ? { disclosureItems: widget.disclosureItems } : {}),
+                ...(widget.declaredFields ? { declaredFields: widget.declaredFields } : {}),
+                ...(widget.semanticChecks ? { semanticChecks: widget.semanticChecks } : {}),
+                ...(widget.derivedFrom ? { derivedFrom: widget.derivedFrom } : {}),
+            }
+            : null
+    ), [widget]);
+
     const body = (() => {
         if (widget.status === 'error') {
             return <div className="text-[13px] text-destructive">{widget.error || t('widgets.renderFail')}</div>;
@@ -710,8 +725,8 @@ const WidgetRenderer: React.FC<WidgetRendererProps> = ({ widget, currentSessionI
                 return <TableWidget widget={widget} t={t} />;
             case 'chart':
                 // A transcript can hold charts without a resolved ChartSpec; those are drawn from their data rows.
-                return widget.contractVersion === CURRENT_WIDGET_CONTRACT && widget.chartSpec && widget.dataset
-                    ? <Suspense fallback={<div style={{ height: 360 }} />}><ChartSpecWidget widget={{ title: widget.title, chartSpec: widget.chartSpec, dataset: widget.dataset, ...(widget.disclosure ? { disclosure: widget.disclosure } : {}), ...(widget.disclosureItems ? { disclosureItems: widget.disclosureItems } : {}), ...(widget.declaredFields ? { declaredFields: widget.declaredFields } : {}), ...(widget.semanticChecks ? { semanticChecks: widget.semanticChecks } : {}), ...(widget.derivedFrom ? { derivedFrom: widget.derivedFrom } : {}) }} /></Suspense>
+                return chartSpecWidgetProp
+                    ? <Suspense fallback={<div style={{ height: 360 }} />}><ChartSpecWidget widget={chartSpecWidgetProp} /></Suspense>
                     : renderChart(widget, t);
             case 'steps':
                 return renderSteps(widget, t);
@@ -736,4 +751,4 @@ const WidgetRenderer: React.FC<WidgetRendererProps> = ({ widget, currentSessionI
     );
 };
 
-export default WidgetRenderer;
+export default React.memo(WidgetRenderer);

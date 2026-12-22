@@ -278,25 +278,31 @@ type ThreadItemProps = {
     tool: ToolData;
     index: number;
     open: boolean;
-    onToggle: () => void;
+    onToggle: (toolCallId: string, nextOpen: boolean) => void;
     copiedKey: string | null;
     onCopy: (text: string, key: string) => void;
 };
 
-const ThreadItem: React.FC<ThreadItemProps> = ({ tool, index, open, onToggle, copiedKey, onCopy }) => {
+const ThreadItem: React.FC<ThreadItemProps> = React.memo(({ tool, index, open, onToggle, copiedKey, onCopy }) => {
     const { t } = useLanguage();
     const contentId = `tool-thread-content-${tool.toolCallId}`;
-    const argsText = typeof tool.args === 'string' ? tool.args : JSON.stringify(tool.args, null, 2);
-    const detailsText = tool.details ? JSON.stringify(tool.details, null, 2) : '';
     const tone = tool.status === 'error' ? 'error' : tool.status === 'done' ? 'success' : 'running';
     const statusLabel = tool.status === 'error' ? t('tools.statusError') : tool.status === 'done' ? t('tools.statusDone') : t('tools.statusRunning');
     const summary = getToolSummary(tool);
-    const tabularDetails = extractTabularDetails(tool.details);
-    const suppressResult = (Boolean(tool.widget) && tool.result?.trim() === 'widget shown')
-        || (Boolean(tabularDetails) && (
-            /^\d+\s+rows?$/i.test(tool.result?.trim() ?? '')
-            || (tool.result?.includes('[RESULT_CANDIDATE]') ?? false)
-        ));
+
+    const expandedData = useMemo(() => {
+        if (!open) return null;
+        const argsText = typeof tool.args === 'string' ? tool.args : JSON.stringify(tool.args, null, 2);
+        const detailsText = tool.details ? JSON.stringify(tool.details, null, 2) : '';
+        const widgetText = tool.widget ? JSON.stringify(tool.widget, null, 2) : '';
+        const tabularDetails = extractTabularDetails(tool.details);
+        const suppressResult = (Boolean(tool.widget) && tool.result?.trim() === 'widget shown')
+            || (Boolean(tabularDetails) && (
+                /^\d+\s+rows?$/i.test(tool.result?.trim() ?? '')
+                || (tool.result?.includes('[RESULT_CANDIDATE]') ?? false)
+            ));
+        return { argsText, detailsText, widgetText, tabularDetails, suppressResult };
+    }, [open, tool.args, tool.details, tool.widget, tool.result]);
 
     return (
         // The thread line runs down the left; it starts at the first node and stops at the last.
@@ -317,7 +323,7 @@ const ThreadItem: React.FC<ThreadItemProps> = ({ tool, index, open, onToggle, co
                 className="group/head flex w-full cursor-pointer items-center gap-2 border-0 bg-transparent py-[9px] pr-1 pl-0 text-left font-[family-name:var(--font-code)] text-[0.78rem] text-foreground select-none focus-visible:rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
                 aria-expanded={open}
                 aria-controls={contentId}
-                onClick={onToggle}
+                onClick={() => onToggle(tool.toolCallId, !open)}
             >
                 <span className="flex-none text-[0.7rem] text-[var(--thread-muted)] tabular-nums">{String(index + 1).padStart(2, '0')}</span>
                 <span className="inline-flex flex-none text-muted-foreground" aria-hidden="true">{getToolIcon(tool.name)}</span>
@@ -331,31 +337,31 @@ const ThreadItem: React.FC<ThreadItemProps> = ({ tool, index, open, onToggle, co
                 </span>
             </button>
 
-            {open && (
+            {open && expandedData && (
                 <div id={contentId} className="flex flex-col gap-3 pt-0.5 pb-4">
                     {tool.args && (
-                        <ThreadSection label={t('tools.args')} copyText={argsText} copyKey={`args-${tool.toolCallId}`} copiedKey={copiedKey} onCopy={onCopy}>
+                        <ThreadSection label={t('tools.args')} copyText={expandedData.argsText} copyKey={`args-${tool.toolCallId}`} copiedKey={copiedKey} onCopy={onCopy}>
                             <ArgsRenderer args={tool.args} />
                         </ThreadSection>
                     )}
 
                     {tool.widget && (
-                        <ThreadSection label="Widget Spec" copyText={JSON.stringify(tool.widget, null, 2)} copyKey={`widget-${tool.toolCallId}`} copiedKey={copiedKey} onCopy={onCopy} scroll>
+                        <ThreadSection label="Widget Spec" copyText={expandedData.widgetText} copyKey={`widget-${tool.toolCallId}`} copiedKey={copiedKey} onCopy={onCopy} scroll>
                             <JsonHighlight data={tool.widget} />
                         </ThreadSection>
                     )}
 
                     {tool.details && !tool.widget && (
-                        <ThreadSection label={t('tools.details')} copyText={detailsText} copyKey={`details-${tool.toolCallId}`} copiedKey={copiedKey} onCopy={onCopy} scroll>
-                            {tabularDetails ? (
-                                <TabularDetailsPreview columns={tabularDetails.columns} rows={tabularDetails.rows} />
+                        <ThreadSection label={t('tools.details')} copyText={expandedData.detailsText} copyKey={`details-${tool.toolCallId}`} copiedKey={copiedKey} onCopy={onCopy} scroll>
+                            {expandedData.tabularDetails ? (
+                                <TabularDetailsPreview columns={expandedData.tabularDetails.columns} rows={expandedData.tabularDetails.rows} />
                             ) : (
                                 <JsonHighlight data={tool.details} />
                             )}
                         </ThreadSection>
                     )}
 
-                    {!suppressResult && (
+                    {!expandedData.suppressResult && (
                         <ThreadSection label={t('tools.result')} copyText={tool.result || undefined} copyKey={`result-${tool.toolCallId}`} copiedKey={copiedKey} onCopy={onCopy} scroll>
                             <ResultRenderer result={tool.result} />
                         </ThreadSection>
@@ -364,7 +370,8 @@ const ThreadItem: React.FC<ThreadItemProps> = ({ tool, index, open, onToggle, co
             )}
         </li>
     );
-};
+});
+ThreadItem.displayName = 'ThreadItem';
 
 interface TurnBucket {
     turnKey: string;
@@ -681,6 +688,9 @@ const ToolPanel: React.FC<ToolPanelProps> = ({ tools = [], focusTarget, onClose 
         setPinnedToolCallId(null);
         setSelectedTurnKey(turnKey);
     }, []);
+    const handleToggleTool = useCallback((toolCallId: string, nextOpen: boolean) => {
+        setOpenOverrides((prev) => ({ ...prev, [toolCallId]: nextOpen }));
+    }, []);
 
     // In trace mode follow newest step when no specific tool is pinned; in basis mode keep the top Answer Spec summary in view.
     useEffect(() => {
@@ -753,7 +763,7 @@ const ToolPanel: React.FC<ToolPanelProps> = ({ tools = [], focusTarget, onClose 
                                     tool={tool}
                                     index={index}
                                     open={open}
-                                    onToggle={() => setOpenOverrides((prev) => ({ ...prev, [tool.toolCallId]: !open }))}
+                                    onToggle={handleToggleTool}
                                     copiedKey={copiedKey}
                                     onCopy={copy}
                                 />
