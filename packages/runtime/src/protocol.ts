@@ -179,10 +179,25 @@ export class DataAgentRuntime implements ApplicationCommandHost {
     if (command.command.type === "workspace.list" || command.command.type === "workspace.read" || command.command.type === "workspace.write" || command.command.type === "workspace.delete") {
       if (!this.workspace) throw new DataAgentRuntimeError("INVALID_COMMAND", "Workspace is not configured");
       this.workspace.assertAccess(context);
-      if (command.command.type === "workspace.list") return { protocolVersion: ProtocolVersion, requestId: command.requestId, response: { type: "workspace.result", operation: "list", files: await this.workspace.list() } };
+      if (command.command.type === "workspace.list") {
+        if (!context.sessionId) throw new DataAgentRuntimeError("INVALID_CONTEXT", "Workspace file listing requires a session workspace");
+        const scopedWorkspace = await this.workspace.scoped(context.sessionId);
+        const artifacts = await scopedWorkspace.listArtifacts();
+        return {
+          protocolVersion: ProtocolVersion,
+          requestId: command.requestId,
+          response: {
+            type: "workspace.result",
+            operation: "list",
+            files: artifacts.map((item) => item.path),
+            items: artifacts.map(({ path: filePath, size, modifiedAt }) => ({ path: filePath, size, modifiedAt })),
+          },
+        };
+      }
       if (command.command.type === "workspace.read") {
         try {
-          const result = await this.workspace.readRange(command.command.path, {
+          const targetWorkspace = context.sessionId ? await this.workspace.scoped(context.sessionId) : this.workspace;
+          const result = await targetWorkspace.readRange(command.command.path, {
             ...(command.command.startLine !== undefined ? { startLine: command.command.startLine } : {}),
             ...(command.command.endLine !== undefined ? { endLine: command.command.endLine } : {}),
           });
@@ -192,8 +207,14 @@ export class DataAgentRuntime implements ApplicationCommandHost {
           throw error;
         }
       }
-      if (command.command.type === "workspace.delete") { await this.workspace.delete(command.command.path); return { protocolVersion: ProtocolVersion, requestId: command.requestId, response: { type: "workspace.result", operation: "write", path: command.command.path } }; }
-      await this.workspace.write(command.command.path, command.command.content);
+      if (command.command.type === "workspace.delete") {
+        if (!context.sessionId) throw new DataAgentRuntimeError("INVALID_CONTEXT", "Workspace file deletion requires a session workspace");
+        const scopedWorkspace = await this.workspace.scoped(context.sessionId);
+        await scopedWorkspace.delete(command.command.path);
+        return { protocolVersion: ProtocolVersion, requestId: command.requestId, response: { type: "workspace.result", operation: "delete", path: command.command.path } };
+      }
+      const targetWorkspace = context.sessionId ? await this.workspace.scoped(context.sessionId) : this.workspace;
+      await targetWorkspace.write(command.command.path, command.command.content);
       this.emit({ protocolVersion: ProtocolVersion, sequence: this.nextSequence++, requestId: command.requestId, ...(context.sessionId ? { sessionId: context.sessionId } : {}), timestamp: Date.now(), event: { type: "workspace.artifact.created", path: command.command.path, kind: "file" } }, context.userId);
       return { protocolVersion: ProtocolVersion, requestId: command.requestId, response: { type: "workspace.result", operation: "write", path: command.command.path } };
     }

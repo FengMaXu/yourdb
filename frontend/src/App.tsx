@@ -3,6 +3,7 @@ import { AlertTriangle, PanelLeft, RotateCcw } from 'lucide-react';
 import Sidebar from './components/Sidebar';
 import ChatArea from './components/ChatArea';
 import ToolPanel, { type ToolData, type ToolPanelFocusTarget } from './components/ToolPanel';
+import WorkspaceFilesDrawer from './components/WorkspaceFilesDrawer';
 import SettingsPanel from './components/SettingsPanel';
 import { CHAT_VIEW, type WorkspaceView } from './components/workspace-view';
 import { SetupPrompt } from './components/ModelSetupPrompt';
@@ -24,6 +25,7 @@ import { cn } from '@/lib/utils';
 import { SkipLink } from './components/SkipLink';
 
 type StartupState = 'checking' | 'ready' | 'error';
+type RightPanelMode = 'closed' | 'tools' | 'files';
 
 interface AppShellProps {
   startupState: StartupState;
@@ -61,15 +63,18 @@ const SetupBanner: React.FC<{ isChatView: boolean; hidden: boolean }> = ({ isCha
 const AppShell: React.FC<AppShellProps> = ({ startupState, startupError, onRetryStartup, modelMissingSignal, onModelMissing }) => {
   const { t } = useLanguage();
   const [tools, setTools] = useState<ToolData[]>([]);
-  const [isToolPanelOpen, setIsToolPanelOpen] = useState(false);
+  const [rightPanel, setRightPanel] = useState<RightPanelMode>('closed');
+  const isToolPanelOpen = rightPanel === 'tools';
+  const isFilesDrawerOpen = rightPanel === 'files';
+  const isRightPanelOpen = rightPanel !== 'closed';
   const [toolFocusTarget, setToolFocusTarget] = useState<ToolPanelFocusTarget | null>(null);
   const toolFocusSeqRef = useRef(0);
-  // The sidebar follows the tool panel (closed while it is open, open otherwise).
-  // A manual toggle overrides that only until the tool panel next opens or closes.
+  // The sidebar follows the right-hand panel (closed while it is open, open otherwise).
+  // A manual toggle overrides that only until the right-hand panel next opens or closes.
   const [sidebarOverride, setSidebarOverride] = useState<boolean | null>(null);
   // On a narrow window the full sidebar would squeeze the page, so it starts as the rail.
   const isNarrow = useMediaQuery(NARROW_QUERY);
-  const isSidebarOpen = sidebarOverride ?? (!isToolPanelOpen && !isNarrow);
+  const isSidebarOpen = sidebarOverride ?? (!isRightPanelOpen && !isNarrow);
   const [isSidebarPeeking, setIsSidebarPeeking] = useState(false);
   const [activeView, setActiveView] = useState<WorkspaceView>(CHAT_VIEW);
   const sidebarPeekTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -136,31 +141,46 @@ const AppShell: React.FC<AppShellProps> = ({ startupState, startupError, onRetry
     setChatPaneWidth(clamped);
   }, [getMaxChatPaneWidth]);
 
+  const openRightPanel = useCallback((mode: Exclude<RightPanelMode, 'closed'>) => {
+    if (rightPanel === 'closed') {
+      recordChatPaneWidth(getAvailablePaneWidth() * DEFAULT_CHAT_RATIO);
+      setSidebarOverride(null);
+    }
+    setRightPanel(mode);
+  }, [getAvailablePaneWidth, recordChatPaneWidth, rightPanel]);
+
+  const closeRightPanel = useCallback(() => {
+    setSidebarOverride(null);
+    setRightPanel('closed');
+    setToolFocusTarget(null);
+  }, []);
+
   const openToolPanel = useCallback((target?: Omit<ToolPanelFocusTarget, 'seq'>) => {
     if (target) {
       toolFocusSeqRef.current += 1;
       setToolFocusTarget({ ...target, seq: toolFocusSeqRef.current });
     }
     // Clicking a tool row while the panel is already open must not undo a manual sidebar toggle.
-    if (isToolPanelOpen) return;
-    recordChatPaneWidth(getAvailablePaneWidth() * DEFAULT_CHAT_RATIO);
-    setSidebarOverride(null);
-    setIsToolPanelOpen(true);
-  }, [getAvailablePaneWidth, isToolPanelOpen, recordChatPaneWidth]);
-
-  const closeToolPanel = useCallback(() => {
-    setSidebarOverride(null);
-    setIsToolPanelOpen(false);
-    setToolFocusTarget(null);
-  }, []);
+    if (rightPanel === 'tools') return;
+    openRightPanel('tools');
+  }, [openRightPanel, rightPanel]);
 
   const toggleToolPanel = useCallback(() => {
-    if (isToolPanelOpen) {
-      closeToolPanel();
+    if (rightPanel === 'tools') {
+      closeRightPanel();
       return;
     }
     openToolPanel();
-  }, [closeToolPanel, isToolPanelOpen, openToolPanel]);
+  }, [closeRightPanel, openToolPanel, rightPanel]);
+
+  const toggleFilesDrawer = useCallback(() => {
+    if (rightPanel === 'files') {
+      closeRightPanel();
+      return;
+    }
+    setToolFocusTarget(null);
+    openRightPanel('files');
+  }, [closeRightPanel, openRightPanel, rightPanel]);
 
   const handleChatResizeStart = useCallback((event: React.MouseEvent<HTMLDivElement>) => {
     event.preventDefault();
@@ -273,7 +293,7 @@ const AppShell: React.FC<AppShellProps> = ({ startupState, startupError, onRetry
         <SetupBanner isChatView={activeView.kind === 'chat'} hidden={activeView.kind === 'settings'} />
 
         {/* The framed workspace: inset on a wide window, edge to edge on a phone. */}
-        <div className="relative m-3.5 flex min-h-0 flex-1 overflow-hidden rounded-[20px] border border-border bg-[var(--frame-surface)] p-0 shadow-[0_1px_2px_rgba(28,25,23,0.04),0_24px_48px_-32px_rgba(28,25,23,0.18)] max-[1100px]:m-2 max-[720px]:m-0 max-[720px]:rounded-none max-[720px]:border-0">
+        <div className="relative m-3.5 flex min-h-0 flex-1 overflow-hidden rounded-xl border border-border bg-[var(--frame-surface)] p-0 shadow-[0_1px_2px_rgba(28,25,23,0.04),0_24px_48px_-32px_rgba(28,25,23,0.18)] max-[1100px]:m-2 max-[720px]:m-0 max-[720px]:rounded-none max-[720px]:border-0">
           {isNarrow && isSidebarOpen && (
             <div
               className="fixed inset-0 z-20 bg-black/20"
@@ -324,15 +344,15 @@ const AppShell: React.FC<AppShellProps> = ({ startupState, startupError, onRetry
             <div
               ref={chatMainPaneRef}
               className="relative flex min-h-0 min-w-[560px] flex-auto overflow-hidden max-[1100px]:min-w-0"
-              style={isToolPanelOpen && chatPaneWidth ? { flex: `0 0 ${chatPaneWidth}px`, width: chatPaneWidth } : undefined}
+              style={!isNarrow && isRightPanelOpen && chatPaneWidth ? { flex: `0 0 ${chatPaneWidth}px`, width: chatPaneWidth } : undefined}
             >
-              {isToolPanelOpen && (
+              {isRightPanelOpen && !isNarrow && (
                 <div
                   className={cn(
                     'group/resize absolute top-[18px] right-0 z-[12] flex h-[calc(100%-36px)] w-4 cursor-ew-resize items-center justify-center focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand',
-                    'after:h-14 after:w-[3px] after:rounded-full after:bg-[rgba(120,53,15,0.18)] after:opacity-0 after:transition-[opacity,background-color,transform] motion-reduce:after:transition-none',
-                    'hover:after:scale-y-[1.08] hover:after:bg-[rgba(194,65,12,0.42)] hover:after:opacity-100',
-                    isResizingChat && 'after:scale-y-[1.08] after:bg-[rgba(194,65,12,0.42)] after:opacity-100',
+                    'after:h-14 after:w-[3px] after:rounded-full after:bg-resize-handle after:opacity-0 after:transition-[opacity,background-color,transform] motion-reduce:after:transition-none',
+                    'hover:after:scale-y-[1.08] hover:after:bg-resize-handle-active hover:after:opacity-100',
+                    isResizingChat && 'after:scale-y-[1.08] after:bg-resize-handle-active after:opacity-100',
                   )}
                   role="separator"
                   aria-orientation="vertical"
@@ -353,15 +373,30 @@ const AppShell: React.FC<AppShellProps> = ({ startupState, startupError, onRetry
                   onOpenToolPanel={openToolPanel}
                   onToggleToolPanel={toggleToolPanel}
                   isToolPanelOpen={isToolPanelOpen}
+                  onToggleFilesDrawer={toggleFilesDrawer}
+                  isFilesDrawerOpen={isFilesDrawerOpen}
                   hasTools={tools.length > 0}
                   onModelNotConfigured={onModelMissing}
                 />
               </ErrorBoundary>
             </div>
 
+            {isNarrow && isRightPanelOpen && (
+              <div
+                className="absolute inset-0 z-[15] bg-black/20"
+                aria-hidden="true"
+                onClick={closeRightPanel}
+              />
+            )}
+
             {isToolPanelOpen && (
               <ErrorBoundary level="panel" resetKeys={[isToolPanelOpen, toolFocusTarget?.seq, tools.length]}>
-                <ToolPanel tools={tools} focusTarget={toolFocusTarget} onClose={closeToolPanel} />
+                <ToolPanel tools={tools} focusTarget={toolFocusTarget} onClose={closeRightPanel} />
+              </ErrorBoundary>
+            )}
+            {isFilesDrawerOpen && (
+              <ErrorBoundary level="panel" resetKeys={[isFilesDrawerOpen]}>
+                <WorkspaceFilesDrawer onClose={closeRightPanel} />
               </ErrorBoundary>
             )}
           </div>
@@ -433,7 +468,7 @@ const App: React.FC = () => {
   if (status === 'error') {
     return (
       <div className={APP_LOADING} role="alert">
-        <div className="flex max-w-[440px] flex-col items-center gap-3 rounded-2xl border border-border bg-white px-6 py-5 text-center shadow-sm">
+        <div className="flex max-w-[440px] flex-col items-center gap-3 rounded-xl border border-border bg-white px-6 py-5 text-center shadow-sm">
           <p className="m-0 text-sm font-semibold text-foreground">{t('app.connectionError')}</p>
           {authError && <p className="m-0 text-xs font-normal text-muted-foreground">{authError}</p>}
           <button

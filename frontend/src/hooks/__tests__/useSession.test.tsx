@@ -181,6 +181,48 @@ describe('SessionProvider automatic session titles', () => {
     });
 });
 
+describe('SessionProvider per-session attached files', () => {
+    it('updates the targeted session attachments functionally even after switching to another session', async () => {
+        runtime.listSessionsViaRuntime.mockResolvedValue([
+            { id: 'session-a', taskId: 'task-1', name: 'Session A' },
+            { id: 'session-b', taskId: 'task-1', name: 'Session B' },
+        ]);
+
+        const { result } = renderHook(() => useSession(), { wrapper });
+        await waitFor(() => expect(result.current.currentSession?.id).toBe('session-a'));
+
+        act(() => {
+            result.current.setAttachedFiles(['reports/shared.md', 'notes_a.txt']);
+        });
+        expect(result.current.attachedFiles).toEqual(['reports/shared.md', 'notes_a.txt']);
+
+        act(() => {
+            result.current.switchSession('session-b');
+        });
+        await waitFor(() => expect(result.current.currentSession?.id).toBe('session-b'));
+
+        act(() => {
+            result.current.setAttachedFiles(['reports/shared.md']);
+        });
+        expect(result.current.attachedFiles).toEqual(['reports/shared.md']);
+
+        // Remove deleted file from session-a while session-b is active
+        act(() => {
+            result.current.setAttachedFiles(
+                (prev) => prev.filter((item) => item !== 'reports/shared.md'),
+                'session-a',
+            );
+        });
+        expect(result.current.attachedFiles).toEqual(['reports/shared.md']);
+
+        act(() => {
+            result.current.switchSession('session-a');
+        });
+        await waitFor(() => expect(result.current.currentSession?.id).toBe('session-a'));
+        expect(result.current.attachedFiles).toEqual(['notes_a.txt']);
+    });
+});
+
 describe('SessionProvider error handling and rollback', () => {
     it('surfaces loadError when bootstrap fails and recovers via retryLoad', async () => {
         vi.spyOn(console, 'error').mockImplementation(() => undefined);
