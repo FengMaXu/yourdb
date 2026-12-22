@@ -5,7 +5,6 @@ import { PiJsonlSessionStore } from "../session-store.js";
 import { WorkspaceStore } from "../workspace.js";
 import { DataAgentSessionApplication } from "./host.js";
 import type { DataAgentModelProfile } from "../agent/harness-factory.js";
-import type { HypothesisChoiceAdvisor } from "../judgment/hypothesis-choice.js";
 import { TODO_CONTEXT } from "@earendil-works/pi-agent-core";
 
 const profile: DataAgentModelProfile = { provider: "openai", model: "test-model", apiKey: "test" };
@@ -17,7 +16,7 @@ const invocation = (id: string) => ({
   setMemo: async () => undefined,
 });
 
-const spec = { "population.entity": "orders", "population.eligibility": "n/a", "population.conditions": "n/a", "population.time": "n/a", "measure.formula": { op: "count", of: "orders" }, "measure.countGrain": "one row per order", grouping: "n/a", selection: "n/a", output: { rowMode: "scalar", rowCount: 1 } };
+const spec = { "population.entity": "orders", "population.eligibility": "n/a", "population.conditions": "n/a", "population.time": "n/a", "measure.formula": { op: "count", of: "orders" }, "measure.countGrain": { grain: "row", note: "one row per order" }, grouping: "n/a", selection: "n/a", output: { rowMode: "scalar", rowCount: 1 } };
 
 describe("DataAgent Session Application production composition", () => {
   it("never creates over a corrupt or inaccessible durable Session", async () => {
@@ -201,8 +200,6 @@ describe("DataAgent Session Application production composition", () => {
       skillRoots: [join(process.cwd(), "..", "..", ".agents", "skills")],
       enableSubagents: true,
       delegationRoot: join(root, "subagents"),
-      // With an advisor configured, no Skill may hide the Answering protocol tools.
-      hypothesisChoiceAdvisor: { compare: async () => { throw new Error("not called"); } } satisfies HypothesisChoiceAdvisor,
       createMissingSessions: false,
       authorizeSession: async () => true,
     });

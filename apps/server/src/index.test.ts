@@ -194,4 +194,105 @@ import { join } from "node:path";
     expect(response.json()).toMatchObject({ error: { code: "INVALID_COMMAND" } });
     await app.close();
   });
+
+  it("maps typed runtime errors to matching HTTP status codes and sanitized envelopes", async () => {
+    const { DataAgentRuntimeError } = await import("@data-agent/runtime/testing");
+    const cases = [
+      { error: new DataAgentRuntimeError("SESSION_ACCESS_DENIED", "Session belongs to another user"), status: 403, code: "SESSION_ACCESS_DENIED", retryable: false },
+      { error: new DataAgentRuntimeError("SESSION_BUSY", "Session is already running an operation"), status: 409, code: "SESSION_BUSY", retryable: true },
+      { error: new DataAgentRuntimeError("CLARIFICATION_SETTLED", "Unknown or already settled clarification"), status: 409, code: "CLARIFICATION_SETTLED", retryable: false },
+      { error: new DataAgentRuntimeError("LLM_NOT_CONFIGURED", "LLM_NOT_CONFIGURED: add a model API key"), status: 422, code: "LLM_NOT_CONFIGURED", retryable: false },
+      { error: new DataAgentRuntimeError("INVALID_CONTEXT", "Invalid request context"), status: 400, code: "INVALID_CONTEXT", retryable: false },
+    ];
+
+    for (const item of cases) {
+      const runtime = new DataAgentRuntime({
+        agent: {
+          prompt: async () => { throw item.error; },
+        },
+      });
+      const app = await createRuntimeServer(runtime, trustedWebContext);
+      const response = await app.inject({
+        method: "POST",
+        url: "/api/runtime/command",
+        payload: { protocolVersion: 1, requestId: `req-${item.code}`, command: { type: "agent.prompt", prompt: "hello" } },
+      });
+      expect(response.statusCode).toBe(item.status);
+      expect(response.json()).toEqual({
+        error: {
+          code: item.code,
+          message: item.error.message,
+          retryable: item.retryable,
+        },
+      });
+      await app.close();
+    }
+  });
+
+  it("returns HTTP 500 with a sanitized message for unexpected internal faults", async () => {
+    const runtime = new DataAgentRuntime({
+      agent: {
+        prompt: async () => { throw new Error("SQLITE_CANTOPEN: /home/secret/private.db\n    at secretFn (/app/secret.ts:10:2)"); },
+      },
+    });
+    const app = await createRuntimeServer(runtime, trustedWebContext);
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/runtime/command",
+      payload: { protocolVersion: 1, requestId: "req-500", command: { type: "agent.prompt", prompt: "hello" } },
+    });
+    expect(response.statusCode).toBe(500);
+    expect(response.json()).toEqual({
+      error: {
+        code: "INTERNAL_ERROR",
+        message: "Internal server error",
+        retryable: true,
+      },
+    });
+    expect(response.body).not.toContain("/home/secret");
+    expect(response.body).not.toContain("secretFn");
+    await app.close();
+  });
+
+  it("returns structured error envelopes on /api/workspace/upload failures", async () => {
+    const root = await mkdtemp(join(tmpdir(), "data-agent-server-upload-err-"));
+    const app = await createRuntimeServer(new DataAgentRuntime(), {
+      ...trustedWebContext,
+      workspace: new WorkspaceStore(root),
+      authorizeSession: async () => false,
+    });
+    const form = new FormData();
+    form.append("file", new Blob(["hello"]), "hello.txt");
+    const denied = await app.inject({
+      method: "POST",
+      url: "/api/workspace/upload?session_id=session-denied",
+      payload: form as any,
+      headers: { "content-type": "multipart/form-data" },
+    });
+    expect(denied.statusCode).toBe(403);
+    expect(denied.json()).toEqual({
+      error: {
+        code: "SESSION_ACCESS_DENIED",
+        message: expect.any(String),
+        retryable: false,
+      },
+    });
+
+    const missing = await app.inject({
+      method: "POST",
+      url: "/api/workspace/upload",
+      payload: {},
+      headers: { "content-type": "application/json" },
+    });
+    expect(missing.statusCode).toBe(400);
+    expect(missing.json()).toMatchObject({
+      error: {
+        code: "WORKSPACE_UPLOAD_FAILED",
+        message: expect.any(String),
+        retryable: true,
+      },
+    });
+    await app.close();
+    await rm(root, { recursive: true, force: true });
+  });
 });

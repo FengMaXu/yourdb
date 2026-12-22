@@ -16,7 +16,7 @@ requires-tools:
 1. 按需读取 `semantic-guide`，拆题。
 2. 业务定义、表结构、数据取值交给 `subagent` 的 explorer 收集，每个子任务只问一个问题，并行派发。
 3. 一次 `set_answer_spec`（不带 `taskId`）按计算顺序写下字段：统计总体 → 度量 → 分组 → 选取 → 输出。题面没说死的字段写成待定。
-4. 每个待定字段的每个候选各跑一次探针（§7）。输出全部相同的字段由系统视为等价，不用处理；输出不同的，系统在最后一个探针返回时附上比较建议（`[ADVICE]`），再按 §5「决定与澄清」决定或询问用户。改动其他字段后，此前的探针作废（状态表显示 `stale`），须重跑。
+4. 每个待定字段的每个候选各跑一次探针（§7）。输出全部相同的字段由系统视为等价，不用处理；输出不同的，系统返回差异见证行（`[WITNESS]`），再按 §5「决定与澄清」决定或询问用户。改动其他字段后，此前的探针作废（状态表显示 `stale`），须重跑。
 5. 状态表显示“没有待处理的字段”后，执行一次最终查询，得到 Result Candidate。
 6. 发布 Candidate，并披露未证实的字段和数据限制。
 
@@ -25,7 +25,7 @@ requires-tools:
 | 路径 | 内容 | 值 |
 | --- | --- | --- |
 | `population.entity` | 统计实体与业务键（按名称还是按键、版本是否合并） | 文本，或 `{ name, keyColumns? }` |
-| `population.eligibility` | 零值、空值实体是否纳入（例如没有订单的客户算不算） | 一句话 |
+| `population.eligibility` | 零值、空值实体是否纳入（例如没有订单的客户算不算） | `{ zeroActivity: "include" | "exclude" | "n/a", nullKey: "include" | "exclude" | "n/a", note? }` |
 | `population.conditions` | 资格条件及其作用阶段（WHERE 还是 HAVING） | 列表，每项为文本或 `{ condition, stage? }` |
 | `population.source` | 数据来源 | `{ tables: [...], note? }` |
 | `population.time` | 时间范围、端点、参考日、日历与时区 | 文本，或 `{ expression, boundary? }`，`boundary` 取 `inclusive`、`exclusive`、`mixed` |
@@ -33,7 +33,7 @@ requires-tools:
 | `population.missing` | 缺期是否补零，相邻观测还是相邻日历期 | 一句话 |
 | `population.joinMultiplicity` | 连接后会不会重复计数，要不要去重 | 一句话 |
 | `measure.formula` | 逐层的运算表达式（§3） | 表达式 |
-| `measure.countGrain` | 按行、按实体还是按事件计数 | 一句话 |
+| `measure.countGrain` | 按行、按实体还是按事件计数 | `{ grain: "row" | "entity" | "event", keyColumns?: [列], note? }`；按实体计数时 `keyColumns` 写实体键，Runtime 据此核对 SQL 是否 `COUNT(DISTINCT 键)` |
 | `measure.denominator` | 分母的总体；分母为 0 怎么处理 | 一句话 |
 | `measure.window` | 滚动或累计窗口从哪里开始、多长 | 一句话 |
 | `grouping` | 分组键与日历粒度 | 列表，每项为文本或 `{ key, grain? }` |
@@ -111,13 +111,9 @@ requires-tools:
 
 **待定字段**的各候选探针输出不同时，按顺序判断，第一条成立就执行：
 
-1. **有能排除其他候选的依据**：原题、业务文档或用户确认中有短语排除了其他候选（按 `semantic-guide` 的「候选对照」逐词检验）。以该依据决定：`{ "value": <候选原值>, "rationale", "cite" | "basis": "request" | "evidenceIds" }`，`rationale` 写清哪个短语排除了哪些候选。建议无倾向（`[ADVICE] lean=none`）的字段，原题措辞不算这样的依据：比较建议已经读过原题并认为它不能裁决，只有业务文档或用户确认可以。
-2. **能询问用户，且字段属于统计总体（`population.entity`、`population.eligibility`、`population.conditions`），或建议无倾向（`[ADVICE] lean=none`）**：先用 `ask_user_clarification` 询问，回答后以 `cite: [{ "source": "clarification:<id>", "quote" }]` 引用回答决定。本任务有多个字段要问时合并成一次询问；问法见 `semantic-guide` 的「歧义澄清模板」。
-3. **其余情况**：按比较建议的明显倾向（`[ADVICE] lean=<alternativeId>`）决定，它是默认答案。改选其他候选须附 `"adviceOverride": { "reason", "evidenceIds" }`，证据须能确定该字段本身：语义字段只认原题、业务文档和用户确认，观测不能推翻倾向。建议服务故障（`[ADVICE_UNAVAILABLE]`）时照常决定，发布时会披露该决定未经比较。
-4. **不能询问用户**（会话没有澄清工具）：有倾向时按倾向决定，无倾向时按「候选对照」最符合题面的候选决定；发布时会披露该决定未经确认。
-5. **询问了但用户没有回答**：会话仍算能询问用户，所以第 2 条的字段依然需要合格依据（Runtime 会拒绝没有依据的决定）：统计总体字段引用能确定它的原题或业务文档，建议无倾向的字段只能引用业务文档；都没有时再次询问。其他字段按第 3 条决定。
-
-不要把待定字段改写成假定来绕开这一流程，Runtime 会拒绝。会话能询问用户时，Runtime 也会拒绝第 2 条中没有合格依据的决定。
+1. **有能排除其他候选的依据**：原题、业务文档或用户确认中有短语排除了其他候选（按 `semantic-guide` 的「候选对照」逐词检验）。以该依据决定：`{ "value": <候选原值>, "rationale", "cite" | "basis": "request" | "evidenceIds" }`，`rationale` 写清哪个短语排除了哪些候选。
+2. **能询问用户，且字段属于统计总体（`population.entity`、`population.eligibility`、`population.conditions`）或现有依据仍无法唯一区分**：先用 `ask_user_clarification` 询问（结合 `[WITNESS]` 差异行说明会改变的结果），回答后以 `cite: [{ "source": "clarification:<id>", "quote" }]` 引用回答决定。本任务有多个字段要问时合并成一次询问；问法见 `semantic-guide` 的「歧义澄清模板」。
+3. **不能询问用户，或询问了但用户未提供能区分候选的回答**：统计总体字段若仍需合格依据，先引用能确定它的原题或业务文档（没有时再次询问）；其余字段按「候选对照」最符合题面的候选写 `{ "value": <候选原值>, "rationale", "evidenceIds"? }` 决定，无合格证据时记为未证实并在发布时披露。
 
 **没有候选、只是缺少依据的取值**：直接写成假定，发布时披露。例外：会话能询问用户时，`population.eligibility` 不能只靠假定，须引用依据或询问。
 
@@ -126,8 +122,9 @@ requires-tools:
 - **只写要变的路径。** 未写的路径保持不变。每个路径独立校验、独立生效，失败的路径不影响其他路径；按返回的 `✗` 原因只重发失败的路径。
 - **无法单独执行的候选**：写 `{ "notProbeable": { "<alternativeId>": "理由" } }` 代替探针。
 - **改写已设置的字段**须附 `"reason"`，系统记录改写理由。
-- **`[SPEC_FEEDBACK]` 题面要求**：Spec 必须声明的字段齐全后，系统逐条核对原题的要求片段，列出被判为与字段矛盾或缺失的原文和无定义的输出列。逐条对照对应字段：改写字段（附 reason）、打开候选，或在该片段确实不适用时保留。它是决策模型的建议，不是证据。
-- **实体身份计数**：写了 `population.entity` 和 `population.source` 后，返回中的 `[ENTITY_IDENTITY]` 给出每张来源表的行数、去重行数和 `keyColumns` 去重数。计数的键不唯一时，按键去重计数，或在 `population.entity` / `measure.countGrain` 写明每行为何是独立实体。完全重复行只是数据质量事实，不是去重的理由：除非题面或业务文档说明重复行是同一实体，否则按表中原有行计数。这些计数会随结果披露。
+- **实体身份计数**：写了 `population.entity` 和 `population.source` 后，返回中的 `[ENTITY_IDENTITY]` 给出每张来源表的行数（`rows`）、整行去重数（`distinct_rows`）和 `keyColumns` 去重数（`distinct(keyColumns)`），这些计数会随结果披露。计数按客观结构区分两种情形：
+  - **同键异值**（`distinct_rows > distinct(keyColumns)`）：同一键对应多条不同明细或版本行；按键去重计数，或在 `population.entity` / `measure.countGrain` 写明每行为何是独立实体。
+  - **完全重复行**（`rows > distinct_rows` 且 `distinct_rows = distinct(keyColumns)`）：整行所有列完全一致；若题面或业务文档未说明重复行究竟是同一实体还是独立记录，属于未决数据质量歧义，不默认去重也不默认按原行计数，按常规流程对 `measure.countGrain` 设 `open` 探针、澄清或披露。
 - 写入任何字段都会产生新的 Revision，上一版未发布的结果候选随之失效；先把字段写完，再执行最终查询。
 
 ## 7. 探索、探针与最终查询
