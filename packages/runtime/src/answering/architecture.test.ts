@@ -50,7 +50,7 @@ class FailOnceAtReceiptCommit implements AnsweringStore {
     return answer;
   }
 
-  inspect(taskId: Parameters<AnsweringStore["inspect"]>[0], context: BusinessContext) { return this.delegate.inspect(taskId, context); }
+  readTaskBundle(taskId: Parameters<AnsweringStore["readTaskBundle"]>[0], context: BusinessContext) { return this.delegate.readTaskBundle(taskId, context); }
   list(context: BusinessContext) { return this.delegate.list(context); }
   listReferencedResultRefs(context: BusinessContext) { return this.delegate.listReferencedResultRefs(context); }
 }
@@ -61,7 +61,7 @@ const scalarSpec = {
   "population.conditions": "n/a",
   "population.time": "n/a",
   "measure.formula": { op: "count", of: "orders" },
-  "measure.countGrain": "one row per order",
+  "measure.countGrain": { grain: "row", note: "one row per order" },
   grouping: "n/a",
   selection: "n/a",
   output: { rowMode: "scalar", rowCount: 1 },

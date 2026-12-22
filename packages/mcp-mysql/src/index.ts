@@ -317,11 +317,42 @@ export async function createMysqlReferenceServer(options: MysqlReferenceServerOp
   );
   async function readSchema() {
     const [tables] = await pool.query("SELECT table_name AS `table` FROM information_schema.tables WHERE table_schema = DATABASE()");
+    const tableRows = tables as Array<{ table: string }>;
+    if (tableRows.length === 0) {
+      return { content: [{ type: "text" as const, text: JSON.stringify({ schema: [], contractVersion: DATABASE_MCP_CONTRACT_VERSION }) }] };
+    }
+
+    const [columns] = await pool.query(
+      "SELECT table_name AS `table`, column_name AS name, data_type AS dataType FROM information_schema.columns WHERE table_schema = DATABASE() ORDER BY table_name, ordinal_position",
+    );
+    const [constraints] = await pool.query(
+      "SELECT tc.table_name AS `table`, tc.constraint_name AS constraintName, tc.constraint_type AS constraintType, kcu.column_name AS columnName, kcu.referenced_table_name AS referencedTable, kcu.referenced_column_name AS referencedColumn, kcu.ordinal_position AS ordinalPosition FROM information_schema.table_constraints tc JOIN information_schema.key_column_usage kcu ON tc.constraint_schema = kcu.constraint_schema AND tc.table_name = kcu.table_name AND tc.constraint_name = kcu.constraint_name WHERE tc.table_schema = DATABASE() ORDER BY tc.table_name, kcu.constraint_name, kcu.ordinal_position",
+    );
+
+    const columnsByTable = new Map<string, Array<{ name: string; dataType: string }>>();
+    for (const row of columns as Array<{ table: string; name: string; dataType: string }>) {
+      let list = columnsByTable.get(row.table);
+      if (!list) {
+        list = [];
+        columnsByTable.set(row.table, list);
+      }
+      list.push({ name: row.name, dataType: row.dataType });
+    }
+
+    type ConstraintRow = { table: string; constraintName?: string; constraintType?: string; columnName?: string; referencedTable?: string; referencedColumn?: string };
+    const constraintsByTable = new Map<string, ConstraintRow[]>();
+    for (const row of constraints as ConstraintRow[]) {
+      let list = constraintsByTable.get(row.table);
+      if (!list) {
+        list = [];
+        constraintsByTable.set(row.table, list);
+      }
+      list.push(row);
+    }
+
     const schema = [];
-    for (const t of tables as any[]) {
-      const [columns] = await pool.query("SELECT column_name AS name, data_type AS dataType FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = ?", [t.table]);
-      const [constraints] = await pool.query("SELECT tc.constraint_name AS constraintName, tc.constraint_type AS constraintType, kcu.column_name AS columnName, kcu.referenced_table_name AS referencedTable, kcu.referenced_column_name AS referencedColumn, kcu.ordinal_position AS ordinalPosition FROM information_schema.table_constraints tc JOIN information_schema.key_column_usage kcu ON tc.constraint_schema = kcu.constraint_schema AND tc.table_name = kcu.table_name AND tc.constraint_name = kcu.constraint_name WHERE tc.table_schema = DATABASE() AND tc.table_name = ? ORDER BY kcu.ordinal_position", [t.table]);
-      const rows = constraints as Array<{ constraintName?: string; constraintType?: string; columnName?: string; referencedTable?: string; referencedColumn?: string }>;
+    for (const t of tableRows) {
+      const rows = constraintsByTable.get(t.table) ?? [];
       const primaryKey = rows.filter((row) => row.constraintType === "PRIMARY KEY" && row.columnName).map((row) => row.columnName);
       const uniqueGroups = new Map<string, string[]>();
       for (const row of rows) if (row.constraintType === "UNIQUE" && row.constraintName && row.columnName) uniqueGroups.set(row.constraintName, [...(uniqueGroups.get(row.constraintName) ?? []), row.columnName]);
@@ -332,7 +363,7 @@ export async function createMysqlReferenceServer(options: MysqlReferenceServerOp
         existing.references.columns.push(row.referencedColumn);
         foreignGroups.set(row.constraintName, existing);
       }
-      schema.push({ table: t.table, columns, ...(primaryKey.length ? { primaryKey } : {}), ...(uniqueGroups.size ? { uniqueKeys: [...uniqueGroups.values()] } : {}), ...(foreignGroups.size ? { foreignKeys: [...foreignGroups.values()] } : {}) });
+      schema.push({ table: t.table, columns: columnsByTable.get(t.table) ?? [], ...(primaryKey.length ? { primaryKey } : {}), ...(uniqueGroups.size ? { uniqueKeys: [...uniqueGroups.values()] } : {}), ...(foreignGroups.size ? { foreignKeys: [...foreignGroups.values()] } : {}) });
     }
     return { content: [{ type: "text" as const, text: JSON.stringify({ schema, contractVersion: DATABASE_MCP_CONTRACT_VERSION }) }] };
   }

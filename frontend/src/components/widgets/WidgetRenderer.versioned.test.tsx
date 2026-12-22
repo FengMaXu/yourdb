@@ -2,9 +2,20 @@ import { render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const setOption = vi.fn();
-vi.mock('echarts', () => ({
+vi.mock('echarts/core', () => ({
+    use: vi.fn(),
     init: vi.fn(() => ({ setOption, resize: vi.fn(), dispose: vi.fn(), on: vi.fn(), off: vi.fn() })),
 }));
+vi.mock('echarts/charts', () => ({
+    BarChart: {}, BoxplotChart: {}, FunnelChart: {}, HeatmapChart: {}, LineChart: {},
+    PieChart: {}, SankeyChart: {}, ScatterChart: {}, SunburstChart: {}, TreemapChart: {},
+}));
+vi.mock('echarts/components', () => ({
+    AriaComponent: {}, DataZoomComponent: {}, GraphicComponent: {}, GridComponent: {}, LegendComponent: {},
+    MarkAreaComponent: {}, MarkLineComponent: {}, TooltipComponent: {}, VisualMapComponent: {},
+}));
+vi.mock('echarts/features', () => ({ LegacyGridContainLabel: {} }));
+vi.mock('echarts/renderers', () => ({ CanvasRenderer: {} }));
 vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
 
 const { default: WidgetRenderer } = await import('./WidgetRenderer');

@@ -12,37 +12,57 @@ import {
 import { getMcpConfigViaRuntime, getMcpServersViaRuntime, listSkillsViaRuntime, restartMcpServerViaRuntime, saveMcpConfigViaRuntime, testMcpServerViaRuntime } from '../api/runtime-client';
 import { useLanguage } from '../context/LanguageContext';
 import McpSettings from './plugins/McpSettings';
-import { McpButton, McpIconTile, McpStatus, REDUCED_MOTION } from './plugins/parts';
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { McpIconTile, McpStatus, REDUCED_MOTION } from './plugins/parts';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { cn } from '@/lib/utils';
+import { getErrorMessage } from '../utils/errors';
 
 export type PluginsTab = 'MCP' | 'Skills';
+
+class McpArgsValidationError extends Error {}
 
 interface PluginsPanelProps {
     tab: PluginsTab;
     /** Opens Settings → Database, where the database server is configured. */
     onOpenDatabaseSettings?: () => void;
+    /** When embedded inside Settings → Advanced, omit the standalone page header and outer scroll wrapper. */
+    embedded?: boolean;
 }
 
 /** The installed / settings switch above each pane: text tabs over a hairline, the current one underlined in ink. */
-function PaneTabs({ label, value, onChange, items }: { label: string; value: string; onChange: (value: string) => void; items: Array<{ value: string; label: string }> }) {
+function PaneTabs({
+    label,
+    value,
+    onChange,
+    items,
+    children,
+}: {
+    label: string;
+    value: string;
+    onChange: (value: string) => void;
+    items: Array<{ value: string; label: string }>;
+    children?: React.ReactNode;
+}) {
     return (
-        <Tabs value={value} onValueChange={(next) => onChange(String(next))} className="mb-5 gap-0">
+        <Tabs value={value} onValueChange={(next) => onChange(String(next))} className="flex min-h-0 flex-1 flex-col gap-0">
             <TabsList
                 variant="line"
                 aria-label={label}
-                className="h-auto w-full flex-wrap justify-start gap-x-3 gap-y-3 rounded-none min-[721px]:gap-x-7 border-b border-border p-0"
+                className="mb-5 h-auto w-full flex-wrap justify-start gap-x-3 gap-y-3 rounded-none min-[721px]:gap-x-7 border-b border-border p-0"
             >
                 {items.map((item) => (
                     <TabsTrigger
                         key={item.value}
                         value={item.value}
-                        className="h-auto flex-none rounded-none border-0 px-0 pt-0 pb-3 text-[0.9rem] font-medium text-muted-foreground hover:text-foreground focus-visible:rounded-sm focus-visible:ring-0 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-brand data-active:font-semibold data-active:text-foreground group-data-horizontal/tabs:after:-bottom-px group-data-horizontal/tabs:after:rounded-t-[2px]"
+                        className="h-auto flex-none rounded-none border-0 px-0 pt-0 pb-3 text-[0.9rem] font-medium text-muted-foreground hover:text-foreground focus-visible:rounded-sm focus-visible:ring-0 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-brand data-active:font-semibold data-active:text-foreground group-data-horizontal/tabs:after:-bottom-px group-data-horizontal/tabs:after:rounded-t-full"
                     >
                         {item.label}
                     </TabsTrigger>
                 ))}
             </TabsList>
+            {children}
         </Tabs>
     );
 }
@@ -68,10 +88,10 @@ function RevealButton({ label, onClick, disabled, children }: { label: string; o
     );
 }
 
-/** MCP and Skills management shown in the main pane; the sidebar picks the tab. */
-const PluginsPanel: React.FC<PluginsPanelProps> = ({ tab, onOpenDatabaseSettings }) => {
+/** MCP and Skills management shown in the main pane or embedded under Settings → Advanced. */
+const PluginsPanel: React.FC<PluginsPanelProps> = ({ tab, onOpenDatabaseSettings, embedded = false }) => {
     const { t } = useLanguage();
-    const [mcpTab, setMcpTab] = useState('已安装');
+    const [mcpTab, setMcpTab] = useState<'installed' | 'settings'>('installed');
 
     const [mcpConfig, setMcpConfig] = useState<MCPConfig>({ servers: [] });
     const [mcpServers, setMcpServers] = useState<MCPServerStatus[]>([]);
@@ -81,6 +101,7 @@ const PluginsPanel: React.FC<PluginsPanelProps> = ({ tab, onOpenDatabaseSettings
     const [isTestingMCP, setIsTestingMCP] = useState(false);
     // Until statuses arrive an enabled server shows as connecting, not as down.
     const [statusesLoaded, setStatusesLoaded] = useState(false);
+    const [statusError, setStatusError] = useState<string | null>(null);
     const [mcpTestResult, setMcpTestResult] = useState<MCPTestResult | null>(null);
     const [mcpError, setMcpError] = useState<string | null>(null);
     const [pendingToggleServer, setPendingToggleServer] = useState<string | null>(null);
@@ -96,11 +117,14 @@ const PluginsPanel: React.FC<PluginsPanelProps> = ({ tab, onOpenDatabaseSettings
         void loadSkills();
     }, []);
 
+    const allowCustomStdio = mcpConfig.policy?.allowCustomStdio !== false;
+    const allowedStdioCommands = mcpConfig.policy?.allowedStdioCommands;
+
     const emptyMcpServer = (): MCPServerConfig => ({
         name: '',
-        transport: 'stdio',
+        transport: allowCustomStdio ? 'stdio' : 'http',
         enabled: true,
-        command: 'python',
+        command: allowCustomStdio ? (allowedStdioCommands?.[0] ?? 'python') : '',
         script: '',
         args: [],
         args_input: '',
@@ -115,29 +139,53 @@ const PluginsPanel: React.FC<PluginsPanelProps> = ({ tab, onOpenDatabaseSettings
         headers_input: '',
     });
 
+    const formatMcpError = (error: unknown, fallbackKey: string): string => {
+        if (error instanceof SyntaxError) return t('plugins.invalidJson');
+        if (error instanceof McpArgsValidationError) return error.message;
+        if (error instanceof Error && error.message.includes('MCP_CONFIG_INVALID:')) {
+            return error.message.replace(/^.*MCP_CONFIG_INVALID:\s*/, '');
+        }
+        return t(fallbackKey);
+    };
+
     const loadMCPData = async ({ silent = false }: { silent?: boolean } = {}) => {
         if (!silent) {
             setIsLoadingMCP(true);
         }
         try {
-            const listed = (await getMcpConfigViaRuntime() as unknown as MCPConfig).servers;
+            const fetched = (await getMcpConfigViaRuntime()) as unknown as MCPConfig;
+            const listed = fetched.servers ?? [];
             // Host-managed servers are listed with their status but configured elsewhere, so they are not editable here.
-            const configRes: MCPConfig = { servers: listed.filter((server) => !server.host_managed) };
+            const configRes: MCPConfig = { servers: listed.filter((server) => !server.host_managed), ...(fetched.policy ? { policy: fetched.policy } : {}) };
             setMcpError(null);
+            setStatusError(null);
             setMcpConfig(configRes);
             // Keep the last known statuses until fresh ones arrive, so a reload does not flash servers as down.
             setMcpServers((prev) => listed.map((server) => {
                 const known = prev.find((item) => item.name === server.name);
-                return known ? { ...server, connected: known.connected, tool_count: known.tool_count } : server;
+                return known ? { ...server, connected: known.connected, tool_count: known.tool_count, ...(known.status ? { status: known.status } : {}), ...(known.error ? { error: known.error } : {}) } : server;
             }));
             // Reading statuses connects the enabled plugins, which can take a while; show them when they arrive.
             void getMcpServersViaRuntime().then((statuses) => {
                 setMcpServers(listed.map((server) => {
                     const status = statuses.find((item) => item.name === server.name);
-                    return status ? { ...server, connected: status.connected, tool_count: status.toolCount, host_managed: status.hostManaged } : server;
+                    return status
+                        ? {
+                            ...server,
+                            connected: status.connected,
+                            tool_count: status.toolCount,
+                            host_managed: status.hostManaged,
+                            ...(status.error ? { status: 'error' as const, error: status.error.replace(/^(?:MCP_CONFIG_INVALID|MCP_PLUGIN_INCOMPLETE):\s*/, '') } : {}),
+                        }
+                        : server;
                 }));
                 setStatusesLoaded(true);
-            }).catch((err) => console.error('Failed to load MCP status:', err));
+                setStatusError(null);
+            }).catch((err) => {
+                console.error('Failed to load MCP status:', err);
+                setStatusesLoaded(true);
+                setStatusError(getErrorMessage(err, t('plugins.statusLoadFailed')));
+            });
             setSelectedMcpServer(prev => {
                 if ((configRes.servers || []).length === 0) return null;
                 if (prev === null || prev >= configRes.servers.length) return 0;
@@ -163,7 +211,7 @@ const PluginsPanel: React.FC<PluginsPanelProps> = ({ tab, onOpenDatabaseSettings
     const addMcpServer = () => {
         setMcpConfig(prev => ({ ...prev, servers: [...prev.servers, emptyMcpServer()] }));
         setSelectedMcpServer(mcpConfig.servers.length);
-        setMcpTab('设置');
+        setMcpTab('settings');
     };
 
     const removeMcpServer = (index: number) => {
@@ -185,7 +233,7 @@ const PluginsPanel: React.FC<PluginsPanelProps> = ({ tab, onOpenDatabaseSettings
         }
         const parsed = JSON.parse(server.args_input);
         if (!Array.isArray(parsed) || parsed.some(value => typeof value !== 'string')) {
-            throw new Error('MCP 参数必须是字符串数组，例如 ["mcp", "stdio"]');
+            throw new McpArgsValidationError(t('plugins.mcpArgsInvalid'));
         }
         return parsed;
     };
@@ -245,7 +293,7 @@ const PluginsPanel: React.FC<PluginsPanelProps> = ({ tab, onOpenDatabaseSettings
             await loadMCPData({ silent: true });
         } catch (e: unknown) {
             console.error('Failed to update MCP status:', e);
-            setMcpError(e instanceof SyntaxError ? t('plugins.invalidJson') : t('plugins.updateFailed'));
+            setMcpError(formatMcpError(e, 'plugins.updateFailed'));
             await loadMCPData();
         } finally {
             setPendingToggleServer(null);
@@ -286,7 +334,7 @@ const PluginsPanel: React.FC<PluginsPanelProps> = ({ tab, onOpenDatabaseSettings
             void loadMCPData({ silent: true });
         } catch (e: unknown) {
             console.error('Failed to save MCP configuration:', e);
-            setMcpError(e instanceof SyntaxError ? t('plugins.invalidJson') : t('plugins.saveFailed'));
+            setMcpError(formatMcpError(e, 'plugins.saveFailed'));
         } finally {
             setIsSavingMCP(false);
         }
@@ -364,18 +412,16 @@ const PluginsPanel: React.FC<PluginsPanelProps> = ({ tab, onOpenDatabaseSettings
         return { label: t('plugins.disconnected'), fg: 'var(--warning)', bg: 'var(--warning-soft)' };
     };
 
-    return (
-        <section className="flex min-w-0 flex-auto flex-col" aria-labelledby="plugins-page-title">
-            <header className="flex h-14 flex-none items-center border-b border-border px-8 max-[720px]:pr-4 max-[720px]:pl-12 [&_h1]:m-0 [&_h1]:text-[1rem] [&_h1]:font-semibold [&_h1]:text-foreground">
-                <h1 id="plugins-page-title">{tab === 'MCP' ? t('plugins.mcp') : t('plugins.skills')}</h1>
-            </header>
-
-            <div className={cn('scrollable-area min-w-0 max-[420px]:p-3 [&_input]:max-w-full [&_select]:max-w-full [&_textarea]:max-w-full', 'flex min-h-0 flex-auto flex-col overflow-y-auto p-8 max-[720px]:p-4 [&>*]:w-full [&>*]:max-w-[960px]')}>
+    const content = (
+        <>
                 {/* MCP */}
                 {tab === 'MCP' && (
-                    <div className="flex min-h-0 flex-1 flex-col">
-                        <PaneTabs label={t('plugins.mcp')} value={mcpTab} onChange={setMcpTab} items={[{ value: '已安装', label: t('plugins.installed') }, { value: '设置', label: t('plugins.settings') }]} />
-
+                    <PaneTabs
+                        label={t('plugins.mcp')}
+                        value={mcpTab}
+                        onChange={(next) => setMcpTab(next as 'installed' | 'settings')}
+                        items={[{ value: 'installed', label: t('plugins.installed') }, { value: 'settings', label: t('plugins.settings') }]}
+                    >
                         <div className="mb-6 flex flex-wrap items-start justify-between gap-3 min-[721px]:flex-nowrap min-[721px]:items-center min-[721px]:gap-4">
                             <p className="m-0 max-w-[64ch] text-sm leading-relaxed text-muted-foreground">{t('plugins.mcpDesc')}</p>
                             <div className="flex gap-1">
@@ -383,7 +429,7 @@ const PluginsPanel: React.FC<PluginsPanelProps> = ({ tab, onOpenDatabaseSettings
                                     {isLoadingMCP ? <Loader2 className="size-[17px] animate-spin" aria-hidden="true" /> : <RefreshCw className="size-[17px]" aria-hidden="true" />}
                                 </RevealButton>
                                 {/* The settings tab's plugin list has its own add button. */}
-                                {mcpTab === '已安装' && (
+                                {mcpTab === 'installed' && (
                                     <RevealButton label={t('plugins.add')} onClick={addMcpServer}>
                                         <Plus className="size-[17px]" aria-hidden="true" />
                                     </RevealButton>
@@ -397,7 +443,16 @@ const PluginsPanel: React.FC<PluginsPanelProps> = ({ tab, onOpenDatabaseSettings
                             </div>
                         )}
 
-                        {mcpTab === '已安装' && (
+                        {statusError && (
+                            <div role="alert" aria-live="assertive" className={cn(UI.alert, 'mb-4 flex items-center justify-between gap-3')} data-tone="error">
+                                <span>{statusError}</span>
+                                <Button type="button" variant="outline" onClick={() => void loadMCPData()} disabled={isLoadingMCP}>
+                                    {t('common.retry')}
+                                </Button>
+                            </div>
+                        )}
+
+                        <TabsContent value="installed" className="flex min-h-0 flex-1 flex-col">
                             <ul className={cn('m-0 grid list-none gap-2.5 p-0', REDUCED_MOTION)}>
                                 {displayedMcpServers.length === 0 && (
                                     <li role="status" className="mt-16 text-center text-sm text-muted-foreground">{t('plugins.noServers')}</li>
@@ -405,7 +460,7 @@ const PluginsPanel: React.FC<PluginsPanelProps> = ({ tab, onOpenDatabaseSettings
                                 {displayedMcpServers.map((server, index) => {
                                     const isToggling = pendingToggleServer === server.name;
                                     const isRestarting = pendingRestartServer === server.name;
-                                    const statusMeta = !statusesLoaded && server.enabled
+                                    const statusMeta = !statusesLoaded && !statusError && server.enabled
                                         ? { label: t('plugins.connecting'), fg: 'var(--link)', bg: 'var(--link-soft)' }
                                         : getServerStatusMeta(server);
                                     const live = statusesLoaded && server.connected;
@@ -426,24 +481,27 @@ const PluginsPanel: React.FC<PluginsPanelProps> = ({ tab, onOpenDatabaseSettings
                                                     )}
                                                 </div>
                                                 <p className="m-0 text-[0.85rem] leading-relaxed text-muted-foreground">{server.description || t('plugins.noDesc')}</p>
+                                                {server.error && (
+                                                    <p role="alert" className="mt-1.5 mb-0 text-xs leading-relaxed text-destructive">{server.error}</p>
+                                                )}
                                             </div>
                                             <div className="col-start-2 flex gap-2 min-[761px]:col-start-auto">
                                                 {isHostManaged(server) ? (
                                                     statusesLoaded && !server.connected && onOpenDatabaseSettings && (
-                                                        <McpButton onClick={onOpenDatabaseSettings}>
+                                                        <Button type="button" variant="outline" onClick={onOpenDatabaseSettings}>
                                                             {t('plugins.configureDatabase')}
-                                                        </McpButton>
+                                                        </Button>
                                                     )
                                                 ) : (
                                                     <>
                                                         {server.enabled && (
-                                                            <McpButton onClick={() => void handleRestartMCPServer(server.name)} disabled={isRestarting || isToggling} busy={isRestarting}>
+                                                            <Button type="button" variant="outline" onClick={() => void handleRestartMCPServer(server.name)} disabled={isRestarting || isToggling} busy={isRestarting}>
                                                                 {t('plugins.reconnect')}
-                                                            </McpButton>
+                                                            </Button>
                                                         )}
-                                                        <McpButton onClick={() => void handleToggleMCPEnabled(server.name, !server.enabled)} disabled={isToggling || isRestarting} busy={isToggling}>
+                                                        <Button type="button" variant="outline" onClick={() => void handleToggleMCPEnabled(server.name, !server.enabled)} disabled={isToggling || isRestarting} busy={isToggling}>
                                                             {server.enabled ? t('plugins.disable') : t('plugins.enable')}
-                                                        </McpButton>
+                                                        </Button>
                                                     </>
                                                 )}
                                             </div>
@@ -451,9 +509,9 @@ const PluginsPanel: React.FC<PluginsPanelProps> = ({ tab, onOpenDatabaseSettings
                                     );
                                 })}
                             </ul>
-                        )}
+                        </TabsContent>
 
-                        {mcpTab === '设置' && (
+                        <TabsContent value="settings" className="flex min-h-0 flex-1 flex-col">
                             <McpSettings
                                 servers={mcpConfig.servers}
                                 selected={selectedMcpServer}
@@ -471,10 +529,12 @@ const PluginsPanel: React.FC<PluginsPanelProps> = ({ tab, onOpenDatabaseSettings
                                 saving={isSavingMCP}
                                 testing={isTestingMCP}
                                 testResult={mcpTestResult}
+                                allowCustomStdio={allowCustomStdio}
+                                allowedStdioCommands={allowedStdioCommands}
                                 t={t}
                             />
-                        )}
-                    </div>
+                        </TabsContent>
+                    </PaneTabs>
                 )}
 
                 {/* Skills */}
@@ -483,7 +543,7 @@ const PluginsPanel: React.FC<PluginsPanelProps> = ({ tab, onOpenDatabaseSettings
                         <div className="mb-6 flex flex-wrap items-start justify-between gap-3 min-[721px]:flex-nowrap min-[721px]:items-center min-[721px]:gap-4">
                             <div className="relative w-[min(320px,100%)] [&_input]:pl-9 [&_svg]:pointer-events-none [&_svg]:absolute [&_svg]:top-1/2 [&_svg]:left-3 [&_svg]:-translate-y-1/2 [&_svg]:text-faint">
                                 <Search className="size-[15px]" aria-hidden="true" />
-                                <input className={UI.input} type="search" placeholder={t('plugins.searchSkill') || "搜索 Skill"} value={skillQuery} onChange={e => setSkillQuery(e.target.value)} aria-label={t('plugins.searchSkill') || '搜索 Skill'} />
+                                <Input type="search" placeholder={t('plugins.searchSkill')} value={skillQuery} onChange={e => setSkillQuery(e.target.value)} aria-label={t('plugins.searchSkill')} />
                             </div>
                             <RevealButton label={t('plugins.refresh')} onClick={loadSkills}>
                                 <RefreshCw className="size-[17px]" aria-hidden="true" />
@@ -512,11 +572,11 @@ const PluginsPanel: React.FC<PluginsPanelProps> = ({ tab, onOpenDatabaseSettings
                                             <div className="font-mono text-[0.9rem] font-[650] text-foreground">{skill.name}</div>
                                             <p className="mt-1 mb-0 text-[0.85rem] leading-[1.6] text-muted-foreground">{skill.description}</p>
                                             {skill.when_to_use && (
-                                                <p className="mt-2.5 mb-0 text-[0.8rem] leading-[1.6] break-all text-body [&_span]:text-muted-foreground"><span>{t('plugins.whenToUse')}：</span>{skill.when_to_use}</p>
+                                                <p className="mt-2.5 mb-0 text-[0.8rem] leading-[1.6] break-all text-body [&_span]:text-muted-foreground"><span>{t('plugins.whenToUse')}{t('common.colon')}</span>{skill.when_to_use}</p>
                                             )}
                                             {/* The runtime's skill list carries no file location; show the row only when one is known. */}
                                             {skill.location && (
-                                                <p className={cn(UI.mono, 'mt-2.5 mb-0 text-[0.8rem] leading-[1.6] break-all text-body [&_span]:text-muted-foreground')}><span>{t('plugins.path')}：</span>{skill.location}</p>
+                                                <p className={cn(UI.mono, 'mt-2.5 mb-0 text-[0.8rem] leading-[1.6] break-all text-body [&_span]:text-muted-foreground')}><span>{t('plugins.path')}{t('common.colon')}</span>{skill.location}</p>
                                             )}
                                         </div>
                                         <span className={cn(UI.pill, 'w-fit self-start')}>{skill.source_scope}</span>
@@ -526,6 +586,21 @@ const PluginsPanel: React.FC<PluginsPanelProps> = ({ tab, onOpenDatabaseSettings
                         )}
                     </div>
                 )}
+        </>
+    );
+
+    if (embedded) {
+        return <div className="flex min-h-0 min-w-0 flex-1 flex-col [&_input]:max-w-full [&_select]:max-w-full [&_textarea]:max-w-full">{content}</div>;
+    }
+
+    return (
+        <section className="flex min-w-0 flex-auto flex-col" aria-labelledby="plugins-page-title">
+            <header className="flex h-14 flex-none items-center border-b border-border px-8 max-[720px]:pr-4 max-[720px]:pl-12 [&_h1]:m-0 [&_h1]:text-[1rem] [&_h1]:font-semibold [&_h1]:text-foreground">
+                <h1 id="plugins-page-title">{tab === 'MCP' ? t('plugins.mcp') : t('plugins.skills')}</h1>
+            </header>
+
+            <div className={cn('scrollable-area min-w-0 max-[420px]:p-3 [&_input]:max-w-full [&_select]:max-w-full [&_textarea]:max-w-full', 'flex min-h-0 flex-auto flex-col overflow-y-auto p-8 max-[720px]:p-4 [&>*]:w-full [&>*]:max-w-[960px]')}>
+                {content}
             </div>
         </section>
     );

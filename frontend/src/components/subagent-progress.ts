@@ -7,18 +7,20 @@ function formatElapsed(ms: number): string {
     return `${minutes}m${String(seconds % 60).padStart(2, '0')}s`;
 }
 
-/** subagent：名称  工具：当前工具名/已调用的工具数  用时：xx  产物：待输出/已输出 */
+/** Plain-language progress line for a delegated step, without raw subagent telemetry. */
 export function formatSubagentLine(child: SubagentChildProgress, now: number, t: (key: string) => string): string {
     const elapsed = formatElapsed((child.endedAt ?? now) - child.startedAt);
-    const output = child.output === 'pending'
+    const name = child.task?.trim() || child.key;
+    const statusKey = `chat.subagentStatus.${child.status}`;
+    const resolvedStatus = t(statusKey);
+    const statusLabel = resolvedStatus === statusKey ? t('chat.subagentStatus.failed') : resolvedStatus;
+    const status = child.output === 'pending'
         ? t('chat.subagentOutputPending')
         : child.output === 'produced'
             ? t('chat.subagentOutputProduced')
-            : t('chat.subagentOutputNone').replace('{status}', t(`chat.subagentStatus.${child.status}`));
+            : t('chat.subagentOutputNone').replace('{status}', statusLabel);
     return t('chat.subagentLine')
-        .replace('{name}', `${child.key}（${child.role}）`)
-        .replace('{tool}', child.currentTool ?? '—')
-        .replace('{count}', String(child.toolCalls))
-        .replace('{elapsed}', elapsed)
-        .replace('{output}', output);
+        .replace('{name}', name)
+        .replace('{status}', status)
+        .replace('{elapsed}', elapsed);
 }

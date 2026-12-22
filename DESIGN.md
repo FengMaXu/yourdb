@@ -20,7 +20,7 @@
 | 次强调文字 | `body-strong` | `#44403c` |
 | 正文 | `body` | `#57534e` |
 | 说明、标签 | `muted-foreground` | `#78716c` |
-| 占位、装饰、禁用 | `faint` | `#a8a29e` |
+| 占位、装饰、禁用 | `faint` | `#6b6560` |
 | 发丝线 | `border` | `#ecebe8` |
 | 输入框边、悬停边 | `input` / `border-strong` | `#e2e0dc` / `#d6d3d1` |
 | 页面底（工作台外框） | `--frame-backdrop` | `#ebeae7` |
@@ -32,7 +32,7 @@
 | 品牌、选中、焦点环 | `brand` / `ring` | `#c2410c` |
 | 品牌浅底 | `brand-soft` | `#fff7ed` |
 | 深色面板上的品牌色 | `brand-bright` | `#fb923c` |
-| 深色面板 | `ink-panel` / `ink-panel-foreground` | `#1c1917` / `#e7e5e4` |
+| 深色面板 | `ink-panel` / `ink-panel-foreground` / `ink-panel-muted` | `#1c1917` / `#e7e5e4` / `#a8a29e` |
 
 状态色各有文字、浅底、边框三档：`success`（`#047857`）、`warning`（`#b45309`）、`destructive`（`#b91c1c`）、`link`（`#1d4ed8`），浅底和边框加 `-soft` / `-border` 后缀。状态色只表达状态，不做装饰。
 

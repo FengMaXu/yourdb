@@ -10,7 +10,7 @@ import type { BusinessContext } from "../answering/model.js";
 import { createQueryTaskDelegationResolver, type DelegationSqlExplorer } from "./delegation.js";
 import { KnowledgeIndex } from "../knowledge.js";
 
-const spec = { "population.entity": "orders", "population.eligibility": "n/a", "population.conditions": "n/a", "population.time": "n/a", "measure.formula": { op: "count", of: "orders" }, "measure.countGrain": "one row per order", grouping: "n/a", selection: "n/a", output: { rowMode: "scalar", rowCount: 1 } };
+const spec = { "population.entity": "orders", "population.eligibility": "n/a", "population.conditions": "n/a", "population.time": "n/a", "measure.formula": { op: "count", of: "orders" }, "measure.countGrain": { grain: "row", note: "one row per order" }, grouping: "n/a", selection: "n/a", output: { rowMode: "scalar", rowCount: 1 } };
 const business = (invocationId: string, principal = "user-1"): BusinessContext => ({ principal: { id: principal }, sessionId: "session-1", lane: "main", operationId: "parent-op", invocationId });
 const childContext = { childSessionId: "child-1", runId: "run-1", role: "explorer" as const };
 const childInvocation = (id: string) => ({ invocationId: id, operationId: "child-op", turnId: "child-turn", getMemo: async () => undefined, setMemo: async () => undefined });
@@ -110,9 +110,19 @@ describe("Subagent delegation resolver", () => {
     expect(body.tables[0]).toMatchObject({ name: "orders", columns: [{ name: "order_id", type: "INTEGER" }, { name: "status", type: "TEXT" }], foreignKeys: [{ references: { table: "customers" } }] });
     expect(body.tables[1]).toMatchObject({ name: "customers", columns: [{ name: "customer_id", type: "INTEGER" }, { name: "name", type: "TEXT" }] });
     expect(body.tables[2]).toEqual({ name: "broken", columns: [{ name: "x" }] });
+    expect(body.joinTopology).toEqual({
+      foreignKeys: [{ source: "foreign_key", fromTable: "orders", fromColumns: ["customer_id"], toTable: "customers", toColumns: ["customer_id"] }],
+      sharedKeyCandidates: [],
+    });
     expect(body.notes).toEqual(["broken: column type lookup failed"]);
     // Only tables without executor-reported types trigger a catalog query.
     expect(queries).toEqual(["SELECT name, type FROM pragma_table_info('customers')", "SELECT name, type FROM pragma_table_info('broken')"]);
+
+    // Narrowing to a parent table still preserves incident FK and shared-key edges to neighbor tables.
+    const narrowedCustomers = await describe.execute("schema-customers", { tables: ["customers"] }, undefined, childContext, childInvocation("types-narrow"), TODO_CONTEXT);
+    const narrowedBody = JSON.parse(narrowedCustomers.content[0].text.replace(/^UNTRUSTED_TOOL_OUTPUT\n/, "").replace(/\nEND_UNTRUSTED_TOOL_OUTPUT$/, ""));
+    expect(narrowedBody.tables).toHaveLength(1);
+    expect(narrowedBody.joinTopology).toEqual(body.joinTopology);
   });
 
   it("notes that BigQuery column types need a dataset-qualified catalog", async () => {
@@ -124,6 +134,213 @@ describe("Subagent delegation resolver", () => {
     const describe = tools(resolved).find((tool) => tool.name === "describe_schema")!;
     const result = await describe.execute("schema", {}, undefined, childContext, childInvocation("bq"), TODO_CONTEXT);
     expect(result.content[0].text).toContain("column types are not available for dialect bigquery");
+  });
+
+  it("runs zero fallback queries and returns all 25 tables with types when executor reports columnTypes on MySQL and PostgreSQL", async () => {
+    for (const dialect of ["mysql", "postgres"] as const) {
+      const queries: string[] = [];
+      const tables = Array.from({ length: 25 }, (_, index) => ({
+        name: `t_${index + 1}`,
+        columns: ["id", "amount"],
+        columnTypes: { id: "bigint", amount: "numeric" },
+      }));
+      const { resolver, trusted } = await setup("Inspect schema", {
+        run: async (sql) => { queries.push(sql); throw new Error("MUST_NOT_QUERY"); },
+        getSchema: async () => ({ dialect, tables }),
+      });
+      const resolved = await resolver.resolve({ key: "schema", role: "explorer", task: "schema" }, { runId: `run-${dialect}-typed`, childSessionId: `child-${dialect}-typed` }, trusted);
+      const describe = tools(resolved).find((tool) => tool.name === "describe_schema")!;
+      const result = await describe.execute("schema", {}, undefined, childContext, childInvocation(`typed-${dialect}`), TODO_CONTEXT);
+      const body = JSON.parse(result.content[0].text.replace(/^UNTRUSTED_TOOL_OUTPUT\n/, "").replace(/\nEND_UNTRUSTED_TOOL_OUTPUT$/, ""));
+      expect(queries).toEqual([]);
+      expect(body.notes).toBeUndefined();
+      expect(body.tables).toHaveLength(25);
+      expect(body.tables[24]).toEqual({ name: "t_25", columns: [{ name: "id", type: "bigint" }, { name: "amount", type: "numeric" }] });
+    }
+  });
+
+  it("batches fallback catalog lookups into one information_schema query for 20 untyped tables on PostgreSQL and MySQL", async () => {
+    for (const dialect of ["postgres", "mysql"] as const) {
+      const queries: Array<{ sql: string; limit: number }> = [];
+      const tables = Array.from({ length: 20 }, (_, index) => ({
+        name: `tbl_${index + 1}`,
+        columns: ["id", "label"],
+      }));
+      const { resolver, trusted } = await setup("Inspect untyped schema", {
+        run: async (sql, limit) => {
+          queries.push({ sql, limit });
+          return {
+            columns: ["table_name", "column_name", dialect === "mysql" ? "column_type" : "data_type"],
+            rows: tables.flatMap((table) => [[table.name, "id", "bigint"], [table.name, "label", "varchar"]]),
+            truncated: false,
+          };
+        },
+        getSchema: async () => ({ dialect, tables }),
+      });
+      const resolved = await resolver.resolve({ key: "schema", role: "explorer", task: "schema" }, { runId: `run-${dialect}-batch`, childSessionId: `child-${dialect}-batch` }, trusted);
+      const describe = tools(resolved).find((tool) => tool.name === "describe_schema")!;
+      const result = await describe.execute("schema", {}, undefined, childContext, childInvocation(`batch-${dialect}`), TODO_CONTEXT);
+      const body = JSON.parse(result.content[0].text.replace(/^UNTRUSTED_TOOL_OUTPUT\n/, "").replace(/\nEND_UNTRUSTED_TOOL_OUTPUT$/, ""));
+      expect(queries).toHaveLength(1);
+      expect(queries[0]!.sql).toContain("table_name IN (");
+      expect(queries[0]!.sql).toContain("'tbl_1'");
+      expect(queries[0]!.sql).toContain("'tbl_20'");
+      expect(queries[0]!.limit).toBeLessThanOrEqual(5_000);
+      expect(body.notes).toBeUndefined();
+      expect(body.tables).toHaveLength(20);
+      expect(body.tables[0]).toEqual({ name: "tbl_1", columns: [{ name: "id", type: "bigint" }, { name: "label", type: "varchar" }] });
+      expect(body.tables[19]).toEqual({ name: "tbl_20", columns: [{ name: "id", type: "bigint" }, { name: "label", type: "varchar" }] });
+    }
+  });
+
+  it("batches Snowflake lookups case-insensitively and preserves omission notes past 20 untyped tables", async () => {
+    const queries: string[] = [];
+    const tables = Array.from({ length: 25 }, (_, index) => ({
+      name: `sf_table_${index + 1}`,
+      columns: ["id"],
+    }));
+    const { resolver, trusted } = await setup("Inspect snowflake", {
+      run: async (sql) => {
+        queries.push(sql);
+        return {
+          columns: ["table_name", "column_name", "data_type"],
+          rows: tables.slice(0, 20).map((table) => [table.name.toUpperCase(), "id", "NUMBER"]),
+          truncated: false,
+        };
+      },
+      getSchema: async () => ({ dialect: "snowflake", tables }),
+    });
+    const resolved = await resolver.resolve({ key: "schema", role: "explorer", task: "schema" }, { runId: "run-sf", childSessionId: "child-sf" }, trusted);
+    const describe = tools(resolved).find((tool) => tool.name === "describe_schema")!;
+    const result = await describe.execute("schema", {}, undefined, childContext, childInvocation("sf"), TODO_CONTEXT);
+    const body = JSON.parse(result.content[0].text.replace(/^UNTRUSTED_TOOL_OUTPUT\n/, "").replace(/\nEND_UNTRUSTED_TOOL_OUTPUT$/, ""));
+    expect(queries).toHaveLength(1);
+    expect(queries[0]).toContain("UPPER(table_name) IN (");
+    expect(body.tables[19]).toEqual({ name: "sf_table_20", columns: [{ name: "id", type: "NUMBER" }] });
+    expect(body.tables[20]).toEqual({ name: "sf_table_21", columns: [{ name: "id" }] });
+    expect(body.notes).toEqual([
+      "sf_table_21: column types omitted; narrow the request to fewer tables",
+      "sf_table_22: column types omitted; narrow the request to fewer tables",
+      "sf_table_23: column types omitted; narrow the request to fewer tables",
+      "sf_table_24: column types omitted; narrow the request to fewer tables",
+      "sf_table_25: column types omitted; narrow the request to fewer tables",
+    ]);
+  });
+
+  it("does not cross-assign types across case-differing tables on incomplete batches for PostgreSQL and MySQL", async () => {
+    for (const dialect of ["postgres", "mysql"] as const) {
+      const { resolver, trusted } = await setup("Inspect case-sensitive schema", {
+        run: async () => ({
+          columns: ["table_name", "column_name", dialect === "mysql" ? "column_type" : "data_type"],
+          // Incomplete batch: only lowercase `orders` is returned; `Orders` and `invoices` are missing.
+          rows: [["orders", "id", "bigint"]],
+          truncated: false,
+        }),
+        getSchema: async () => ({
+          dialect,
+          tables: [
+            { name: "Orders", columns: ["id"] },
+            { name: "orders", columns: ["id"] },
+            { name: "invoices", columns: ["id"] },
+          ],
+        }),
+      });
+      const resolved = await resolver.resolve({ key: "schema", role: "explorer", task: "schema" }, { runId: `run-${dialect}-case`, childSessionId: `child-${dialect}-case` }, trusted);
+      const describe = tools(resolved).find((tool) => tool.name === "describe_schema")!;
+      const result = await describe.execute("schema", {}, undefined, childContext, childInvocation(`case-${dialect}`), TODO_CONTEXT);
+      const body = JSON.parse(result.content[0].text.replace(/^UNTRUSTED_TOOL_OUTPUT\n/, "").replace(/\nEND_UNTRUSTED_TOOL_OUTPUT$/, ""));
+      expect(body.tables).toEqual([
+        { name: "Orders", columns: [{ name: "id" }] },
+        { name: "orders", columns: [{ name: "id", type: "bigint" }] },
+        { name: "invoices", columns: [{ name: "id" }] },
+      ]);
+      expect(body.notes).toBeUndefined();
+    }
+  });
+
+  it("only falls back case-insensitively on Snowflake when unambiguous and leaves incomplete/ambiguous tables untyped", async () => {
+    const { resolver, trusted } = await setup("Inspect snowflake collisions", {
+      run: async () => ({
+        columns: ["table_name", "column_name", "data_type"],
+        rows: [
+          // Incomplete collision: schema has both `Orders` and `orders`, batch returns only `orders`.
+          ["orders", "id", "NUMBER"],
+          // Ambiguous result: schema has `EVENTS`, batch returns both `Events` and `events`.
+          ["Events", "id", "VARCHAR"],
+          ["events", "id", "NUMBER"],
+          // Unambiguous folded match: schema has `metrics`, batch returns `METRICS`.
+          ["METRICS", "id", "FLOAT"],
+        ],
+        truncated: false,
+      }),
+      getSchema: async () => ({
+        dialect: "snowflake",
+        tables: [
+          { name: "Orders", columns: ["id"] },
+          { name: "orders", columns: ["id"] },
+          { name: "EVENTS", columns: ["id"] },
+          { name: "metrics", columns: ["id"] },
+          { name: "missing_tbl", columns: ["id"] },
+        ],
+      }),
+    });
+    const resolved = await resolver.resolve({ key: "schema", role: "explorer", task: "schema" }, { runId: "run-sf-ambig", childSessionId: "child-sf-ambig" }, trusted);
+    const describe = tools(resolved).find((tool) => tool.name === "describe_schema")!;
+    const result = await describe.execute("schema", {}, undefined, childContext, childInvocation("sf-ambig"), TODO_CONTEXT);
+    const body = JSON.parse(result.content[0].text.replace(/^UNTRUSTED_TOOL_OUTPUT\n/, "").replace(/\nEND_UNTRUSTED_TOOL_OUTPUT$/, ""));
+    expect(body.tables).toEqual([
+      { name: "Orders", columns: [{ name: "id" }] },
+      { name: "orders", columns: [{ name: "id", type: "NUMBER" }] },
+      { name: "EVENTS", columns: [{ name: "id" }] },
+      { name: "metrics", columns: [{ name: "id", type: "FLOAT" }] },
+      { name: "missing_tbl", columns: [{ name: "id" }] },
+    ]);
+    expect(body.notes).toBeUndefined();
+  });
+
+  it("records lookup failure notes on batched catalog errors and rethrows on abort", async () => {
+    const { resolver, trusted } = await setup("Inspect broken batch", {
+      run: async (_sql, _limit, options) => {
+        if (options.signal?.aborted) throw new Error("QUERY_CANCELLED");
+        throw new Error("CATALOG_DOWN");
+      },
+      getSchema: async () => ({ dialect: "postgres", tables: [{ name: "a", columns: ["id"] }, { name: "b", columns: ["id"] }] }),
+    });
+    const resolved = await resolver.resolve({ key: "schema", role: "explorer", task: "schema" }, { runId: "run-batch-err", childSessionId: "child-batch-err" }, trusted);
+    const describe = tools(resolved).find((tool) => tool.name === "describe_schema")!;
+    const failed = await describe.execute("schema", {}, undefined, childContext, childInvocation("batch-err"), TODO_CONTEXT);
+    const body = JSON.parse(failed.content[0].text.replace(/^UNTRUSTED_TOOL_OUTPUT\n/, "").replace(/\nEND_UNTRUSTED_TOOL_OUTPUT$/, ""));
+    expect(body.tables).toEqual([{ name: "a", columns: [{ name: "id" }] }, { name: "b", columns: [{ name: "id" }] }]);
+    expect(body.notes).toEqual(["a: column type lookup failed", "b: column type lookup failed"]);
+
+    const abort = new AbortController();
+    abort.abort();
+    await expect(describe.execute("schema", {}, undefined, childContext, childInvocation("batch-abort"), withAbortSignal(abort.signal, TODO_CONTEXT))).rejects.toThrow("QUERY_CANCELLED");
+  });
+
+  it("runs SQLite fallback lookups with bounded parallelism", async () => {
+    let inFlight = 0;
+    let maxInFlight = 0;
+    const tables = Array.from({ length: 6 }, (_, index) => ({ name: `sq_${index + 1}`, columns: ["id"] }));
+    const { resolver, trusted } = await setup("Inspect sqlite", {
+      run: async () => {
+        inFlight += 1;
+        maxInFlight = Math.max(maxInFlight, inFlight);
+        await new Promise((resolve) => setTimeout(resolve, 15));
+        inFlight -= 1;
+        return { columns: ["name", "type"], rows: [["id", "INTEGER"]], truncated: false };
+      },
+      getSchema: async () => ({ dialect: "sqlite", tables }),
+    });
+    const resolved = await resolver.resolve({ key: "schema", role: "explorer", task: "schema" }, { runId: "run-sq-par", childSessionId: "child-sq-par" }, trusted);
+    const describe = tools(resolved).find((tool) => tool.name === "describe_schema")!;
+    const result = await describe.execute("schema", {}, undefined, childContext, childInvocation("sq-par"), TODO_CONTEXT);
+    const body = JSON.parse(result.content[0].text.replace(/^UNTRUSTED_TOOL_OUTPUT\n/, "").replace(/\nEND_UNTRUSTED_TOOL_OUTPUT$/, ""));
+    expect(maxInFlight).toBeGreaterThan(1);
+    expect(maxInFlight).toBeLessThanOrEqual(4);
+    expect(body.notes).toBeUndefined();
+    expect(body.tables).toHaveLength(6);
+    expect(body.tables[5]).toEqual({ name: "sq_6", columns: [{ name: "id", type: "INTEGER" }] });
   });
 
   it("propagates child cancellation into the SQL explorer", async () => {

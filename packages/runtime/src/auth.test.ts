@@ -43,13 +43,20 @@ describe("LocalAuthService", () => {
         expect(session.expiresAt).toBe(2_030_000);
         expect(await auth.authenticate(session.token)).toEqual(session.user);
 
+        // Subsequent login verifies against the stored hash.
+        const loggedIn = await auth.login("alice", "s3cr3t-pass");
+        expect(loggedIn.user).toEqual(session.user);
+        expect(loggedIn.expiresAt).toBe(2_030_000);
+        expect(hashSpy).toHaveBeenCalledTimes(2);
+
         // Subsequent registration closes without extra hashing.
         await expect(auth.registerAndLogin("bob", "other-pass")).rejects.toThrow("AUTH_REGISTRATION_CLOSED");
-        expect(hashSpy).toHaveBeenCalledTimes(1);
+        expect(hashSpy).toHaveBeenCalledTimes(2);
 
         // Expiration still applies to sessions issued via registerAndLogin.
         clock = 2_030_000;
         expect(await auth.authenticate(session.token)).toBeUndefined();
+        expect(await auth.authenticate(loggedIn.token)).toBeUndefined();
       }
     } finally {
       await store.close();
@@ -212,6 +219,40 @@ describe("LocalAuthService", () => {
     } finally {
       await store.close();
       await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("allows the event loop to advance before concurrent logins complete", async () => {
+    const auth = new LocalAuthService();
+    await auth.register("alice", "concurrent-password");
+
+    const concurrency = 20;
+    let completed = 0;
+    let timerTicksWhileInFlight = 0;
+    let immediateFiredWhileInFlight = false;
+
+    const loginPromises = Array.from({ length: concurrency }, () =>
+      auth.login("alice", "concurrent-password").then((session) => {
+        completed += 1;
+        return session;
+      }),
+    );
+
+    const immediate = setImmediate(() => {
+      if (completed < concurrency) immediateFiredWhileInFlight = true;
+    });
+    const timer = setInterval(() => {
+      if (completed < concurrency) timerTicksWhileInFlight += 1;
+    }, 10);
+
+    try {
+      const sessions = await Promise.all(loginPromises);
+      expect(sessions).toHaveLength(concurrency);
+      expect(immediateFiredWhileInFlight).toBe(true);
+      expect(timerTicksWhileInFlight).toBeGreaterThan(0);
+    } finally {
+      clearImmediate(immediate);
+      clearInterval(timer);
     }
   });
 });
