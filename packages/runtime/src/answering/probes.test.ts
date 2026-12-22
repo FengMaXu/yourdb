@@ -2,11 +2,10 @@ import { describe, expect, it } from "vitest";
 import {
   DEFAULT_QUERY_BUDGET_POLICY,
   InMemoryAnswering,
-  InMemoryAnsweringStore,
-  InMemoryResultStore,
   type AnsweringStore,
   type BusinessContext,
 } from "./public.js";
+import { InMemoryAnsweringStore, InMemoryResultStore } from "./storage.js";
 import { resultFingerprint } from "./result-fingerprint.js";
 
 const context = (invocationId: string): BusinessContext => ({
@@ -17,7 +16,7 @@ const context = (invocationId: string): BusinessContext => ({
   invocationId,
 });
 
-const spec = { "population.entity": "orders", "population.eligibility": "n/a", "population.conditions": "n/a", "population.time": "n/a", "measure.formula": { op: "count", of: "orders" }, "measure.countGrain": "one row per order", grouping: "n/a", selection: "n/a", output: { rowMode: "scalar", rowCount: 1 } };
+const spec = { "population.entity": "orders", "population.eligibility": "n/a", "population.conditions": "n/a", "population.time": "n/a", "measure.formula": { op: "count", of: "orders" }, "measure.countGrain": { grain: "row", note: "one row per order" }, grouping: "n/a", selection: "n/a", output: { rowMode: "scalar", rowCount: 1 } };
 const PATH = "population.timeField";
 const PURCHASE = "Count each order in the month it was purchased";
 const DELIVERED = "Count each order in the month it was delivered";
@@ -260,7 +259,7 @@ describe("Probes of open fields (ADR-0005)", () => {
         if (business.invocationId === "explore" && ++explorationTransactions === 2) await gate;
         return inner.transact(command, business);
       },
-      inspect: (taskId, business) => inner.inspect(taskId, business),
+      readTaskBundle: (taskId, business) => inner.readTaskBundle(taskId, business),
       list: (business) => inner.list(business),
       listReferencedResultRefs: (business) => inner.listReferencedResultRefs(business),
     };
