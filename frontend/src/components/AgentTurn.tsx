@@ -148,6 +148,9 @@ function AgentTurn<A extends TurnAgentMessage>({ agents, turnKey, running, start
     const assumedCount = turnAudit.publicationReceipt
         ? countAssumedPaths(turnAudit.publicationReceipt.notes)
         : turnAudit.specItems.filter((item) => item.status === 'assumed').length;
+    const assumedClauses = turnAudit.specItems
+        .filter((item) => item.status === 'assumed')
+        .map((item) => item.label);
 
     const renderStep = (step: TraceStep<A>, index: number) => {
         const live = running && index === visibleSteps.length - 1;
@@ -245,6 +248,7 @@ function AgentTurn<A extends TurnAgentMessage>({ agents, turnKey, running, start
                     <BasisDisclosureFooter
                         disclosure={footerDisclosure}
                         assumedCount={assumedCount}
+                        assumedClauses={assumedClauses}
                         onOpenAudit={onOpenToolPanel ? () => onOpenToolPanel({ turnKey, messageId: lastAgent?.messageId, tab: 'basis' }) : undefined}
                         verified={turnVerified}
                     />

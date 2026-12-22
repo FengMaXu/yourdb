@@ -10,6 +10,7 @@ import {
     Upload,
     X,
     ChevronRight,
+    Database,
 } from 'lucide-react';
 import { FileIcon } from './FileIcons';
 import {
@@ -251,31 +252,31 @@ const formatBusinessToolLabel = (tool: ToolCallState, language: Language): strin
         const argPaths = fieldsArgs ? Object.keys(fieldsArgs) : [];
         if (!done) {
             const countSuffix = argPaths.length > 0 ? (isEn ? ` (${argPaths.length})` : `（${argPaths.length} 项）`) : '';
-            return isEn ? `Setting Answer Spec${countSuffix}` : `正在设定统计口径${countSuffix}`;
+            return isEn ? `Checking metric definitions${countSuffix}` : `正在确认指标口径${countSuffix}`;
         }
         const openCount = Array.isArray(details?.open) ? details.open.length : 0;
         const undeclaredCount = Array.isArray(details?.undeclared) ? details.undeclared.length : 0;
         if (openCount > 0) {
-            return isEn ? `Identified open spec fields (${openCount} pending probe)` : `梳理口径歧义与待定项（${openCount} 项待验证）`;
+            return isEn ? `Reviewing open questions (${openCount} to check)` : `正在梳理待确认项（${openCount} 项待核查）`;
         }
         if (undeclaredCount > 0) {
-            return isEn ? `Set base Answer Spec (${undeclaredCount} remaining)` : `设定统计范围与基础口径（尚余 ${undeclaredCount} 项）`;
+            return isEn ? `Confirming metric definitions (${undeclaredCount} remaining)` : `已确认基础口径（尚余 ${undeclaredCount} 项）`;
         }
         const revisionFields = Array.isArray(details?.fields) ? details.fields : [];
         if (argPaths.length === 1) {
             const pathLabel = specPathLabel(argPaths[0], isEn);
-            return isEn ? `Confirmed spec decision: ${pathLabel}` : `确认关键口径决策：${pathLabel}`;
+            return isEn ? `Confirmed definition: ${pathLabel}` : `已确认口径：${pathLabel}`;
         }
         const activeCount = revisionFields.filter((f: any) => f?.status && f.status !== 'not_applicable').length;
         if (activeCount > 0) {
-            return isEn ? `Locked Answer Spec (${activeCount} clauses ready)` : `锁定统计口径与指标公式（${activeCount} 项已就绪）`;
+            return isEn ? `Confirmed metric definitions (${activeCount} ready)` : `已锁定指标口径（${activeCount} 项已就绪）`;
         }
-        return isEn ? `Set Answer Spec (${argPaths.length} clauses)` : `设定统计口径（${argPaths.length} 项）`;
+        return isEn ? `Confirmed metric definitions (${argPaths.length})` : `已确认指标口径（${argPaths.length} 项）`;
     }
     if (tool.name === 'begin_query_task') {
         return isEn
-            ? (done ? 'Started query audit task' : 'Starting query audit task')
-            : (done ? '建立查询审计任务' : '正在建立查询审计任务');
+            ? (done ? 'Started analysis check' : 'Starting analysis check')
+            : (done ? '已建立分析核验任务' : '正在建立分析核验任务');
     }
     if (tool.name === 'query_database') {
         const rowInfo = extractQueryRowCount(tool);
@@ -287,8 +288,8 @@ const formatBusinessToolLabel = (tool: ToolCallState, language: Language): strin
         if (probe && typeof probe.path === 'string') {
             const label = specPathLabel(probe.path, isEn);
             return isEn
-                ? `${done ? 'Probed candidate spec' : 'Probing candidate spec'}: ${label}${countLabel}`
-                : `${done ? '探针比对候选口径' : '正在探针验证'}：${label}${countLabel}`;
+                ? `${done ? 'Checked sample data' : 'Checking sample data'}: ${label}${countLabel}`
+                : `${done ? '已核查样例数据' : '正在核查样例数据'}：${label}${countLabel}`;
         }
         if (args?.kind === 'exploration') {
             return isEn
@@ -316,8 +317,8 @@ const formatBusinessToolLabel = (tool: ToolCallState, language: Language): strin
     }
     if (tool.name === 'inspect_answer') {
         return isEn
-            ? (done ? 'Inspected Answer Spec status' : 'Inspecting Answer Spec status')
-            : (done ? '核查口径修订与发布状态' : '正在核查口径状态');
+            ? (done ? 'Reviewed metric definitions' : 'Reviewing metric definitions')
+            : (done ? '已复核指标口径' : '正在复核指标口径');
     }
     if (tool.name === 'ask_user_clarification') {
         return isEn
@@ -399,7 +400,11 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
 
     const { t, language } = useLanguage();
     // Until a model and a database are both set up, the empty page walks the user through them first.
-    const { ready: setupDone, usingSample } = useReadiness();
+    const readiness = useReadiness();
+    const { ready: setupDone, usingSample } = readiness;
+    const activeDatabaseLabel = readiness.database === 'ready'
+        ? (usingSample ? t('chat.sampleDatabaseBadge') : readiness.databaseLabel)
+        : undefined;
 
     const [inputValue, setInputValue] = useState('');
     const [messages, setMessages] = useState<ChatMessage[]>(() => currentTranscript.map(fromSnapshotMessage));
@@ -1284,7 +1289,19 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
                     <span className="max-w-[340px] min-w-0 shrink truncate font-medium max-[480px]:max-w-[76px]">{currentSession.name}</span>
                 </div>
 
-                <div className="flex shrink-0 items-center gap-1">
+                <div className="flex shrink-0 items-center gap-2">
+                    {activeDatabaseLabel && (
+                        <button
+                            type="button"
+                            onClick={() => readiness.openSettings('database')}
+                            aria-label={t('chat.activeDatabaseAria').replace('{name}', activeDatabaseLabel)}
+                            title={activeDatabaseLabel}
+                            className="inline-flex h-7 max-w-[200px] shrink-0 cursor-pointer items-center gap-1.5 rounded-full border border-border bg-paper px-2.5 text-[0.76rem] font-medium text-body transition-colors hover:border-border-strong hover:bg-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand max-[480px]:max-w-[120px]"
+                        >
+                            <Database size={13} className="shrink-0 text-muted-foreground" aria-hidden="true" />
+                            <span className="min-w-0 truncate">{activeDatabaseLabel}</span>
+                        </button>
+                    )}
                     <button
                         type="button"
                         className={`group/details inline-flex h-[34px] shrink-0 cursor-pointer items-center gap-0 rounded-none border-0 bg-transparent px-2 whitespace-nowrap transition-[background-color,border-color,color,transform] focus-visible:rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:cursor-not-allowed disabled:opacity-45 enabled:active:scale-[0.97] motion-reduce:transition-none motion-reduce:enabled:active:scale-100 ${isToolPanelOpen ? 'text-brand' : 'text-muted-foreground pointer-fine:enabled:hover:text-foreground'}`}
