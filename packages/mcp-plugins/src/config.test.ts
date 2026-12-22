@@ -30,4 +30,31 @@ describe("MCP plugin configuration", () => {
     expect(connectionsOf({ name: "a", enabled: true, transport: "http", url: "https://x" }, [])[0]).toMatchObject({ transport: "streamable-http" });
     expect(connectionsOf({ name: "a", enabled: true, transport: "sse", url: "https://x" }, [])[0]).toMatchObject({ transport: "sse" });
   });
+
+  it("rejects non-http(s), loopback, private, and cloud metadata plugin URLs at save and connection resolution time", () => {
+    const blockedUrls = [
+      "file:///etc/passwd",
+      "ftp://example.com/mcp",
+      "http://127.0.0.1:8080/mcp",
+      "http://localhost:8080/mcp",
+      "http://10.0.0.1/mcp",
+      "http://192.168.1.2/mcp",
+      "http://169.254.169.254/latest/meta-data/",
+      "http://[::1]:8080/mcp",
+      "http://[fd00:ec2::254]/latest/meta-data/",
+    ];
+    for (const url of blockedUrls) {
+      expect(() => mergeSavedConfig({ servers: [] }, { servers: [{ name: "bad", enabled: true, transport: "http", url }] }, []), url)
+        .toThrow("MCP_CONFIG_INVALID");
+      expect(() => connectionsOf({ name: "bad", enabled: true, transport: "sse", url }, []), url)
+        .toThrow("MCP_CONFIG_INVALID");
+    }
+
+    // Operator allowlist permits approved private URL, while still blocking metadata.
+    const allowlistPolicy = { outboundPolicy: { allowLoopback: false, allowlist: ["10.20.0.0/16", "169.254.169.254"] } };
+    expect(connectionsOf({ name: "corp", enabled: true, transport: "http", url: "http://10.20.1.5/mcp" }, [], allowlistPolicy)[0])
+      .toMatchObject({ transport: "streamable-http", url: "http://10.20.1.5/mcp" });
+    expect(() => connectionsOf({ name: "meta", enabled: true, transport: "http", url: "http://169.254.169.254/latest" }, [], allowlistPolicy))
+      .toThrow("MCP_CONFIG_INVALID");
+  });
 });

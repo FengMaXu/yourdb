@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import http from "node:http";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -204,6 +205,35 @@ describe("Web Application Host end-to-end", () => {
         success: true,
         details: { database: "sample-sales.sqlite" },
       });
+
+      // llm.test and db.test reject loopback, private, and cloud metadata targets before opening outbound sockets.
+      let loopbackHits = 0;
+      const localListener = http.createServer((_req, res) => {
+        loopbackHits += 1;
+        res.writeHead(200).end('{"ok":true}');
+      });
+      await new Promise<void>((resolve) => localListener.listen(0, "127.0.0.1", resolve));
+      const localPort = (localListener.address() as { port: number }).port;
+      try {
+        const llmLoopback = await sendCommand("req-llm-ssrf", {
+          type: "llm.test",
+          profile: { provider: "openai", api_key: "sk-test", base_url: `http://127.0.0.1:${localPort}` },
+        });
+        expect(llmLoopback.statusCode).toBe(200);
+        expect(llmLoopback.json().response).toMatchObject({ type: "test.result", success: false });
+        expect(llmLoopback.json().response.message).toContain("OUTBOUND_TARGET_FORBIDDEN");
+        expect(loopbackHits).toBe(0);
+
+        const dbMetadata = await sendCommand("req-db-ssrf", {
+          type: "db.test",
+          connection: { driver: "postgres", host: "169.254.169.254", port: 5432 },
+        });
+        expect(dbMetadata.statusCode).toBe(200);
+        expect(dbMetadata.json().response).toMatchObject({ type: "test.result", success: false });
+        expect(dbMetadata.json().response.message).toContain("OUTBOUND_TARGET_FORBIDDEN");
+      } finally {
+        await new Promise<void>((resolve) => localListener.close(() => resolve()));
+      }
     } finally {
       await queryExecutor.close();
       await webApp.close();

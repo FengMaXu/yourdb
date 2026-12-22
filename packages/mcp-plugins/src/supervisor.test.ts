@@ -3,6 +3,7 @@ import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
+import type { OutboundTargetPolicy } from "@data-agent/database";
 import { createMcpPluginSupervisor, type McpPluginSupervisor } from "./supervisor.js";
 import type { StoredMcpConfig } from "./config.js";
 import { databaseHostServer, type McpHostServer, type McpPreset } from "./presets.js";
@@ -19,7 +20,12 @@ afterEach(async () => {
   for (const server of servers.splice(0)) await new Promise((resolve) => server.close(resolve));
 });
 
-function supervise(initial: unknown, presets: readonly McpPreset[], hostServers: readonly McpHostServer[] = []) {
+function supervise(
+  initial: unknown,
+  presets: readonly McpPreset[],
+  hostServers: readonly McpHostServer[] = [],
+  outboundPolicy: OutboundTargetPolicy | null = { allowLoopback: true },
+) {
   let stored: unknown = initial;
   const supervisor = createMcpPluginSupervisor({
     readConfig: async () => stored,
@@ -27,6 +33,7 @@ function supervise(initial: unknown, presets: readonly McpPreset[], hostServers:
     presets,
     hostServers,
     connectTimeoutMs: 10_000,
+    ...(outboundPolicy ? { outboundPolicy } : {}),
   });
   supervisors.push(supervisor);
   return { supervisor, stored: () => stored };
@@ -157,5 +164,44 @@ describe("MCP plugin supervisor", () => {
     expect(stored()).toMatchObject({ servers: [{ name: "remote", field_values: { apiKey: "tok-9f3" } }] });
     expect(await supervisor.test("remote")).toEqual({ ok: true, message: "已连接，共 3 个工具" });
     expect(await supervisor.status()).toEqual([{ name: "remote", enabled: true, connected: true, toolCount: 3, hostManaged: false }]);
+  }, 30_000);
+
+  it("blocks loopback, private, cloud metadata, and DNS-resolved private MCP URLs under default Web Host policy before any request is sent", async () => {
+    let hits = 0;
+    const url = await httpEndpoint();
+    servers[0]!.prependListener("request", () => { hits += 1; });
+
+    // Default policy (outboundPolicy omitted -> strict Web Host policy).
+    const { supervisor, stored } = supervise(undefined, [], [], null);
+
+    await expect(supervisor.save({
+      servers: [{ name: "local", enabled: true, transport: "http", url }],
+    })).rejects.toThrow("MCP_CONFIG_INVALID");
+    await expect(supervisor.save({
+      servers: [{ name: "meta", enabled: true, transport: "sse", url: "http://169.254.169.254/latest/meta-data/" }],
+    })).rejects.toThrow("MCP_CONFIG_INVALID");
+    expect(stored()).toBeUndefined();
+    expect(hits).toBe(0);
+
+    // DNS-resolved private hostname is also rejected at save time before writing config.
+    const { supervisor: dnsSupervisor } = supervise(undefined, [], [], {
+      allowLoopback: false,
+      dnsLookup: async () => [{ address: "10.0.0.9", family: 4 }],
+    });
+    await expect(dnsSupervisor.save({
+      servers: [{ name: "private_dns", enabled: true, transport: "http", url: "https://internal.example/mcp" }],
+    })).rejects.toThrow("MCP_CONFIG_INVALID");
+
+    // Even if a disallowed URL is already in stored config, connect/test rejects it before opening a socket.
+    const { supervisor: preloaded } = supervise(
+      { servers: [{ name: "local", enabled: true, transport: "http", url }] },
+      [],
+      [],
+      null,
+    );
+    const tested = await preloaded.test("local");
+    expect(tested.ok).toBe(false);
+    expect(tested.message).toContain("OUTBOUND_TARGET_FORBIDDEN");
+    expect(hits).toBe(0);
   }, 30_000);
 });

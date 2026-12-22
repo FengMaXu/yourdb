@@ -1,4 +1,24 @@
+import {
+  assertOutboundUrlSyntaxAndLiteralAllowed,
+  resolveWebHostOutboundPolicy,
+  type OutboundTargetPolicy,
+} from "@data-agent/database";
 import { parseStringMap, type McpConnectionSpec, type McpPreset, type McpPresetValues } from "./presets.js";
+
+export interface McpConfigValidationOptions {
+  readonly outboundPolicy?: OutboundTargetPolicy;
+}
+
+function assertPluginUrl(url: string, label: string, policy: OutboundTargetPolicy): string {
+  const trimmed = url.trim();
+  try {
+    assertOutboundUrlSyntaxAndLiteralAllowed(trimmed, policy);
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    throw new Error(`MCP_CONFIG_INVALID: ${label} URL 不可用（${reason}）`);
+  }
+  return trimmed;
+}
 
 /** One plugin as saved under the `mcp.config` metadata key. Secrets are stored as entered. */
 export interface StoredMcpServer {
@@ -62,7 +82,13 @@ export function readStoredConfig(value: unknown): StoredMcpConfig {
  * Applies a save from the settings page. The page never receives secrets, so a
  * header, env or secret field left out keeps what was stored for that plugin.
  */
-export function mergeSavedConfig(previous: StoredMcpConfig, incoming: unknown, presets: readonly McpPreset[]): StoredMcpConfig {
+export function mergeSavedConfig(
+  previous: StoredMcpConfig,
+  incoming: unknown,
+  presets: readonly McpPreset[],
+  options?: McpConfigValidationOptions,
+): StoredMcpConfig {
+  const outboundPolicy = options?.outboundPolicy ?? resolveWebHostOutboundPolicy();
   const servers = record(incoming)?.servers;
   if (!Array.isArray(servers)) throw new Error("MCP_CONFIG_INVALID: servers 必须是数组");
   const seen = new Set<string>();
@@ -91,10 +117,15 @@ export function mergeSavedConfig(previous: StoredMcpConfig, incoming: unknown, p
     const env = stringMap(server.env, `${name} 的环境变量`) ?? before?.env;
     const headers = stringMap(server.headers, `${name} 的请求头`) ?? before?.headers;
     const optional = (key: string) => typeof server[key] === "string" && (server[key] as string).trim() ? { [key]: (server[key] as string).trim() } : {};
+    const transport = typeof server.transport === "string" ? server.transport : "stdio";
+    const rawUrl = typeof server.url === "string" ? server.url.trim() : "";
+    if (transport !== "stdio" && rawUrl) {
+      assertPluginUrl(rawUrl, name, outboundPolicy);
+    }
     return {
       name,
       enabled: server.enabled === true,
-      transport: typeof server.transport === "string" ? server.transport : "stdio",
+      transport,
       ...optional("command"),
       ...optional("script"),
       args: args as string[],
@@ -159,12 +190,21 @@ export function missingFields(server: StoredMcpServer, preset: McpPreset): strin
  * Where an enabled plugin connects. A preset decides from its fields; a custom
  * plugin uses its own command or URL. An `http` transport is Streamable HTTP.
  */
-export function connectionsOf(server: StoredMcpServer, presets: readonly McpPreset[]): readonly McpConnectionSpec[] {
+export function connectionsOf(
+  server: StoredMcpServer,
+  presets: readonly McpPreset[],
+  options?: McpConfigValidationOptions,
+): readonly McpConnectionSpec[] {
+  const outboundPolicy = options?.outboundPolicy ?? resolveWebHostOutboundPolicy();
   const preset = presets.find((item) => item.id === server.preset);
   if (preset) {
     const missing = missingFields(server, preset);
     if (missing.length > 0) throw new Error(`MCP_PLUGIN_INCOMPLETE: 请先填写 ${missing.join("、")}`);
-    return preset.connections(server.field_values ?? {});
+    const specs = preset.connections(server.field_values ?? {});
+    for (const spec of specs) {
+      if (spec.transport !== "stdio") assertPluginUrl(spec.url, server.name, outboundPolicy);
+    }
+    return specs;
   }
   const id = server.tool_prefix?.trim() || server.name;
   if (server.transport === "stdio" || !server.transport) {
@@ -172,5 +212,6 @@ export function connectionsOf(server: StoredMcpServer, presets: readonly McpPres
     return [{ id, transport: "stdio", command: server.command.trim(), args: [...(server.script?.trim() ? [server.script.trim()] : []), ...(server.args ?? [])], env: { ...(server.env ?? {}) } }];
   }
   if (!server.url?.trim()) throw new Error("MCP_PLUGIN_INCOMPLETE: 请先填写 URL");
-  return [{ id, transport: server.transport === "sse" ? "sse" : "streamable-http", url: server.url.trim(), headers: { ...(server.headers ?? {}) } }];
+  const validatedUrl = assertPluginUrl(server.url, server.name, outboundPolicy);
+  return [{ id, transport: server.transport === "sse" ? "sse" : "streamable-http", url: validatedUrl, headers: { ...(server.headers ?? {}) } }];
 }

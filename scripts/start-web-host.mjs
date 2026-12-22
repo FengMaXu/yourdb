@@ -20,7 +20,7 @@ const pythonExecutable = process.env.DATA_AGENT_PYTHON ?? (existsSync(packedPyth
 
 const { createDataAgentApplication } = await import(toUrl(path.join(root, "packages/runtime/dist/index.js")));
 const { createRuntimeServer } = await import(toUrl(path.join(root, "apps/server/dist/index.js")));
-const { createConfiguredQueryExecutor, resolveWebHostSqlitePolicy } = await import(toUrl(path.join(root, "packages/database/dist/index.js")));
+const { createConfiguredQueryExecutor, resolveWebHostOutboundPolicy, resolveWebHostSqlitePolicy } = await import(toUrl(path.join(root, "packages/database/dist/index.js")));
 const { createHostTesters } = await import(toUrl(path.join(root, "apps/server/dist/host-testers.js")));
 const { createMcpPluginSupervisor, databaseHostServer } = await import(toUrl(path.join(root, "packages/mcp-plugins/dist/index.js")));
 
@@ -31,12 +31,14 @@ const databaseServers = {
 };
 
 const sqlitePolicy = resolveWebHostSqlitePolicy(dataDir, process.env);
+const outboundPolicy = resolveWebHostOutboundPolicy(process.env);
 
 let application;
 const queryExecutor = createConfiguredQueryExecutor({
   readSettings: () => application.getConfig("ui.settings"),
   servers: databaseServers,
   sqlitePolicy,
+  outboundPolicy,
 });
 const resolveQueryExecutor = () => queryExecutor.resolve();
 
@@ -71,11 +73,12 @@ application = await createDataAgentApplication({
   packagedRoot,
   skillRoots,
 });
-application.setHostTesters(createHostTesters({ databaseServers, sqlitePolicy }));
+application.setHostTesters(createHostTesters({ databaseServers, sqlitePolicy, outboundPolicy }));
 application.setMcpPlugins(createMcpPluginSupervisor({
   readConfig: () => application.getConfig("mcp.config"),
   writeConfig: (config) => application.setConfig("mcp.config", config),
   hostServers: [databaseHostServer(() => queryExecutor.check())],
+  outboundPolicy,
 }));
 resolveQueryExecutor().catch((error) => console.warn("[data-agent-web] mcp query executor unavailable:", error.message));
 
