@@ -23,7 +23,21 @@ import { UI } from './workspace-ui';
 export type SetupDrawerStep = 'model' | 'database';
 
 function normalizeEndpoint(url: string): string {
-    return url.trim().replace(/\/+$/, '').toLowerCase();
+    const trimmed = url.trim();
+    if (!trimmed) return '';
+    try {
+        const parsed = new URL(trimmed);
+        if (parsed.host) {
+            const auth = parsed.username || parsed.password
+                ? `${parsed.username}${parsed.password ? `:${parsed.password}` : ''}@`
+                : '';
+            const pathname = parsed.pathname.replace(/\/+$/, '');
+            return `${parsed.protocol.toLowerCase()}//${auth}${parsed.host.toLowerCase()}${pathname}${parsed.search}${parsed.hash}`;
+        }
+    } catch {
+        // Preserve raw casing for incomplete/non-URL input without folding path or query.
+    }
+    return trimmed.replace(/\/+$/, '');
 }
 
 function getCredentialScopeKey(providerId: string, baseUrl: string): string {

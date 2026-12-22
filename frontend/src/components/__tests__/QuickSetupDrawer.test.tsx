@@ -273,4 +273,102 @@ describe('QuickSetupDrawer', () => {
         fireEvent.change(providerSelect, { target: { value: 'DeepSeek' } });
         expect(apiKeyInput).toHaveValue('sk-saved-deepseek');
     });
+
+    it('preserves path and query case while normalizing scheme and host across test and save paths', async () => {
+        render(<DrawerHarness initialStep="model" />);
+
+        const apiKeyInput = await screen.findByLabelText('API 密钥');
+        const testBtn = screen.getByRole('button', { name: '测试连接' });
+        const saveBtn = screen.getByRole('button', { name: '保存并继续' });
+
+        // Expand Model & Base URL and configure a case-sensitive tenant path.
+        fireEvent.click(screen.getByRole('button', { name: '模型与接口地址' }));
+        const baseUrlInput = screen.getByLabelText('API 基础地址');
+        fireEvent.change(baseUrlInput, { target: { value: 'https://proxy.example/TenantA' } });
+        fireEvent.change(apiKeyInput, { target: { value: 'sk-tenant-upper' } });
+        expect(apiKeyInput).toHaveValue('sk-tenant-upper');
+
+        // Changing only path case (/TenantA -> /tenanta) must NOT reuse the old key.
+        fireEvent.change(baseUrlInput, { target: { value: 'https://proxy.example/tenanta' } });
+        expect(apiKeyInput).toHaveValue('');
+        expect(testBtn).toBeDisabled();
+        expect(saveBtn).toBeDisabled();
+        fireEvent.click(testBtn);
+        fireEvent.submit(apiKeyInput.closest('form')!);
+        expect(runtime.testLlmViaRuntime).not.toHaveBeenCalled();
+        expect(runtime.saveConfigViaRuntime).not.toHaveBeenCalled();
+
+        // Enter a distinct key for /tenanta and verify both test and save use only the new key.
+        fireEvent.change(apiKeyInput, { target: { value: 'sk-tenant-lower' } });
+        fireEvent.click(testBtn);
+        expect(await screen.findByRole('status')).toHaveTextContent('LLM OK');
+        expect(runtime.testLlmViaRuntime).toHaveBeenLastCalledWith({
+            provider: 'openai',
+            base_url: 'https://proxy.example/tenanta',
+            model: 'deepseek-chat',
+            api_key: 'sk-tenant-lower',
+        });
+
+        fireEvent.click(saveBtn);
+        await waitFor(() => {
+            expect(runtime.saveConfigViaRuntime).toHaveBeenLastCalledWith({
+                provider: 'openai',
+                llm_enabled: true,
+                api_key: 'sk-tenant-lower',
+                base_url: 'https://proxy.example/tenanta',
+                model: 'deepseek-chat',
+            });
+        });
+
+        // Return to Step 1 and verify scheme/host case normalization still matches /TenantA.
+        fireEvent.click(screen.getByRole('button', { name: '1. 模型' }));
+        const baseUrlInputAfterReturn = screen.getByLabelText('API 基础地址');
+        const apiKeyInputAfterReturn = screen.getByLabelText('API 密钥');
+        fireEvent.change(baseUrlInputAfterReturn, { target: { value: 'HTTPS://PROXY.EXAMPLE/TenantA/' } });
+        expect(apiKeyInputAfterReturn).toHaveValue('sk-tenant-upper');
+
+        // Query parameter case must also be preserved (not folded).
+        fireEvent.change(baseUrlInputAfterReturn, { target: { value: 'https://proxy.example/v1?tenant=TenantA' } });
+        expect(apiKeyInputAfterReturn).toHaveValue('');
+        fireEvent.change(apiKeyInputAfterReturn, { target: { value: 'sk-query-upper' } });
+
+        fireEvent.change(baseUrlInputAfterReturn, { target: { value: 'https://proxy.example/v1?tenant=tenanta' } });
+        expect(apiKeyInputAfterReturn).toHaveValue('');
+        expect(screen.getByRole('button', { name: '测试连接' })).toBeDisabled();
+        expect(screen.getByRole('button', { name: '保存并继续' })).toBeDisabled();
+
+        const testCallsBefore = runtime.testLlmViaRuntime.mock.calls.length;
+        const saveCallsBefore = runtime.saveConfigViaRuntime.mock.calls.length;
+        fireEvent.click(screen.getByRole('button', { name: '测试连接' }));
+        fireEvent.submit(apiKeyInputAfterReturn.closest('form')!);
+        expect(runtime.testLlmViaRuntime).toHaveBeenCalledTimes(testCallsBefore);
+        expect(runtime.saveConfigViaRuntime).toHaveBeenCalledTimes(saveCallsBefore);
+
+        fireEvent.change(apiKeyInputAfterReturn, { target: { value: 'sk-query-lower' } });
+        fireEvent.click(screen.getByRole('button', { name: '测试连接' }));
+        await waitFor(() => {
+            expect(runtime.testLlmViaRuntime).toHaveBeenLastCalledWith({
+                provider: 'openai',
+                base_url: 'https://proxy.example/v1?tenant=tenanta',
+                model: 'deepseek-chat',
+                api_key: 'sk-query-lower',
+            });
+        });
+
+        fireEvent.click(screen.getByRole('button', { name: '保存并继续' }));
+        await waitFor(() => {
+            expect(runtime.saveConfigViaRuntime).toHaveBeenLastCalledWith({
+                provider: 'openai',
+                llm_enabled: true,
+                api_key: 'sk-query-lower',
+                base_url: 'https://proxy.example/v1?tenant=tenanta',
+                model: 'deepseek-chat',
+            });
+        });
+
+        // Scheme/host case change with identical query case restores the original query-scoped key.
+        fireEvent.click(screen.getByRole('button', { name: '1. 模型' }));
+        fireEvent.change(screen.getByLabelText('API 基础地址'), { target: { value: 'HTTPS://PROXY.EXAMPLE/v1?tenant=TenantA' } });
+        expect(screen.getByLabelText('API 密钥')).toHaveValue('sk-query-upper');
+    });
 });
