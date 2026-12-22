@@ -100,7 +100,29 @@ describe('ChatArea agent message buffering', () => {
                 ],
             },
             status: 'done',
-        }, translate)).toBe('锁定统计口径与指标公式（2 项已就绪）');
+        }, translate)).toBe('已锁定指标口径（2 项已就绪）');
+
+        expect(getToolHintLabel({
+            toolCallId: 't6-en-running',
+            name: 'set_answer_spec',
+            arguments: { fields: { 'population.entity': 'orders' } },
+            status: 'running',
+        }, translate, 'en')).toBe('Checking metric definitions (1)');
+
+        expect(getToolHintLabel({
+            toolCallId: 't6-en-open',
+            name: 'set_answer_spec',
+            arguments: { fields: {} },
+            details: { open: ['measure.formula'] },
+            status: 'done',
+        }, translate, 'en')).toBe('Reviewing open questions (1 to check)');
+
+        expect(getToolHintLabel({
+            toolCallId: 't6-en-probe',
+            name: 'query_database',
+            arguments: { probe: { path: 'population.time' } },
+            status: 'done',
+        }, translate, 'en')).toBe('Checked sample data: Time Window');
 
         expect(getToolHintLabel({
             toolCallId: 't7',
