@@ -289,4 +289,99 @@ describe('SessionProvider error handling and rollback', () => {
         await waitFor(() => expect(toastMock.error).toHaveBeenCalledWith(expect.stringContaining('session access denied'), expect.any(Object)));
         expect(result.current.currentSession?.id).toBe('session-1');
     });
+
+    it('preserves concurrent changes and current selection when a delayed deleteTask rejects', async () => {
+        vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+        runtime.listTasksViaRuntime.mockResolvedValue([
+            { id: 'task-a', name: 'Task A', createdAt: 0, updatedAt: 0 },
+            { id: 'task-b', name: 'Task B', createdAt: 0, updatedAt: 0 },
+        ]);
+        runtime.listSessionsViaRuntime.mockResolvedValue([
+            { id: 'session-a', taskId: 'task-a', name: 'Session A' },
+            { id: 'session-b', taskId: 'task-b', name: 'Session B' },
+        ]);
+
+        let rejectDeleteTask!: (reason?: unknown) => void;
+        runtime.deleteTaskViaRuntime.mockImplementationOnce(
+            () => new Promise((_resolve, reject) => { rejectDeleteTask = reject; }),
+        );
+
+        const { result } = renderHook(() => useSession(), { wrapper });
+        await waitFor(() => expect(result.current.currentTask?.id).toBe('task-a'));
+        expect(result.current.currentSession?.id).toBe('session-a');
+
+        act(() => {
+            result.current.deleteTask('task-b');
+        });
+        expect(result.current.tasks.map((task) => task.id)).toEqual(['task-a']);
+
+        // Mutate Task A while Task B deletion is still in flight.
+        act(() => {
+            result.current.setAttachedFiles(['new.csv']);
+            result.current.setCurrentTranscript('session-a', [firstPrompt]);
+        });
+        expect(result.current.attachedFiles).toEqual(['new.csv']);
+        expect(result.current.currentTranscript).toEqual([firstPrompt]);
+
+        await act(async () => {
+            rejectDeleteTask(new Error('task locked'));
+        });
+
+        await waitFor(() => expect(result.current.tasks.map((task) => task.id)).toEqual(['task-a', 'task-b']));
+        expect(result.current.sessions.map((session) => session.id)).toEqual(['session-a', 'session-b']);
+        expect(result.current.currentTask?.id).toBe('task-a');
+        expect(result.current.currentSession?.id).toBe('session-a');
+        expect(result.current.attachedFiles).toEqual(['new.csv']);
+        expect(result.current.currentTranscript).toEqual([firstPrompt]);
+        expect(toastMock.error).toHaveBeenCalledWith(expect.stringContaining('task locked'), expect.any(Object));
+    });
+
+    it('preserves concurrent changes and selection when a delayed deleteSession rejects', async () => {
+        vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+        runtime.listTasksViaRuntime.mockResolvedValue([
+            { id: 'task-a', name: 'Task A', createdAt: 0, updatedAt: 0 },
+        ]);
+        runtime.listSessionsViaRuntime.mockResolvedValue([
+            { id: 'session-1', taskId: 'task-a', name: 'Session 1' },
+            { id: 'session-2', taskId: 'task-a', name: 'Session 2' },
+        ]);
+        runtime.createSessionViaRuntime.mockResolvedValueOnce({
+            id: 'session-3',
+            taskId: 'task-a',
+            name: 'Session 3',
+            createdAt: 2,
+        });
+
+        let rejectDeleteSession!: (reason?: unknown) => void;
+        runtime.deleteSessionViaRuntime.mockImplementationOnce(
+            () => new Promise((_resolve, reject) => { rejectDeleteSession = reject; }),
+        );
+
+        const { result } = renderHook(() => useSession(), { wrapper });
+        await waitFor(() => expect(result.current.currentSession?.id).toBe('session-1'));
+
+        act(() => {
+            result.current.deleteSession('session-2');
+        });
+        expect(result.current.sessions.map((session) => session.id)).toEqual(['session-1']);
+
+        // Create and select a new session and attach a file while session-2 deletion is still pending.
+        await act(async () => {
+            await result.current.createSession('task-a');
+        });
+        await waitFor(() => expect(result.current.currentSession?.id).toBe('session-3'));
+        act(() => {
+            result.current.setAttachedFiles(['report.csv']);
+        });
+
+        await act(async () => {
+            rejectDeleteSession(new Error('session busy'));
+        });
+
+        await waitFor(() => expect(result.current.sessions.map((session) => session.id)).toContain('session-2'));
+        expect(result.current.sessions.map((session) => session.id)).toContain('session-3');
+        expect(result.current.currentSession?.id).toBe('session-3');
+        expect(result.current.attachedFiles).toEqual(['report.csv']);
+        expect(toastMock.error).toHaveBeenCalledWith(expect.stringContaining('session busy'), expect.any(Object));
+    });
 });
