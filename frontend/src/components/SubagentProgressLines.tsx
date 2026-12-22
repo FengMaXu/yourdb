@@ -27,7 +27,7 @@ const SubagentProgressLines: React.FC<{ progress: SubagentChildProgress[] }> = (
                         title={line}
                     >
                         <span className={`size-[5px] shrink-0 rounded-full bg-current ${child.output === 'none' ? 'opacity-100' : 'opacity-60'}`} aria-hidden="true" />
-                        <span className="min-w-0 truncate whitespace-pre">{line}</span>
+                        <span className="min-w-0 truncate">{line}</span>
                     </div>
                 );
             })}

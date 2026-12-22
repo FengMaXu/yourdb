@@ -1,10 +1,9 @@
 import React, { useEffect, useState, useCallback, useRef } from 'react';
-import { PanelLeft } from 'lucide-react';
+import { AlertTriangle, PanelLeft, RotateCcw } from 'lucide-react';
 import Sidebar from './components/Sidebar';
 import ChatArea from './components/ChatArea';
 import ToolPanel, { type ToolData, type ToolPanelFocusTarget } from './components/ToolPanel';
 import SettingsPanel from './components/SettingsPanel';
-import PluginsPanel from './components/PluginsPanel';
 import { CHAT_VIEW, type WorkspaceView } from './components/workspace-view';
 import { SetupPrompt } from './components/ModelSetupPrompt';
 import { ReadinessProvider, useReadiness } from './hooks/useReadiness';
@@ -17,6 +16,8 @@ import { PreviewProvider } from './context/PreviewContext';
 import { getConfigViaRuntime } from './api/runtime-client';
 import LoginView from './components/LoginView';
 import GlobalPreviewModal from './components/common/GlobalPreviewModal';
+import ErrorBoundary from './components/common/ErrorBoundary';
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Toaster } from '@/components/ui/sonner';
 import { cn } from '@/lib/utils';
@@ -26,6 +27,7 @@ type StartupState = 'checking' | 'ready' | 'error';
 
 interface AppShellProps {
   startupState: StartupState;
+  startupError: string | null;
   onRetryStartup: () => void;
   /** Bumped when a chat is refused for lack of a model. */
   modelMissingSignal: number;
@@ -56,7 +58,7 @@ const SetupBanner: React.FC<{ isChatView: boolean; hidden: boolean }> = ({ isCha
   return <SetupPrompt remaining={readiness.remaining} next={next} onConfigure={() => readiness.openSettings(next)} />;
 };
 
-const AppShell: React.FC<AppShellProps> = ({ startupState, onRetryStartup, modelMissingSignal, onModelMissing }) => {
+const AppShell: React.FC<AppShellProps> = ({ startupState, startupError, onRetryStartup, modelMissingSignal, onModelMissing }) => {
   const { t } = useLanguage();
   const [tools, setTools] = useState<ToolData[]>([]);
   const [isToolPanelOpen, setIsToolPanelOpen] = useState(false);
@@ -235,9 +237,30 @@ const AppShell: React.FC<AppShellProps> = ({ startupState, onRetryStartup, model
 
   if (startupState === 'error') {
     return (
-      <div className={APP_LOADING} role="alert">
-        <p>{t('app.startupError')}</p>
-        <Button type="button" variant="outline" onClick={onRetryStartup}>{t('app.retry')}</Button>
+      <div className={APP_LOADING}>
+        <div className="w-full max-w-md px-4 font-normal tracking-normal">
+          <Alert variant="destructive" className="border-destructive/30 bg-white p-5 shadow-sm">
+            <AlertTriangle className="size-4 shrink-0" aria-hidden="true" />
+            <AlertTitle className="text-[15px] font-semibold">{t('app.startupErrorTitle')}</AlertTitle>
+            <AlertDescription className="mt-1.5 space-y-3 text-body">
+              <p className="m-0 text-[13px] leading-relaxed">{t('app.startupError')}</p>
+              {startupError && (
+                <p
+                  className="m-0 rounded-md bg-muted/60 px-2.5 py-1.5 font-mono text-[12px] break-words text-destructive"
+                  aria-label={t('errorBoundary.details')}
+                >
+                  {startupError}
+                </p>
+              )}
+              <div className="pt-0.5">
+                <Button type="button" variant="default" size="sm" onClick={onRetryStartup}>
+                  <RotateCcw className="size-3.5" aria-hidden="true" />
+                  <span>{t('app.retry')}</span>
+                </Button>
+              </div>
+            </AlertDescription>
+          </Alert>
+        </div>
       </div>
     );
   }
@@ -324,25 +347,34 @@ const AppShell: React.FC<AppShellProps> = ({ startupState, onRetryStartup, model
                 />
               )}
 
-              <ChatArea
-                onUpdateTools={handleUpdateTools}
-                onOpenToolPanel={openToolPanel}
-                onToggleToolPanel={toggleToolPanel}
-                isToolPanelOpen={isToolPanelOpen}
-                hasTools={tools.length > 0}
-                onModelNotConfigured={onModelMissing}
-              />
+              <ErrorBoundary level="panel" resetKeys={[activeView.kind]}>
+                <ChatArea
+                  onUpdateTools={handleUpdateTools}
+                  onOpenToolPanel={openToolPanel}
+                  onToggleToolPanel={toggleToolPanel}
+                  isToolPanelOpen={isToolPanelOpen}
+                  hasTools={tools.length > 0}
+                  onModelNotConfigured={onModelMissing}
+                />
+              </ErrorBoundary>
             </div>
 
-            {isToolPanelOpen && <ToolPanel tools={tools} focusTarget={toolFocusTarget} onClose={closeToolPanel} />}
+            {isToolPanelOpen && (
+              <ErrorBoundary level="panel" resetKeys={[isToolPanelOpen, toolFocusTarget?.seq, tools.length]}>
+                <ToolPanel tools={tools} focusTarget={toolFocusTarget} onClose={closeToolPanel} />
+              </ErrorBoundary>
+            )}
           </div>
           {isResizingChat && <div className="fixed inset-0 z-[3000] cursor-ew-resize select-none" aria-hidden="true" />}
 
-          {activeView.kind !== 'chat' && (
+          {activeView.kind === 'settings' && (
             <div className="flex min-w-0 flex-auto overflow-hidden bg-[var(--frame-surface)]">
-              {activeView.kind === 'plugins'
-                ? <PluginsPanel tab={activeView.tab} onOpenDatabaseSettings={() => setActiveView({ kind: 'settings', section: 'database' })} />
-                : <SettingsPanel section={activeView.section} />}
+              <ErrorBoundary level="panel" resetKeys={[activeView.kind, activeView.section]}>
+                <SettingsPanel
+                  section={activeView.section}
+                  onOpenDatabaseSettings={() => setActiveView({ kind: 'settings', section: 'database' })}
+                />
+              </ErrorBoundary>
             </div>
           )}
         </div>
@@ -354,6 +386,7 @@ const AppShell: React.FC<AppShellProps> = ({ startupState, onRetryStartup, model
 
 const App: React.FC = () => {
   const [startupState, setStartupState] = useState<StartupState>('checking');
+  const [startupError, setStartupError] = useState<string | null>(null);
   const [startupAttempt, setStartupAttempt] = useState(0);
   const [modelMissingSignal, setModelMissingSignal] = useState(0);
   const { status } = useAuth();
@@ -366,16 +399,22 @@ const App: React.FC = () => {
 
     let cancelled = false;
     setStartupState('checking');
+    setStartupError(null);
 
     const completeStartupCheck = async () => {
       try {
         // Reading the settings proves the runtime answers; what is set up is the checklist's business.
         await getConfigViaRuntime();
         if (cancelled) return;
+        setStartupError(null);
         setStartupState('ready');
       } catch (error) {
         console.error('Startup config check failed:', error);
-        if (!cancelled) setStartupState('error');
+        if (!cancelled) {
+          const message = error instanceof Error ? error.message : String(error ?? '');
+          setStartupError(message.trim() || null);
+          setStartupState('error');
+        }
       }
     };
 
@@ -399,6 +438,7 @@ const App: React.FC = () => {
     <PreviewProvider>
       <AppShell
         startupState={startupState}
+        startupError={startupError}
         onRetryStartup={() => setStartupAttempt((attempt) => attempt + 1)}
         modelMissingSignal={modelMissingSignal}
         onModelMissing={markModelMissing}

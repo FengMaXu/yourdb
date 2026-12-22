@@ -24,6 +24,8 @@ interface PluginsPanelProps {
     tab: PluginsTab;
     /** Opens Settings → Database, where the database server is configured. */
     onOpenDatabaseSettings?: () => void;
+    /** When embedded inside Settings → Advanced, omit the standalone page header and outer scroll wrapper. */
+    embedded?: boolean;
 }
 
 /** The installed / settings switch above each pane: text tabs over a hairline, the current one underlined in ink. */
@@ -70,8 +72,8 @@ function RevealButton({ label, onClick, disabled, children }: { label: string; o
     );
 }
 
-/** MCP and Skills management shown in the main pane; the sidebar picks the tab. */
-const PluginsPanel: React.FC<PluginsPanelProps> = ({ tab, onOpenDatabaseSettings }) => {
+/** MCP and Skills management shown in the main pane or embedded under Settings → Advanced. */
+const PluginsPanel: React.FC<PluginsPanelProps> = ({ tab, onOpenDatabaseSettings, embedded = false }) => {
     const { t } = useLanguage();
     const [mcpTab, setMcpTab] = useState('已安装');
 
@@ -366,13 +368,8 @@ const PluginsPanel: React.FC<PluginsPanelProps> = ({ tab, onOpenDatabaseSettings
         return { label: t('plugins.disconnected'), fg: 'var(--warning)', bg: 'var(--warning-soft)' };
     };
 
-    return (
-        <section className="flex min-w-0 flex-auto flex-col" aria-labelledby="plugins-page-title">
-            <header className="flex h-14 flex-none items-center border-b border-border px-8 max-[720px]:pr-4 max-[720px]:pl-12 [&_h1]:m-0 [&_h1]:text-[1rem] [&_h1]:font-semibold [&_h1]:text-foreground">
-                <h1 id="plugins-page-title">{tab === 'MCP' ? t('plugins.mcp') : t('plugins.skills')}</h1>
-            </header>
-
-            <div className={cn('scrollable-area min-w-0 max-[420px]:p-3 [&_input]:max-w-full [&_select]:max-w-full [&_textarea]:max-w-full', 'flex min-h-0 flex-auto flex-col overflow-y-auto p-8 max-[720px]:p-4 [&>*]:w-full [&>*]:max-w-[960px]')}>
+    const content = (
+        <>
                 {/* MCP */}
                 {tab === 'MCP' && (
                     <div className="flex min-h-0 flex-1 flex-col">
@@ -528,6 +525,21 @@ const PluginsPanel: React.FC<PluginsPanelProps> = ({ tab, onOpenDatabaseSettings
                         )}
                     </div>
                 )}
+        </>
+    );
+
+    if (embedded) {
+        return <div className="flex min-h-0 min-w-0 flex-1 flex-col [&_input]:max-w-full [&_select]:max-w-full [&_textarea]:max-w-full">{content}</div>;
+    }
+
+    return (
+        <section className="flex min-w-0 flex-auto flex-col" aria-labelledby="plugins-page-title">
+            <header className="flex h-14 flex-none items-center border-b border-border px-8 max-[720px]:pr-4 max-[720px]:pl-12 [&_h1]:m-0 [&_h1]:text-[1rem] [&_h1]:font-semibold [&_h1]:text-foreground">
+                <h1 id="plugins-page-title">{tab === 'MCP' ? t('plugins.mcp') : t('plugins.skills')}</h1>
+            </header>
+
+            <div className={cn('scrollable-area min-w-0 max-[420px]:p-3 [&_input]:max-w-full [&_select]:max-w-full [&_textarea]:max-w-full', 'flex min-h-0 flex-auto flex-col overflow-y-auto p-8 max-[720px]:p-4 [&>*]:w-full [&>*]:max-w-[960px]')}>
+                {content}
             </div>
         </section>
     );

@@ -113,4 +113,97 @@ describe('PluginsPanel MCP presets', () => {
         const saved = api.saveMcpConfigViaRuntime.mock.calls[0]![0] as { servers: Array<Record<string, unknown>> };
         expect(saved.servers[0]).toMatchObject({ name: 'qcc', field_values: { apiKey: 'k-1', groups: ['company', 'risk'] } });
     });
+
+    it('edits a custom plugin via structured rows, round-trips with Raw JSON, preserves configured secret counts, and saves cleanly', async () => {
+        render(<PluginsPanel tab="MCP" />);
+        await screen.findByText('企查查');
+        fireEvent.click(screen.getAllByRole('tab')[1]!);
+        // Select the custom plugin ("mine") in the settings sidebar.
+        fireEvent.click(await screen.findByRole('button', { name: /mine/ }));
+
+        // Configured secret badge is preserved in structured mode.
+        expect(screen.getByText('已配置（1）')).toBeInTheDocument();
+
+        // Add a structured header key-value row.
+        fireEvent.click(screen.getByRole('button', { name: '添加请求头' }));
+        fireEvent.change(screen.getByLabelText('请求头 键名 1'), { target: { value: 'X-Workspace' } });
+        fireEvent.change(screen.getByLabelText('请求头 键值 1'), { target: { value: 'analytics' } });
+
+        // Switch to Raw JSON and verify round-trip.
+        const rawToggle = screen.getByRole('switch', { name: '原始 JSON' });
+        fireEvent.click(rawToggle);
+        expect(rawToggle).toHaveAttribute('aria-checked', 'true');
+        const headersTextarea = screen.getByLabelText('请求头') as HTMLTextAreaElement;
+        expect(JSON.parse(headersTextarea.value)).toEqual({ 'X-Workspace': 'analytics' });
+
+        // Edit in Raw JSON and switch back to structured mode.
+        fireEvent.change(headersTextarea, { target: { value: '{"Authorization": "Bearer tok"}' } });
+        fireEvent.click(rawToggle);
+        expect(rawToggle).toHaveAttribute('aria-checked', 'false');
+        expect((screen.getByLabelText('请求头 键名 1') as HTMLInputElement).value).toBe('Authorization');
+        expect((screen.getByLabelText('请求头 键值 1') as HTMLInputElement).value).toBe('Bearer tok');
+
+        // Switch to stdio to verify structured argument rows.
+        fireEvent.click(screen.getByRole('radio', { name: /stdio/ }));
+        fireEvent.click(screen.getByRole('button', { name: '添加参数' }));
+        fireEvent.change(screen.getByLabelText('启动参数 1'), { target: { value: '-y' } });
+
+        // Save and verify payload.
+        fireEvent.click(screen.getByRole('button', { name: /保存|Save/ }));
+        await waitFor(() => expect(api.saveMcpConfigViaRuntime).toHaveBeenCalled());
+        const saved = api.saveMcpConfigViaRuntime.mock.calls[0]![0] as { servers: Array<Record<string, unknown>> };
+        expect(saved.servers[1]).toMatchObject({
+            name: 'mine',
+            transport: 'stdio',
+            args: ['-y'],
+            headers: { Authorization: 'Bearer tok' },
+        });
+    });
+
+    it('preserves empty-string positional arguments when editing structured rows and removes them only on explicit deletion', async () => {
+        render(<PluginsPanel tab="MCP" />);
+        await screen.findByText('企查查');
+        fireEvent.click(screen.getAllByRole('tab')[1]!);
+        fireEvent.click(await screen.findByRole('button', { name: /mine/ }));
+
+        // Switch to stdio and enter ["one","","three"] in Raw JSON mode.
+        fireEvent.click(screen.getByRole('radio', { name: /stdio/ }));
+        const rawToggle = screen.getByRole('switch', { name: '原始 JSON' });
+        fireEvent.click(rawToggle);
+        fireEvent.change(screen.getByLabelText('启动参数'), { target: { value: '["one","","three"]' } });
+
+        // Switch back to Structured mode, edit only the first argument to -y, and add an untouched placeholder row.
+        fireEvent.click(rawToggle);
+        expect((screen.getByLabelText('启动参数 1') as HTMLInputElement).value).toBe('one');
+        expect((screen.getByLabelText('启动参数 2') as HTMLInputElement).value).toBe('');
+        expect((screen.getByLabelText('启动参数 3') as HTMLInputElement).value).toBe('three');
+
+        fireEvent.change(screen.getByLabelText('启动参数 1'), { target: { value: '-y' } });
+        fireEvent.click(screen.getByRole('button', { name: '添加参数' }));
+
+        // Save: preserves ["-y", "", "three"] and excludes the untouched placeholder row.
+        api.getMcpConfigViaRuntime.mockResolvedValueOnce({
+            servers: [database, qcc, { ...custom, transport: 'stdio', args: ['-y', '', 'three'] }],
+        });
+        fireEvent.click(screen.getByRole('button', { name: /保存|Save/ }));
+        await waitFor(() => expect(api.saveMcpConfigViaRuntime).toHaveBeenCalledTimes(1));
+        const firstSave = api.saveMcpConfigViaRuntime.mock.calls[0]![0] as { servers: Array<Record<string, unknown>> };
+        expect(firstSave.servers[1]).toMatchObject({
+            name: 'mine',
+            transport: 'stdio',
+            args: ['-y', '', 'three'],
+        });
+
+        // Explicitly delete the empty-string second row and save again.
+        const removeButtons = screen.getAllByRole('button', { name: '删除该行' });
+        fireEvent.click(removeButtons[1]!);
+        fireEvent.click(screen.getByRole('button', { name: /保存|Save/ }));
+        await waitFor(() => expect(api.saveMcpConfigViaRuntime).toHaveBeenCalledTimes(2));
+        const secondSave = api.saveMcpConfigViaRuntime.mock.calls[1]![0] as { servers: Array<Record<string, unknown>> };
+        expect(secondSave.servers[1]).toMatchObject({
+            name: 'mine',
+            transport: 'stdio',
+            args: ['-y', 'three'],
+        });
+    });
 });
