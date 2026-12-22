@@ -265,10 +265,10 @@ describe('ChatArea clarification', () => {
         const input = await screen.findByRole('textbox', { name: '输入你的回答...' });
         fireEvent.change(input, { target: { value: '自定义口径说明' } });
 
-        const option = await screen.findByRole('radio', { name: '累计' });
+        const option = await screen.findByRole('button', { name: '累计' });
         fireEvent.click(option);
         expect(answerClarificationViaRuntime).not.toHaveBeenCalled();
-        expect(option).toHaveAttribute('aria-checked', 'true');
+        expect(option).toHaveAttribute('aria-pressed', 'true');
         expect((input as HTMLTextAreaElement).value).toBe('自定义口径说明');
 
         // Option takes precedence over bottom input while selected.
@@ -281,11 +281,11 @@ describe('ChatArea clarification', () => {
         const mainInput = await screen.findByPlaceholderText('请先在上方澄清卡片中选择或输入回答...');
         expect(mainInput).toBeDisabled();
 
-        const option = await screen.findByRole('radio', { name: '累计' });
+        const option = await screen.findByRole('button', { name: '累计' });
         fireEvent.click(option);
-        expect(option).toHaveAttribute('aria-checked', 'true');
+        expect(option).toHaveAttribute('aria-pressed', 'true');
         fireEvent.click(option);
-        expect(option).toHaveAttribute('aria-checked', 'false');
+        expect(option).toHaveAttribute('aria-pressed', 'false');
 
         const input = screen.getByRole('textbox', { name: '输入你的回答...' });
         fireEvent.change(input, { target: { value: '累计，含退款' } });
@@ -293,9 +293,39 @@ describe('ChatArea clarification', () => {
         await waitFor(() => expect(answerClarificationViaRuntime).toHaveBeenCalledWith('c-1', '累计，含退款', 'session-1'));
     });
 
+    it('supports roving tabIndex, vertical arrow-key navigation, and click-to-deselect on clarification options', async () => {
+        renderChat();
+        const group = await screen.findByRole('group', { name: '候选回答' });
+        expect(group).toHaveAttribute('data-orientation', 'vertical');
+
+        const firstOption = screen.getByRole('button', { name: '累计' });
+        const secondOption = screen.getByRole('button', { name: '当月' });
+
+        expect(firstOption).toHaveAttribute('aria-pressed', 'false');
+        expect(secondOption).toHaveAttribute('aria-pressed', 'false');
+        expect(firstOption).toHaveAttribute('tabindex', '0');
+        expect(secondOption).toHaveAttribute('tabindex', '-1');
+
+        firstOption.focus();
+        fireEvent.keyDown(firstOption, { key: 'ArrowDown' });
+        await waitFor(() => expect(secondOption).toHaveFocus());
+        expect(secondOption).toHaveAttribute('tabindex', '0');
+        expect(firstOption).toHaveAttribute('tabindex', '-1');
+
+        fireEvent.keyDown(secondOption, { key: 'ArrowUp' });
+        await waitFor(() => expect(firstOption).toHaveFocus());
+        expect(firstOption).toHaveAttribute('tabindex', '0');
+        expect(secondOption).toHaveAttribute('tabindex', '-1');
+
+        fireEvent.click(firstOption);
+        expect(firstOption).toHaveAttribute('aria-pressed', 'true');
+        fireEvent.click(firstOption);
+        expect(firstOption).toHaveAttribute('aria-pressed', 'false');
+    });
+
     it('sends the answer without adding it to the conversation', async () => {
         renderChat();
-        fireEvent.click(await screen.findByRole('radio', { name: '当月' }));
+        fireEvent.click(await screen.findByRole('button', { name: '当月' }));
         fireEvent.click(screen.getByRole('button', { name: '提交' }));
         await waitFor(() => expect(answerClarificationViaRuntime).toHaveBeenCalledWith('c-1', '当月', 'session-1'));
         expect(document.querySelectorAll('[data-message-role="user"]')).toHaveLength(1);
@@ -303,7 +333,7 @@ describe('ChatArea clarification', () => {
 
     it('closes the card once the answer is sent, while the run goes on', async () => {
         renderChat();
-        fireEvent.click(await screen.findByRole('radio', { name: '累计' }));
+        fireEvent.click(await screen.findByRole('button', { name: '累计' }));
         fireEvent.click(screen.getByRole('button', { name: '提交' }));
         await waitFor(() => expect(screen.queryByText('按哪个口径统计？')).toBeNull());
         emit({ type: 'agent.message_started', messageId: 'm-after' });
