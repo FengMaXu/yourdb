@@ -9,7 +9,7 @@ const SHARED = [
     '[&_h1]:border-b [&_h1]:border-border [&_h1]:pb-[0.5em] [&_h1]:text-2xl',
     '[&_h2]:border-b [&_h2]:border-border [&_h2]:pb-[0.4em] [&_h2]:text-xl',
     '[&_h3]:text-[1.1rem]',
-    '[&_code]:rounded-[5px] [&_code]:bg-[var(--bubble-bg)] [&_code]:px-1.5 [&_code]:py-0.5 [&_code]:font-[family-name:var(--font-code)] [&_code]:text-[0.84em] [&_code]:font-medium [&_code]:text-body-strong',
+    '[&_code]:rounded-sm [&_code]:bg-[var(--bubble-bg)] [&_code]:px-1.5 [&_code]:py-0.5 [&_code]:font-[family-name:var(--font-code)] [&_code]:text-[0.84em] [&_code]:font-medium [&_code]:text-body-strong',
     '[&_pre]:mb-[1em] [&_pre]:overflow-x-auto [&_pre]:rounded-lg [&_pre]:bg-foreground [&_pre]:p-4 [&_pre]:text-muted',
     '[&_pre_code]:bg-transparent [&_pre_code]:p-0 [&_pre_code]:font-normal [&_pre_code]:text-inherit',
     '[&_blockquote]:mb-[1em] [&_blockquote]:border-l-4 [&_blockquote]:border-border-strong [&_blockquote]:pl-[1em] [&_blockquote]:text-body',

@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
   InMemoryAnswering,
-  InMemoryAnsweringStore,
-  InMemoryResultStore,
   type BusinessContext,
 } from "./public.js";
+import { InMemoryAnsweringStore, InMemoryResultStore } from "./storage.js";
+import { renderAnsweringText } from "../tools/answering.js";
 
 const context = (invocationId: string): BusinessContext => ({
   principal: { id: "user-1" },
@@ -34,7 +34,7 @@ const shared = {
 
 const own = {
   "measure.formula": { op: "count", of: "orders" },
-  "measure.countGrain": "one row per order",
+  "measure.countGrain": { grain: "row", note: "one row per order" },
   grouping: "n/a",
   selection: "n/a",
   output: { rowMode: "scalar", rowCount: 1 },
@@ -97,7 +97,9 @@ describe("Report Task", () => {
     const changed = await revise(answering, parent.taskId, "parent-2", { "population.time": { value: { expression: "2017", boundary: "inclusive" }, reason: "the report covers 2017" } });
     // The change itself names the chart query that must rebind, and the refused query says how.
     expect(changed.staleChartQueries).toEqual([child.taskId]);
-    await expect(result(answering, child.taskId, child.revisionId, "stale")).rejects.toMatchObject({ code: "PARENT_REVISION_STALE", message: expect.stringContaining(`"taskId": "${child.taskId}", "rebind": true`) });
+    await expect(result(answering, child.taskId, child.revisionId, "stale")).rejects.toMatchObject({ code: "PARENT_REVISION_STALE", details: { action: "rebind", taskId: child.taskId } });
+    const stale = await result(answering, child.taskId, child.revisionId, "stale-again").catch((error: Error) => error);
+    expect(renderAnsweringText((stale as Error).message)).toContain(`"taskId": "${child.taskId}", "rebind": true`);
     await expect(answering.execute({ kind: "exploration", taskId: child.taskId, sql: "SELECT 1" }, context("explore"))).resolves.toMatchObject({ kind: "exploration" });
 
     const rebound = await revise(answering, child.taskId, "rebind", {}, { rebind: true });
@@ -169,7 +171,7 @@ describe("Report Task", () => {
     const answering = service();
     const parent = await report(answering, {
       ...shared,
-      "measures.negative_rate": { formula: { op: "ratio", numerator: "1-2 星订单数", denominator: "有评价订单数" }, denominator: "有评价的订单", countGrain: "按订单" },
+      "measures.negative_rate": { formula: { op: "ratio", numerator: "1-2 星订单数", denominator: "有评价订单数" }, denominator: "有评价的订单", countGrain: { grain: "row", note: "按订单" } },
       "measures.late_rate": { formula: { op: "ratio", numerator: "超期送达订单", denominator: "已送达订单" } },
     });
     const { "measure.formula": _formula, "measure.countGrain": _grain, ...rest } = own;
