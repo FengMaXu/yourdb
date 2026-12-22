@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { MARKDOWN_DOCUMENT } from './markdown-styles';
 import {
     Bot,
-    Cable,
     Check,
     Database,
     Edit3,
@@ -15,16 +14,14 @@ import {
     ListChecks,
     LogOut,
     MessageSquare,
-    Monitor,
     PanelLeft,
     Plus,
-    Puzzle,
     Save,
     Settings,
+    SlidersVertical,
     SquareCheck,
     Trash2,
     User,
-    Workflow,
     X,
 } from 'lucide-react';
 import { toast as notify } from 'sonner';
@@ -44,7 +41,6 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { CHAT_VIEW, type WorkspaceView } from './workspace-view';
-import type { PluginsTab } from './PluginsPanel';
 import type { SettingsSection } from './SettingsPanel';
 
 interface SidebarProps {
@@ -63,8 +59,8 @@ interface SidebarProps {
 const SETTINGS_SECTIONS: { id: SettingsSection; icon: React.FC<{ size?: number }> }[] = [
     { id: 'model', icon: Bot },
     { id: 'database', icon: Database },
-    { id: 'environment', icon: Monitor },
     { id: 'channels', icon: MessageSquare },
+    { id: 'advanced', icon: SlidersVertical },
 ];
 
 interface KnowledgeFileNode {
@@ -129,8 +125,7 @@ const Sidebar: React.FC<SidebarProps> = ({ activeView, onNavigate, collapsed = f
     const [newKnowledgePath, setNewKnowledgePath] = useState('doc/');
     const [pendingDelete, setPendingDelete] = useState<{ kind: 'task' | 'session'; id: string; name: string } | null>(null);
     const [knowledgeExpanded, setKnowledgeExpanded] = useState(false);
-    const [pluginsExpanded, setPluginsExpanded] = useState(false);
-    const [settingsExpanded, setSettingsExpanded] = useState(false);
+    const [settingsExpanded, setSettingsExpanded] = useState(activeView.kind === 'settings');
     const [knowledgeFiles, setKnowledgeFiles] = useState<KnowledgeFile[]>([]);
     const [loadingKnowledge, setLoadingKnowledge] = useState(false);
     const [knowledgeExpandedPaths, setKnowledgeExpandedPaths] = useState<Set<string>>(new Set(['doc']));
@@ -183,21 +178,32 @@ const Sidebar: React.FC<SidebarProps> = ({ activeView, onNavigate, collapsed = f
     }, [currentTask?.id]);
 
 
-    const toggleExclusiveSection = (section: 'tasks' | 'knowledge' | 'plugins') => {
+    useEffect(() => {
+        if (activeView.kind === 'settings') {
+            setSettingsExpanded(true);
+            setTasksExpanded(false);
+            setKnowledgeExpanded(false);
+        }
+    }, [activeView.kind]);
+
+    const toggleExclusiveSection = (section: 'tasks' | 'knowledge') => {
         // From the icon rail, a section icon expands the sidebar straight into that section.
         const open = (current: boolean) => (collapsed ? true : !current);
         if (collapsed) onExpand?.();
         setTasksExpanded(section === 'tasks' ? open(tasksExpanded) : false);
         setKnowledgeExpanded(section === 'knowledge' ? open(knowledgeExpanded) : false);
-        setPluginsExpanded(section === 'plugins' ? open(pluginsExpanded) : false);
     };
 
     const toggleSettings = () => {
+        const nextExpanded = collapsed ? true : !settingsExpanded;
         if (collapsed) onExpand?.();
-        setSettingsExpanded((current) => (collapsed ? true : !current));
+        setSettingsExpanded(nextExpanded);
+        if (nextExpanded) {
+            setTasksExpanded(false);
+            setKnowledgeExpanded(false);
+        }
     };
 
-    const isPluginsView = (tab: PluginsTab) => activeView.kind === 'plugins' && activeView.tab === tab;
     const isSettingsView = (section: SettingsSection) => activeView.kind === 'settings' && activeView.section === section;
 
     const toggleTask = (taskId: string) => {
@@ -209,8 +215,11 @@ const Sidebar: React.FC<SidebarProps> = ({ activeView, onNavigate, collapsed = f
         });
     };
 
-    const commitTaskName = (taskId: string) => {
+    const commitTaskName = (taskId: string, singleSessionId?: string) => {
         updateTaskName(taskId, editTaskName);
+        if (singleSessionId) {
+            updateSessionName(singleSessionId, editTaskName);
+        }
         setEditingTaskId(null);
     };
 
@@ -340,6 +349,18 @@ const Sidebar: React.FC<SidebarProps> = ({ activeView, onNavigate, collapsed = f
             if (parent) parent.children.push(node);
             else roots.push(node);
         });
+
+        // Collapse the single-root doc/ folder when all knowledge files share that prefix.
+        if (roots.length === 1 && roots[0].item.type === 'directory' && roots[0].item.name === 'doc') {
+            const adjustLevels = (nodes: KnowledgeFileNode[], delta: number): KnowledgeFileNode[] =>
+                nodes.map((node) => ({
+                    ...node,
+                    level: Math.max(0, node.level + delta),
+                    children: adjustLevels(node.children, delta),
+                }));
+            return adjustLevels(roots[0].children, -1);
+        }
+
         return roots;
     };
 
@@ -354,7 +375,6 @@ const Sidebar: React.FC<SidebarProps> = ({ activeView, onNavigate, collapsed = f
                     depth={level}
                     icon={isDirectory ? <Folder size={15} /> : <FileText size={15} />}
                     label={item.knowledgeId ? (item.title ?? item.name) : item.name}
-                    secondary={item.readOnly ? `${item.knowledgeId} · ${t('common.knowledgeBuiltin')}` : item.hasContent === false ? `${item.knowledgeId} · ${t('common.knowledgePlaceholder')}` : item.knowledgeId}
                     title={isDirectory ? item.path : [knowledgeLabel(item, t), item.description, item.path, item.readOnly ? t('common.knowledgeBuiltinHint') : item.hasContent === false ? t('common.knowledgePlaceholderHint') : ''].filter(Boolean).join('\n')}
                     expanded={hasChildren ? expanded : undefined}
                     active={!isDirectory && editorOpen && selectedFile?.path === item.path}
@@ -417,6 +437,7 @@ const Sidebar: React.FC<SidebarProps> = ({ activeView, onNavigate, collapsed = f
                             icon={<ListChecks className="shrink-0" size={18} />}
                             label={t('sidebar.currentTask')}
                             expanded={tasksExpanded}
+                            active={activeView.kind === 'chat'}
                             onToggle={() => toggleExclusiveSection('tasks')}
                         />
                         {!collapsed && tasksExpanded && (
@@ -425,6 +446,64 @@ const Sidebar: React.FC<SidebarProps> = ({ activeView, onNavigate, collapsed = f
                                     const expanded = expandedTaskIds.has(task.id);
                                     const editing = editingTaskId === task.id;
                                     const taskSessions = sessions.filter((session) => session.taskId === task.id);
+
+                                    // Flatten single-session tasks into a single conversation row.
+                                    if (taskSessions.length === 1) {
+                                        const singleSession = taskSessions[0];
+                                        const flatLabel = singleSession.name || task.name;
+                                        return (
+                                            <TreeRow
+                                                key={task.id}
+                                                depth={0}
+                                                icon={<MessageSquare size={15} />}
+                                                label={flatLabel}
+                                                title={flatLabel}
+                                                active={activeView.kind === 'chat' && currentSession?.id === singleSession.id}
+                                                onSelect={() => {
+                                                    switchSession(singleSession.id);
+                                                    onNavigate(CHAT_VIEW);
+                                                    onCloseMobile?.();
+                                                }}
+                                                editor={editing ? (
+                                                    <input
+                                                        className="mr-[30px] h-6 min-w-0 flex-auto rounded-md border border-border bg-[var(--frame-surface)] px-1.5 text-[0.82rem] text-foreground outline-none focus:border-[rgba(194,65,12,0.45)]"
+                                                        value={editTaskName}
+                                                        onChange={(event) => setEditTaskName(event.target.value)}
+                                                        onKeyDown={(event) => {
+                                                            if (event.key === 'Enter') commitTaskName(task.id, singleSession.id);
+                                                            if (event.key === 'Escape') setEditingTaskId(null);
+                                                        }}
+                                                        onBlur={() => commitTaskName(task.id, singleSession.id)}
+                                                        autoFocus
+                                                        aria-label={flatLabel}
+                                                    />
+                                                ) : undefined}
+                                                actions={editing ? (
+                                                    <TreeAction label={t('common.save')} onClick={() => commitTaskName(task.id, singleSession.id)} preventBlur>
+                                                        <Check size={14} aria-hidden="true" />
+                                                    </TreeAction>
+                                                ) : (
+                                                    <>
+                                                        <TreeAction label={t('session.create')} onClick={() => {
+                                                            setExpandedTaskIds((prev) => new Set(prev).add(task.id));
+                                                            createSession(task.id);
+                                                            onNavigate(CHAT_VIEW);
+                                                            onCloseMobile?.();
+                                                        }}>
+                                                            <Plus size={14} aria-hidden="true" />
+                                                        </TreeAction>
+                                                        <TreeAction label={t('common.edit')} onClick={() => { setEditTaskName(flatLabel); setEditingTaskId(task.id); }}>
+                                                            <Edit3 size={14} aria-hidden="true" />
+                                                        </TreeAction>
+                                                        <TreeAction label={t('common.delete')} tone="danger" onClick={() => setPendingDelete({ kind: 'task', id: task.id, name: flatLabel })}>
+                                                            <Trash2 size={14} aria-hidden="true" />
+                                                        </TreeAction>
+                                                    </>
+                                                )}
+                                            />
+                                        );
+                                    }
+
                                     return (
                                         <React.Fragment key={task.id}>
                                             <TreeRow
@@ -571,19 +650,6 @@ const Sidebar: React.FC<SidebarProps> = ({ activeView, onNavigate, collapsed = f
                                 ) : knowledgeFileTree.map(renderKnowledgeNode)}
                             </div>
                         )}
-
-                        <SectionHeader
-                            icon={<Puzzle className="shrink-0" size={18} />}
-                            label={t('sidebar.plugins')}
-                            expanded={pluginsExpanded}
-                            onToggle={() => toggleExclusiveSection('plugins')}
-                        />
-                        {!collapsed && pluginsExpanded && (
-                            <div className={TREE}>
-                                <TreeRow depth={0} icon={<Cable size={15} />} label={t('sidebar.integrations')} title={t('sidebar.integrationsTooltip')} active={isPluginsView('MCP')} onSelect={() => { onNavigate({ kind: 'plugins', tab: 'MCP' }); onCloseMobile?.(); }} />
-                                <TreeRow depth={0} icon={<Workflow size={15} />} label={t('sidebar.workflows')} title={t('sidebar.workflowsTooltip')} active={isPluginsView('Skills')} onSelect={() => { onNavigate({ kind: 'plugins', tab: 'Skills' }); onCloseMobile?.(); }} />
-                            </div>
-                        )}
                     </div>
                 </div>
 
@@ -598,7 +664,7 @@ const Sidebar: React.FC<SidebarProps> = ({ activeView, onNavigate, collapsed = f
                     </button>
                     <button
                         type="button"
-                        className={cn(NAV_ITEM, FOOTER_ITEM, settingsExpanded && NAV_EXPANDED)}
+                        className={cn(NAV_ITEM, FOOTER_ITEM, activeView.kind === 'settings' && NAV_EXPANDED)}
                         onClick={toggleSettings}
                         aria-expanded={settingsExpanded}
                         title={t('sidebar.settings')}

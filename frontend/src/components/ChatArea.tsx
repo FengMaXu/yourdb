@@ -239,7 +239,7 @@ const formatBusinessToolLabel = (tool: ToolCallState, language: Language): strin
         const tasks = Array.isArray(args?.tasks) ? args.tasks : [];
         const keys = tasks.map((item: any) => item?.key).filter((k: unknown): k is string => typeof k === 'string' && k.trim().length > 0);
         const reviewerOnly = tasks.length > 0 && tasks.every((item: any) => item?.role === 'reviewer');
-        const keySuffix = keys.length > 0 ? tr('chat.tool.parens').replace('{content}', keys.join(tr('chat.tool.listSep'))) : '';
+        const keySuffix = keys.length > 0 ? tr('chat.tool.parens').replace('{content}', () => keys.join(tr('chat.tool.listSep'))) : '';
         const key = reviewerOnly
             ? (done ? 'chat.tool.subagent.review.done' : 'chat.tool.subagent.review.running')
             : (done ? 'chat.tool.subagent.collect.done' : 'chat.tool.subagent.collect.running');
@@ -330,8 +330,8 @@ const formatBusinessToolLabel = (tool: ToolCallState, language: Language): strin
                             ? tr('chat.tool.widget.fileLink')
                             : tr('chat.tool.widget.default');
         return tr(done ? 'chat.tool.widget.done' : 'chat.tool.widget.running')
-            .replace('{kind}', kindLabel)
-            .replace('{title}', title ? `${colon}${title}` : '');
+            .replace('{kind}', () => kindLabel)
+            .replace('{title}', () => (title ? `${colon}${title}` : ''));
     }
     return null;
 };
@@ -345,7 +345,8 @@ export const getToolHintLabel = (tool: ToolCallState, t: (key: string) => string
             ? tool.details as { nativeSkill?: unknown }
             : undefined;
         if (typeof details?.nativeSkill === 'string' && details.nativeSkill.trim()) {
-            return t('chat.skillLoaded').replace('{name}', details.nativeSkill);
+            const nativeSkill = details.nativeSkill;
+            return t('chat.skillLoaded').replace('{name}', () => nativeSkill);
         }
     }
     const businessLabel = formatBusinessToolLabel(tool, language);
@@ -353,10 +354,10 @@ export const getToolHintLabel = (tool: ToolCallState, t: (key: string) => string
         return businessLabel;
     }
     const key = tool.status === 'done' ? 'chat.toolCompleted' : tool.status === 'error' ? 'chat.toolFailed' : 'chat.toolCalling';
-    return t(key).replace('{name}', tool.name);
+    return t(key).replace('{name}', () => tool.name);
 };
 
-const getSkillHintLabel = (skill: SkillActivation, t: (key: string) => string) => t('chat.skillActivated').replace('{name}', skill.name);
+const getSkillHintLabel = (skill: SkillActivation, t: (key: string) => string) => t('chat.skillActivated').replace('{name}', () => skill.name);
 
 
 interface ActiveChatAreaProps extends ChatAreaProps {
@@ -415,6 +416,8 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
     const pendingAgentMessageIdRef = useRef<string | null>(null);
     const agentBufferRef = useRef<Record<string, AgentMessage>>({});
     const onUpdateToolsRef = useRef(onUpdateTools);
+    const tRef = useRef(t);
+    const handleSendRef = useRef<(overrideContent?: string, retry?: { attachments: string[] }) => Promise<void>>(async () => {});
     const messagesEndRef = useRef<HTMLDivElement>(null);
     const chatContainerRef = useRef<HTMLDivElement>(null);
     const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -426,6 +429,10 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
     useEffect(() => {
         onUpdateToolsRef.current = onUpdateTools;
     }, [onUpdateTools]);
+
+    useEffect(() => {
+        tRef.current = t;
+    }, [t]);
 
     /** Replace the rendered conversation with a server snapshot and rebuild the live buffers from it. */
     const replaceWithSnapshot = useCallback((snapshot: SessionSnapshotMessage[]) => {
@@ -575,23 +582,24 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
     // 监听 iframe 的 postMessage 事件（用于 HTML 看板下钻）
     useEffect(() => {
         const handleMessage = (event: MessageEvent) => {
-            const { type, dimension, value, chartTitle, targetLevel } = event.data;
+            if (!event.data || typeof event.data !== 'object') return;
+            const { type, dimension, value, chartTitle, targetLevel } = event.data as Record<string, unknown>;
 
             if (type === 'drill_down') {
-                const drillMessage = t('chat.drillDownPrompt')
-                    .replace('{chartTitle}', String(chartTitle ?? ''))
-                    .replace('{value}', String(value ?? ''))
-                    .replace('{dimension}', String(dimension ?? ''));
+                const drillMessage = tRef.current('chat.drillDownPrompt')
+                    .replace('{chartTitle}', () => String(chartTitle ?? ''))
+                    .replace('{value}', () => String(value ?? ''))
+                    .replace('{dimension}', () => String(dimension ?? ''));
                 setInputValue(drillMessage);
                 setTimeout(() => {
-                    void handleSend(drillMessage);
+                    void handleSendRef.current(drillMessage);
                 }, 100);
             } else if (type === 'navigate_back') {
-                const backMessage = t('chat.navigateBackPrompt')
-                    .replace('{targetLevel}', String(targetLevel ?? ''));
+                const backMessage = tRef.current('chat.navigateBackPrompt')
+                    .replace('{targetLevel}', () => String(targetLevel ?? ''));
                 setInputValue(backMessage);
                 setTimeout(() => {
-                    void handleSend(backMessage);
+                    void handleSendRef.current(backMessage);
                 }, 100);
             }
         };
@@ -739,6 +747,10 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
         followRun(currentSession.id, (onEvent, onError, onFinish, sessionId, stream) => sendChatViaRuntime(content, onEvent, onError, onFinish, sessionId, stream, attachments));
     };
 
+    useEffect(() => {
+        handleSendRef.current = handleSend;
+    });
+
     /**
      * Streams one run into the conversation: a new prompt, or a run that was
      * already running when the session was opened. `lostEvents` means the
@@ -824,7 +836,7 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
                     }
                     const targetMessage = ensureBufferedAgentMessage(targetId);
                     targetMessage.retryNotice = t('chat.retryNotice')
-                        .replace('{operation}', event.operation)
+                        .replace('{operation}', () => event.operation)
                         .replace('{attempt}', String(event.attempt))
                         .replace('{max}', String(event.max_attempts))
                         .replace('{delay}', String(event.delay_seconds));
@@ -1268,10 +1280,19 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
                         />
                     </span>
                     <span className="shrink-0 font-bold tracking-[-0.02em] whitespace-nowrap text-foreground">{t('chat.breadcrumbRoot')}</span>
-                    <span className="mx-1 shrink-0 text-border-strong">/</span>
-                    <span className="max-w-[180px] truncate text-body max-[480px]:max-w-[76px]">{currentTask.name}</span>
-                    <span className="mx-1 shrink-0 text-border-strong">/</span>
-                    <span className="max-w-[340px] min-w-0 shrink truncate font-medium max-[480px]:max-w-[76px]">{currentSession.name}</span>
+                    {currentTask.name === currentSession.name ? (
+                        <>
+                            <span className="mx-1 shrink-0 text-border-strong">/</span>
+                            <span className="max-w-[340px] min-w-0 shrink truncate font-medium max-[480px]:max-w-[140px]">{currentSession.name}</span>
+                        </>
+                    ) : (
+                        <>
+                            <span className="mx-1 shrink-0 text-border-strong">/</span>
+                            <span className="max-w-[180px] truncate text-body max-[480px]:max-w-[76px]">{currentTask.name}</span>
+                            <span className="mx-1 shrink-0 text-border-strong">/</span>
+                            <span className="max-w-[340px] min-w-0 shrink truncate font-medium max-[480px]:max-w-[76px]">{currentSession.name}</span>
+                        </>
+                    )}
                 </div>
 
                 <div className="flex shrink-0 items-center gap-2">
@@ -1279,7 +1300,7 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
                         <button
                             type="button"
                             onClick={() => readiness.openSettings('database')}
-                            aria-label={t('chat.activeDatabaseAria').replace('{name}', activeDatabaseLabel)}
+                            aria-label={t('chat.activeDatabaseAria').replace('{name}', () => activeDatabaseLabel)}
                             title={activeDatabaseLabel}
                             className="inline-flex h-7 max-w-[200px] shrink-0 cursor-pointer items-center gap-1.5 rounded-full border border-border bg-paper px-2.5 text-[0.76rem] font-medium text-body transition-colors hover:border-border-strong hover:bg-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand max-[480px]:max-w-[120px]"
                         >
@@ -1482,8 +1503,8 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
                                     type="button"
                                     className="grid size-[18px] shrink-0 cursor-pointer place-items-center rounded-[5px] border-0 bg-transparent text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
                                     onClick={() => setAttachedFiles(attachedFiles.filter((item) => item !== file))}
-                                    aria-label={t('chat.removeAttachment').replace('{name}', file)}
-                                    title={t('chat.removeAttachment').replace('{name}', file)}
+                                    aria-label={t('chat.removeAttachment').replace('{name}', () => file)}
+                                    title={t('chat.removeAttachment').replace('{name}', () => file)}
                                 >
                                     <X size={12} />
                                 </button>
