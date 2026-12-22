@@ -499,12 +499,12 @@ const GlobalPreviewModal: React.FC = () => {
     return (
         <div className="pointer-events-none fixed inset-0 z-[2200] p-0 min-[721px]:p-6" role="dialog" aria-modal="false" aria-label={title || t('preview.title')}>
             <div
-                className="pointer-events-auto fixed inset-0 bg-[rgba(28,25,23,0.32)] backdrop-blur-[3px]"
+                className="pointer-events-auto fixed inset-0 bg-overlay-subtle backdrop-blur-[3px]"
                 aria-hidden="true"
                 onClick={closePreview}
             />
             <section
-                className="pointer-events-auto fixed inset-0 z-[1] flex h-screen w-screen animate-rise-sm [animation-duration:220ms] flex-col overflow-hidden rounded-none border border-border bg-white shadow-[0_34px_90px_-42px_rgba(28,25,23,0.78)] motion-reduce:animate-none min-[721px]:inset-auto min-[721px]:h-auto min-[721px]:min-h-[420px] min-[721px]:w-auto min-[721px]:rounded-2xl"
+                className="pointer-events-auto fixed inset-0 z-[1] flex h-screen w-screen animate-rise-sm [animation-duration:220ms] flex-col overflow-hidden rounded-none border border-border bg-white shadow-[0_34px_90px_-42px_rgba(28,25,23,0.78)] motion-reduce:animate-none min-[721px]:inset-auto min-[721px]:h-auto min-[721px]:min-h-[420px] min-[721px]:w-auto min-[721px]:rounded-xl"
                 style={narrow ? undefined : { width: rect.width, height: rect.height, left: rect.left, top: rect.top }}
             >
                 <header
@@ -546,7 +546,7 @@ const GlobalPreviewModal: React.FC = () => {
                 </div>
                 {!narrow && (
                     <div
-                        className="absolute right-0 bottom-0 size-[22px] cursor-nwse-resize touch-none after:absolute after:right-1.5 after:bottom-1.5 after:size-2.5 after:border-r-2 after:border-b-2 after:border-[rgba(87,83,78,0.52)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+                        className="absolute right-0 bottom-0 size-[22px] cursor-nwse-resize touch-none after:absolute after:right-1.5 after:bottom-1.5 after:size-2.5 after:border-r-2 after:border-b-2 after:border-body/52 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
                         role="button"
                         tabIndex={0}
                         aria-label={t('preview.resize')}

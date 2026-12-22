@@ -5,6 +5,7 @@ import { Loader2, Plus, QrCode, Trash2 } from 'lucide-react';
 import QRCode from 'qrcode';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
+import { Switch } from '@/components/ui/switch';
 import {
     configureChannelViaRuntime,
     createChannelBindCodeViaRuntime,
@@ -151,7 +152,7 @@ const LinkAccount: React.FC = () => {
     const seconds = link ? Math.max(0, Math.round((link.expiresAt - now) / 1000)) : 0;
     return (
         <Row title="用另一个 IM 账号使用" desc="扫码的人已自动绑定，不需要这一步。想用另一个账号使用时，在与机器人的私聊里发送绑定码。绑定任何人都等于让他能查询本应用的数据。">
-            <button type="button" className={UI.btn} onClick={() => { void issue(); }}>{link ? '重新获取' : '获取绑定码'}</button>
+            <Button type="button" variant="outline" onClick={() => { void issue(); }}>{link ? '重新获取' : '获取绑定码'}</Button>
             {(link || failed) && (
                 <div className="basis-full max-[720px]:basis-auto">
                     {link && seconds > 0 && (
@@ -188,7 +189,7 @@ const AccessList: React.FC<{ channelId: string; access: ChannelAccessView | unde
     return (
         <Panel label="授权名单">
             <Row title="授权名单" desc="扫码的人可以直接使用。其他人给机器人发消息时，会向账号成员申请；账号成员可以审批，访客只能使用。重新扫码或删除机器人后，名单会清空。">
-                <button type="button" className={UI.btn} onClick={() => { void apply(listChannelAccessViaRuntime); }}>刷新</button>
+                <Button type="button" variant="outline" onClick={() => { void apply(listChannelAccessViaRuntime); }}>刷新</Button>
             </Row>
             <div className="grid gap-4 border-t border-border px-5 py-4">
                 {!access ? <Loader2 size={20} className="animate-spin" /> : (
@@ -203,9 +204,9 @@ const AccessList: React.FC<{ channelId: string; access: ChannelAccessView | unde
                                                 <div>{shortId(request.requester.externalUserId)} · {request.audience === 'group' ? '群聊' : '私聊'} · {when(request.at)}</div>
                                                 {request.text && <div className="mt-1 break-all text-muted-foreground">“{request.text}”</div>}
                                             </div>
-                                            <button
+                                            <Button
                                                 type="button"
-                                                className={cn(UI.btn, UI.btnPrimary, UI.btnSm)}
+                                                size="sm"
                                                 onClick={() => setPendingAction({
                                                     title: '确认允许访问',
                                                     description: '允许后，对方能查询本应用可以访问的全部数据。确定允许？',
@@ -214,8 +215,8 @@ const AccessList: React.FC<{ channelId: string; access: ChannelAccessView | unde
                                                 })}
                                             >
                                                 允许
-                                            </button>
-                                            <button type="button" className={cn(UI.btn, UI.btnSm)} onClick={() => { void apply(() => decideChannelAccessViaRuntime(request.id, 'deny')); }}>拒绝</button>
+                                            </Button>
+                                            <Button type="button" variant="outline" size="sm" onClick={() => { void apply(() => decideChannelAccessViaRuntime(request.id, 'deny')); }}>拒绝</Button>
                                         </div>
                                     ))}
                                 </div>
@@ -233,9 +234,11 @@ const AccessList: React.FC<{ channelId: string; access: ChannelAccessView | unde
                                                 <td><span className={UI.pill}>{member.role === 'account' ? '账号成员' : '访客'}</span></td>
                                                 <td>{when(member.since)}</td>
                                                 <td className={UI.tableAction}>
-                                                    <button
+                                                    <Button
                                                         type="button"
-                                                        className={cn(UI.btn, UI.btnQuiet, UI.btnDanger, UI.btnSm)}
+                                                        variant="ghost"
+                                                        size="sm"
+                                                        className="text-destructive hover:border-destructive-border hover:bg-destructive-soft hover:text-destructive"
                                                         onClick={() => setPendingAction({
                                                             title: '确认撤销权限',
                                                             description: '撤销后，对方再发消息需要重新申请。确定撤销？',
@@ -245,7 +248,7 @@ const AccessList: React.FC<{ channelId: string; access: ChannelAccessView | unde
                                                         })}
                                                     >
                                                         撤销
-                                                    </button>
+                                                    </Button>
                                                 </td>
                                             </tr>
                                         ))}
@@ -258,7 +261,7 @@ const AccessList: React.FC<{ channelId: string; access: ChannelAccessView | unde
                 )}
             </div>
             <Dialog open={pendingAction !== null} onOpenChange={(open) => { if (!open) setPendingAction(null); }}>
-                <DialogContent overlayClassName="z-[2000] bg-[rgba(31,22,12,0.42)] backdrop-blur-[4px] motion-reduce:animate-none" className="z-[2000] sm:max-w-md">
+                <DialogContent overlayClassName="z-[2000] bg-overlay backdrop-blur-[4px] motion-reduce:animate-none" className="z-[2000] sm:max-w-md">
                     {pendingAction && (
                         <>
                             <DialogHeader>
@@ -350,15 +353,12 @@ const BotDetail: React.FC<{
                     </p>
                 </div>
                 {settings && (
-                    <button
-                        type="button"
-                        role="switch"
-                        aria-checked={settings.enabled}
+                    <Switch
+                        checked={settings.enabled}
                         aria-label={settings.enabled ? '停用机器人' : '启用机器人'}
                         title={settings.enabled ? '停用机器人' : '启用机器人'}
-                        className={UI.switch}
                         disabled={busy}
-                        onClick={() => onConfigure({ enabled: !settings.enabled })}
+                        onCheckedChange={(checked) => onConfigure({ enabled: checked })}
                     />
                 )}
             </div>
@@ -370,10 +370,10 @@ const BotDetail: React.FC<{
                         {channel.state === 'paused' && <span className={UI.pill} data-tone="idle">已停用</span>}
                         {channel.state === 'failed' && <span className={UI.pill} data-tone="error">连接失败</span>}
                         {channel.provisionable && (
-                            <button type="button" className={UI.btn} disabled={busy} onClick={onRescan}>
-                                {busy ? <Loader2 size={15} className="animate-spin" /> : <QrCode size={15} aria-hidden="true" />}
+                            <Button type="button" variant="outline" disabled={busy} busy={busy} onClick={onRescan}>
+                                {!busy && <QrCode size={15} aria-hidden="true" />}
                                 重新扫码
-                            </button>
+                            </Button>
                         )}
                     </div>
                 </Row>
@@ -396,7 +396,7 @@ const BotDetail: React.FC<{
                     <Row title="回复详细度" desc={detail.hint}>
                         <select
                             aria-label="回复详细度"
-                            className={cn(UI.input, UI.select, 'w-[180px] max-[720px]:w-full')}
+                            className={cn(UI.select, 'w-[180px] max-[720px]:w-full')}
                             value={settings.replyDetail}
                             disabled={busy}
                             onChange={(event) => onConfigure({ replyDetail: event.target.value as ReplyDetailView })}
@@ -422,10 +422,10 @@ const BotDetail: React.FC<{
 
             <Panel label="删除机器人">
                 <Row title="删除机器人" desc="删除凭据并清空授权名单。之后要用，需要重新扫码。">
-                    <button type="button" className={cn(UI.btn, 'border-destructive-border bg-destructive-soft text-destructive enabled:hover:border-destructive-border enabled:hover:bg-destructive-soft')} disabled={busy} onClick={onDelete}>
+                    <Button type="button" variant="destructive" disabled={busy} onClick={onDelete}>
                         <Trash2 size={15} aria-hidden="true" />
                         删除机器人
-                    </button>
+                    </Button>
                 </Row>
             </Panel>
         </div>
@@ -498,15 +498,16 @@ const ChannelsSettings: React.FC = () => {
             <p className={UI.lead}>把飞书、微信接入数据智能体：在手机上直接提问，接收查询结果和看板。</p>
             <div className="grid grid-cols-[248px_minmax(0,1fr)] items-start gap-4 max-[900px]:grid-cols-1">
                 <nav aria-label="机器人列表" className="grid gap-1.5 rounded-xl border border-border bg-paper p-2">
-                    <button
+                    <Button
                         type="button"
-                        className={cn(UI.btn, 'w-full justify-start', !current && 'border-border-strong bg-white')}
+                        variant="outline"
+                        className={cn('w-full justify-start', !current && 'border-border-strong bg-white')}
                         aria-current={!current ? 'page' : undefined}
                         onClick={() => setSelected('new')}
                     >
                         <Plus size={15} aria-hidden="true" />
                         新建机器人
-                    </button>
+                    </Button>
                     {bots.length === 0 && <p className="m-0 px-2.5 py-3 text-[0.8rem] leading-[1.6] text-muted-foreground">还没有机器人。</p>}
                     {bots.map((bot) => {
                         const active = current?.id === bot.id;
@@ -559,7 +560,7 @@ const ChannelsSettings: React.FC = () => {
                 </div>
             </div>
             <Dialog open={pendingDeleteChannel !== null} onOpenChange={(open) => { if (!open) setPendingDeleteChannel(null); }}>
-                <DialogContent overlayClassName="z-[2000] bg-[rgba(31,22,12,0.42)] backdrop-blur-[4px] motion-reduce:animate-none" className="z-[2000] sm:max-w-md">
+                <DialogContent overlayClassName="z-[2000] bg-overlay backdrop-blur-[4px] motion-reduce:animate-none" className="z-[2000] sm:max-w-md">
                     {pendingDeleteChannel && (
                         <>
                             <DialogHeader>

@@ -33,6 +33,7 @@ import { IdCard } from 'lucide-react';
 import { isAgentMessageEmpty } from '../utils/agent-message';
 import { groupIntoTurns } from '../utils/agent-turns';
 import AgentTurn from './AgentTurn';
+import { Button } from '@/components/ui/button';
 import { SampleDatabaseIntro } from './SampleDatabaseIntro';
 import { SetupChecklist } from './SetupChecklist';
 import { useReadiness } from '../hooks/useReadiness';
@@ -1447,7 +1448,7 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
                                         })}
                                     </div>
                                 )}
-                                <div className="mt-2.5 flex items-end gap-2 rounded-[var(--radius-md)] border border-border bg-[var(--frame-surface)] py-1.5 pr-1.5 pl-3 transition-[border-color,box-shadow] focus-within:border-[rgba(194,65,12,0.36)] focus-within:shadow-[var(--shadow-ring)] motion-reduce:transition-none">
+                                <div className="mt-2.5 flex items-end gap-2 rounded-md border border-border bg-[var(--frame-surface)] py-1.5 pr-1.5 pl-3 transition-[border-color,box-shadow] focus-within:border-brand/36 focus-within:shadow-[var(--shadow-ring)] motion-reduce:transition-none">
                                     <textarea
                                         ref={clarificationInputRef}
                                         className="max-h-40 min-h-9 flex-1 resize-none border-0 bg-transparent py-[7px] text-[length:var(--font-size-body-sm)] leading-normal text-foreground outline-none [field-sizing:content] placeholder:text-muted-foreground"
@@ -1504,7 +1505,7 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
                                 <span>{file}</span>
                                 <button
                                     type="button"
-                                    className="grid size-[18px] shrink-0 cursor-pointer place-items-center rounded-[5px] border-0 bg-transparent text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                                    className="grid size-[18px] shrink-0 cursor-pointer place-items-center rounded-sm border-0 bg-transparent text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
                                     onClick={() => setAttachedFiles(attachedFiles.filter((item) => item !== file))}
                                     aria-label={t('chat.removeAttachment').replace('{name}', file)}
                                     title={t('chat.removeAttachment').replace('{name}', file)}
@@ -1521,7 +1522,7 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
                         : <span>{isStreaming ? t('chat.steerHint') : null}</span>}
                     {runReason && <span>{t('chat.status') || '状态'}：{runReason === 'completed' ? t('tools.statusDone') : runReason === 'stopped' ? t('chat.stopped') || '已停止' : runReason === 'interrupted' || runReason === 'rejected' ? t('chat.interrupted') : t('tools.statusError')}</span>}
                 </div>
-                <div className="relative flex min-h-14 items-end gap-2 rounded-[20px] border border-border bg-background px-3 py-2 shadow-none transition-[border-color,box-shadow,transform] focus-within:border-[rgba(194,65,12,0.36)] focus-within:shadow-[var(--shadow-ring)] motion-reduce:transition-none">
+                <div className="relative flex min-h-14 items-end gap-2 rounded-xl border border-border bg-background px-3 py-2 shadow-none transition-[border-color,box-shadow,transform] focus-within:border-brand/36 focus-within:shadow-[var(--shadow-ring)] motion-reduce:transition-none">
                     <input
                         ref={fileInputRef}
                         type="file"
@@ -1531,7 +1532,7 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
                     />
                     <button
                         type="button"
-                        className="inline-flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-xl border-0 bg-transparent text-muted-foreground transition-[background-color,color,box-shadow,transform] disabled:cursor-not-allowed disabled:opacity-58 enabled:active:scale-[0.97] motion-reduce:transition-none motion-reduce:enabled:active:scale-100 pointer-fine:enabled:hover:bg-[rgba(120,53,15,0.07)] pointer-fine:enabled:hover:text-foreground"
+                        className="inline-flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-xl border-0 bg-transparent text-muted-foreground transition-[background-color,color,box-shadow,transform] disabled:cursor-not-allowed disabled:opacity-58 enabled:active:scale-[0.97] motion-reduce:transition-none motion-reduce:enabled:active:scale-100 pointer-fine:enabled:hover:bg-warm-tint-subtle pointer-fine:enabled:hover:text-foreground"
                         onClick={handleUploadClick}
                         disabled={isUploading || isStreaming || mainComposerLocked}
                         title={t('chat.uploadTooltip')}
@@ -1571,7 +1572,7 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
                 </div>
             </div>
             {isDraggingOver && (
-                <div className="pointer-events-none absolute inset-3 z-30 flex flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-brand bg-brand-soft/90 text-brand backdrop-blur-[2px]">
+                <div className="pointer-events-none absolute inset-3 z-30 flex flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-brand bg-brand-soft/90 text-brand backdrop-blur-[2px]">
                     <Upload size={26} aria-hidden="true" />
                     <span className="text-[0.95rem] font-semibold">{t('chat.dropFilesHint')}</span>
                 </div>
@@ -1615,12 +1616,12 @@ const ChatArea: React.FC<ChatAreaProps> = (props) => {
                     )}
                 </div>
             </header>
-            <div className="mt-[88px] flex w-[min(520px,100%)] flex-col items-center gap-3.5 self-center rounded-3xl border border-[rgba(120,53,15,0.1)] bg-white/58 px-[26px] py-[22px] text-center text-muted-foreground shadow-[inset_0_1px_0_rgba(255,255,255,0.72)]">
+            <div className="mt-[88px] flex w-[min(520px,100%)] flex-col items-center gap-3.5 self-center rounded-xl border border-warm-tint-border-subtle bg-white/58 px-[26px] py-[22px] text-center text-muted-foreground shadow-[var(--shadow-inset-highlight)]">
                 <div>{currentTask ? t('session.emptyPrompt') : t('task.emptyPrompt')}</div>
-                <button type="button" className="inline-flex cursor-pointer items-center gap-[7px] rounded-md [font:inherit] border border-[rgba(120,53,15,0.14)] bg-white px-[13px] py-2 text-body hover:border-[rgba(120,53,15,0.28)] hover:text-foreground" onClick={() => (currentTask ? createSession(currentTask.id) : createTask())}>
+                <Button type="button" variant="outline" onClick={() => (currentTask ? createSession(currentTask.id) : createTask())}>
                     <Plus size={14} />
                     <span>{currentTask ? t('session.create') : t('task.startAsking')}</span>
-                </button>
+                </Button>
             </div>
         </main>
     );
