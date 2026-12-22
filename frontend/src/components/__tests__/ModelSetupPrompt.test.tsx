@@ -72,4 +72,15 @@ describe('SetupPrompt', () => {
         expect(screen.getByText('2 steps left before you can start')).toBeInTheDocument();
         expect(screen.getByRole('button', { name: 'Configure model' })).toBeInTheDocument();
     });
+
+    it('renders the setup hint at full opacity without translucent opacity classes', () => {
+        localStorage.setItem('app_language', 'en');
+        render(
+            <LanguageProvider>
+                <SetupPrompt remaining={2} next="model" onConfigure={() => undefined} />
+            </LanguageProvider>,
+        );
+        const hint = screen.getByText('Add a model API key first.');
+        expect(hint.className).not.toMatch(/\bopacity-\d+/);
+    });
 });

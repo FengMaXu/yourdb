@@ -54,12 +54,12 @@ const LoginView: React.FC = () => {
         <main className="grid min-h-screen w-screen grid-cols-1 bg-paper min-[861px]:grid-cols-2">
             <aside className="relative isolate hidden flex-col justify-between gap-8 overflow-hidden bg-ink-panel px-12 py-10 text-ink-panel-foreground min-[861px]:flex" aria-hidden="true">
                 <InkBackdrop />
-                <div className="flex items-center gap-2.5 font-mono text-xs text-faint">
+                <div className="flex items-center gap-2.5 font-mono text-xs text-ink-panel-muted">
                     <span className="inline-block size-[7px] rounded-full bg-brand-bright shadow-[var(--shadow-brand-glow)]" />
                     yourdb.sql
                 </div>
                 <pre className="m-0 grid gap-1.5 font-mono text-[clamp(1.15rem,1.9vw,1.6rem)] leading-normal whitespace-pre-wrap text-paper">
-                    <span className="mb-2.5 animate-type-in text-[0.6em] text-muted-foreground motion-reduce:animate-none">-- {t('auth.sql.comment')}</span>
+                    <span className="mb-2.5 animate-type-in text-[0.6em] text-ink-panel-muted motion-reduce:animate-none">-- {t('auth.sql.comment')}</span>
                     {SQL_LINES.map(([keyword, key], index) => (
                         <span
                             key={keyword}
@@ -71,7 +71,7 @@ const LoginView: React.FC = () => {
                     ))}
                     <span className="mt-0.5 h-[1.15em] w-[0.6ch] animate-blink bg-brand-bright motion-reduce:animate-none" />
                 </pre>
-                <p className="max-w-[34ch] text-sm leading-relaxed text-faint">{t('auth.tagline')}</p>
+                <p className="max-w-[34ch] text-sm leading-relaxed text-ink-panel-muted">{t('auth.tagline')}</p>
             </aside>
             <div className="grid place-items-center px-8 py-10">
                 <form className="flex w-[min(360px,100%)] animate-rise flex-col gap-[18px] text-left motion-reduce:animate-none" onSubmit={handleSubmit}>
