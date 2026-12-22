@@ -40,7 +40,257 @@ const calendarTypes: CustomTypesConfig = {
   getTypeParser: ((oid: number, format?: "text" | "binary") => (CALENDAR_OIDS.has(oid) ? (value: string) => value : pg.types.getTypeParser(oid, format as "text"))) as CustomTypesConfig["getTypeParser"],
 };
 
-const FORBIDDEN = /\b(drop|truncate|delete|insert|update|alter|grant|revoke|call|replace|copy)\b/i;
+const ALLOWED_START_KEYWORDS = new Set(["SELECT", "WITH", "TABLE", "VALUES"]);
+
+const FORBIDDEN_KEYWORDS = new Set([
+  // Existing write / DDL verbs
+  "DROP",
+  "TRUNCATE",
+  "DELETE",
+  "INSERT",
+  "UPDATE",
+  "ALTER",
+  "GRANT",
+  "REVOKE",
+  "CALL",
+  "REPLACE",
+  "COPY",
+  // Transaction, session, DDL, and procedural verbs
+  "COMMIT",
+  "ROLLBACK",
+  "BEGIN",
+  "START",
+  "SET",
+  "RESET",
+  "CREATE",
+  "DO",
+  "EXECUTE",
+  "PREPARE",
+  "DEALLOCATE",
+  "LOCK",
+  "LISTEN",
+  "NOTIFY",
+  "MERGE",
+  "VACUUM",
+]);
+
+const EXPLAIN_FORBIDDEN_KEYWORDS = new Set(["ANALYZE", "ANALYSE"]);
+
+function isIdentStart(ch: string): boolean {
+  const code = ch.charCodeAt(0);
+  return (code >= 65 && code <= 90) || (code >= 97 && code <= 122) || code === 95 || code >= 128;
+}
+
+function isIdentContinue(ch: string): boolean {
+  const code = ch.charCodeAt(0);
+  return isIdentStart(ch) || (code >= 48 && code <= 57) || code === 36;
+}
+
+function matchDollarQuoteTag(sql: string, start: number): string | undefined {
+  if (sql[start] !== "$") return undefined;
+  let i = start + 1;
+  if (i < sql.length && sql[i] === "$") return "$$";
+  if (i >= sql.length || !isIdentStart(sql[i]!)) return undefined;
+  i += 1;
+  while (i < sql.length && sql[i] !== "$" && isIdentContinue(sql[i]!)) {
+    i += 1;
+  }
+  if (i < sql.length && sql[i] === "$") return sql.slice(start, i + 1);
+  return undefined;
+}
+
+export type SqlValidationResult =
+  | { readonly ok: true; readonly sql: string }
+  | { readonly ok: false; readonly reason: string };
+
+/**
+ * Validates that a SQL input is a single read-only query statement starting
+ * with SELECT, WITH, TABLE, or VALUES, with balanced parentheses, no embedded
+ * semicolons, no unclosed literals or nested block comments, and no forbidden
+ * write/DDL/session/transaction keywords.
+ */
+export function validateReadOnlySql(rawSql: string, options?: { forExplain?: boolean }): SqlValidationResult {
+  const tokens: Array<{ readonly kind: "word" | "symbol" | "literal"; readonly text: string }> = [];
+  let firstTrailingSemicolon = -1;
+  let parenDepth = 0;
+  let i = 0;
+
+  while (i < rawSql.length) {
+    const ch = rawSql[i]!;
+
+    // Whitespace
+    if (ch === " " || ch === "\t" || ch === "\n" || ch === "\r" || ch === "\f") {
+      i += 1;
+      continue;
+    }
+
+    // Line comment: -- ...
+    if (ch === "-" && rawSql[i + 1] === "-") {
+      i += 2;
+      while (i < rawSql.length && rawSql[i] !== "\n") i += 1;
+      continue;
+    }
+
+    // Block comment: /* ... */ (reject unclosed or nested /* to avoid parser differentials)
+    if (ch === "/" && rawSql[i + 1] === "*") {
+      i += 2;
+      let closed = false;
+      while (i < rawSql.length) {
+        if (rawSql[i] === "/" && rawSql[i + 1] === "*") {
+          return { ok: false, reason: "Nested block comments are not allowed" };
+        }
+        if (rawSql[i] === "*" && rawSql[i + 1] === "/") {
+          i += 2;
+          closed = true;
+          break;
+        }
+        i += 1;
+      }
+      if (!closed) return { ok: false, reason: "Unclosed block comment" };
+      continue;
+    }
+
+    // Semicolon: only allowed as trailing terminator(s) after a non-empty statement
+    if (ch === ";") {
+      if (tokens.length === 0) return { ok: false, reason: "Empty statement before semicolon" };
+      if (firstTrailingSemicolon === -1) firstTrailingSemicolon = i;
+      i += 1;
+      continue;
+    }
+
+    // Any non-whitespace, non-comment, non-semicolon token after a semicolon is a multi-statement input
+    if (firstTrailingSemicolon !== -1) {
+      return { ok: false, reason: "Multiple SQL statements are not allowed" };
+    }
+
+    // PostgreSQL C-style escape string: E'...' / e'...'
+    if ((ch === "e" || ch === "E") && rawSql[i + 1] === "'" && (i === 0 || !isIdentContinue(rawSql[i - 1]!))) {
+      i += 2;
+      let closed = false;
+      while (i < rawSql.length) {
+        if (rawSql[i] === "\\") {
+          i += 2;
+          continue;
+        }
+        if (rawSql[i] === "'") {
+          if (rawSql[i + 1] === "'") {
+            i += 2;
+            continue;
+          }
+          i += 1;
+          closed = true;
+          break;
+        }
+        i += 1;
+      }
+      if (!closed) return { ok: false, reason: "Unclosed escape string literal" };
+      tokens.push({ kind: "literal", text: "''" });
+      continue;
+    }
+
+    // Standard single-quoted string literal: '...'
+    if (ch === "'") {
+      i += 1;
+      let closed = false;
+      while (i < rawSql.length) {
+        if (rawSql[i] === "'") {
+          if (rawSql[i + 1] === "'") {
+            i += 2;
+            continue;
+          }
+          i += 1;
+          closed = true;
+          break;
+        }
+        i += 1;
+      }
+      if (!closed) return { ok: false, reason: "Unclosed string literal" };
+      tokens.push({ kind: "literal", text: "''" });
+      continue;
+    }
+
+    // Double-quoted identifier: "..."
+    if (ch === '"') {
+      i += 1;
+      let closed = false;
+      while (i < rawSql.length) {
+        if (rawSql[i] === '"') {
+          if (rawSql[i + 1] === '"') {
+            i += 2;
+            continue;
+          }
+          i += 1;
+          closed = true;
+          break;
+        }
+        i += 1;
+      }
+      if (!closed) return { ok: false, reason: "Unclosed quoted identifier" };
+      tokens.push({ kind: "literal", text: '""' });
+      continue;
+    }
+
+    // Dollar-quoted string literal: $$...$$ or $tag$...$tag$
+    const dollarTag = matchDollarQuoteTag(rawSql, i);
+    if (dollarTag !== undefined) {
+      const closeIndex = rawSql.indexOf(dollarTag, i + dollarTag.length);
+      if (closeIndex === -1) return { ok: false, reason: "Unclosed dollar-quoted string literal" };
+      i = closeIndex + dollarTag.length;
+      tokens.push({ kind: "literal", text: "''" });
+      continue;
+    }
+
+    // Parentheses balance check (prevents breaking out of subquery wrappers)
+    if (ch === "(") {
+      parenDepth += 1;
+      tokens.push({ kind: "symbol", text: "(" });
+      i += 1;
+      continue;
+    }
+    if (ch === ")") {
+      parenDepth -= 1;
+      if (parenDepth < 0) return { ok: false, reason: "Unbalanced closing parenthesis" };
+      tokens.push({ kind: "symbol", text: ")" });
+      i += 1;
+      continue;
+    }
+
+    // Unquoted identifier or keyword
+    if (isIdentStart(ch)) {
+      const start = i;
+      i += 1;
+      while (i < rawSql.length && isIdentContinue(rawSql[i]!)) i += 1;
+      tokens.push({ kind: "word", text: rawSql.slice(start, i) });
+      continue;
+    }
+
+    // Other symbols / digits / operators
+    tokens.push({ kind: "symbol", text: ch });
+    i += 1;
+  }
+
+  if (parenDepth !== 0) return { ok: false, reason: "Unbalanced parentheses" };
+  if (tokens.length === 0) return { ok: false, reason: "Empty SQL statement" };
+
+  const first = tokens[0]!;
+  if (first.kind !== "word" || !ALLOWED_START_KEYWORDS.has(first.text.toUpperCase())) {
+    return { ok: false, reason: "Statement must start with SELECT, WITH, TABLE, or VALUES" };
+  }
+
+  for (const token of tokens) {
+    if (token.kind !== "word") continue;
+    const upper = token.text.toUpperCase();
+    if (FORBIDDEN_KEYWORDS.has(upper)) {
+      return { ok: false, reason: `Forbidden SQL keyword: ${upper}` };
+    }
+    if (options?.forExplain && EXPLAIN_FORBIDDEN_KEYWORDS.has(upper)) {
+      return { ok: false, reason: `Forbidden EXPLAIN keyword: ${upper}` };
+    }
+  }
+
+  const normalized = (firstTrailingSemicolon === -1 ? rawSql : rawSql.slice(0, firstTrailingSemicolon)).trim();
+  return { ok: true, sql: normalized };
+}
 
 /**
  * Connections the pool may open. A query waiting for a connection still spends
@@ -66,6 +316,7 @@ export function poolConfigFromEnv(): pg.PoolConfig {
     database: process.env.DATA_AGENT_PG_DATABASE,
     max: positiveInteger(process.env.DATA_AGENT_PG_CONNECTIONS) ?? DEFAULT_PG_CONNECTIONS,
     connectionTimeoutMillis: 10_000,
+    options: "-c default_transaction_read_only=on",
   };
 }
 
@@ -100,9 +351,11 @@ export async function createPgReferenceServer(options: PgReferenceServerOptions)
   const cancelled = () => Object.assign(new Error("QUERY_CANCELLED"), { code: "57014" });
 
   /**
-   * Runs one statement in a read-only transaction. PostgreSQL enforces the
-   * statement's own time limit, and a cancelled MCP call cancels the statement
-   * on the server; a closed client alone would leave it running.
+   * Runs one statement in a read-only transaction using the PostgreSQL Extended
+   * Query protocol (which rejects multi-statement strings at the wire layer).
+   * PostgreSQL enforces the statement's own time limit, and a cancelled MCP
+   * call cancels the statement on the server; a closed client alone would leave
+   * it running.
    */
   const runBounded = async (text: string, timeoutMs: number | undefined, signal: AbortSignal | undefined) => {
     if (signal?.aborted) throw cancelled();
@@ -115,8 +368,16 @@ export async function createPgReferenceServer(options: PgReferenceServerOptions)
       // The call may have been cancelled while it waited for a connection.
       if (signal?.aborted) throw cancelled();
       await client.query("BEGIN READ ONLY");
+      await client.query("SET LOCAL default_transaction_read_only = on");
       if (timeoutMs) await client.query(`SET LOCAL statement_timeout = ${Math.max(1, Math.floor(timeoutMs))}`);
-      const result = await client.query({ text, types: calendarTypes });
+      // pg v8 only uses Extended Query ('P') for 0-param queries when queryMode is "extended".
+      const extendedQuery: pg.QueryConfig & { queryMode: "extended" } = {
+        text,
+        values: [],
+        types: calendarTypes,
+        queryMode: "extended",
+      };
+      const result = await client.query(extendedQuery);
       await client.query("COMMIT");
       return result;
     } catch (error) {
@@ -148,13 +409,14 @@ export async function createPgReferenceServer(options: PgReferenceServerOptions)
       timeoutMs: z.number().int().positive().optional(),
     },
     async ({ sql, limit, maxBytes, timeoutMs }, extra) => {
-      const trimmed = sql.trim().replace(/;+\s*$/, "");
-      if (FORBIDDEN.test(trimmed)) {
+      const validated = validateReadOnlySql(sql);
+      if (!validated.ok) {
         return { content: [{ type: "text", text: JSON.stringify({ error: { code: "FORBIDDEN_SQL" } }) }] };
       }
+      const trimmed = validated.sql;
       const effectiveLimit = Math.min(limit ?? DEFAULT_PREVIEW_LIMIT, maxPreviewRows);
       try {
-        const result = await runBounded(`SELECT * FROM (${trimmed}) __preview LIMIT ${effectiveLimit + 1}`, timeoutMs, extra.signal);
+        const result = await runBounded(`SELECT * FROM (${trimmed}\n) __preview LIMIT ${effectiveLimit + 1}`, timeoutMs, extra.signal);
         const columns = result.fields.map((field) => field.name);
         let rows = result.rows.slice(0, effectiveLimit);
         let truncated = result.rows.length > effectiveLimit;
@@ -177,10 +439,10 @@ export async function createPgReferenceServer(options: PgReferenceServerOptions)
     "Compile a read-only PostgreSQL query and return its EXPLAIN plan",
     { sql: z.string().min(1) },
     async ({ sql }, extra) => {
-      const trimmed = sql.trim().replace(/;+\s*$/, "");
-      if (FORBIDDEN.test(trimmed)) return { content: [{ type: "text", text: JSON.stringify({ error: { code: "FORBIDDEN_SQL" } }) }] };
+      const validated = validateReadOnlySql(sql, { forExplain: true });
+      if (!validated.ok) return { content: [{ type: "text", text: JSON.stringify({ error: { code: "FORBIDDEN_SQL" } }) }] };
+      const trimmed = validated.sql;
       try {
-        // EXPLAIN ANALYZE executes the statement; the read-only transaction keeps it from writing.
         const result = await runBounded(`EXPLAIN ${trimmed}`, undefined, extra.signal);
         const columns = result.fields.map((field) => field.name);
         return { content: [{ type: "text", text: JSON.stringify({ columns, rows: result.rows, truncated: false, contractVersion: DATABASE_MCP_CONTRACT_VERSION }) }] };
@@ -200,11 +462,12 @@ export async function createPgReferenceServer(options: PgReferenceServerOptions)
       timeoutMs: z.number().int().positive().optional(),
     },
     async ({ sql, maxRows: requestedMaxRows, timeoutMs }, extra) => {
-      const trimmed = sql.trim().replace(/;+\s*$/, "");
-      if (FORBIDDEN.test(trimmed)) return { content: [{ type: "text", text: JSON.stringify({ error: { code: "FORBIDDEN_SQL" } }) }] };
+      const validated = validateReadOnlySql(sql);
+      if (!validated.ok) return { content: [{ type: "text", text: JSON.stringify({ error: { code: "FORBIDDEN_SQL" } }) }] };
+      const trimmed = validated.sql;
       const rowLimit = Math.min(requestedMaxRows ?? MAX_EXPORT_ROWS, MAX_EXPORT_ROWS);
       try {
-        const result = await runBounded(`SELECT * FROM (${trimmed}) __result LIMIT ${rowLimit + 1}`, timeoutMs, extra.signal);
+        const result = await runBounded(`SELECT * FROM (${trimmed}\n) __result LIMIT ${rowLimit + 1}`, timeoutMs, extra.signal);
         if (result.rows.length > rowLimit) return { content: [{ type: "text", text: JSON.stringify({ error: { code: "EXPORT_ROW_LIMIT_EXCEEDED", rowLimit } }) }] };
         const columns = result.fields.map((field) => field.name);
         return { content: [{ type: "text", text: JSON.stringify({ rows: result.rows, columns, truncated: false, contractVersion: DATABASE_MCP_CONTRACT_VERSION }) }] };

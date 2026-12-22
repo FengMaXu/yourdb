@@ -90,4 +90,42 @@ describe("clarification visibility across Sessions", () => {
     const idle = await runtime.dispatch({ protocolVersion: 1, requestId: "t2", command: { type: "session.transcript", sessionId: "session-b" } }, context);
     expect(idle.response).toMatchObject({ inProgressRun: null, pendingClarification: null });
   });
+
+  it("returns lightweight session.state metadata without loading the transcript", async () => {
+    const manager = new ClarificationManager(5000);
+    let transcriptCalls = 0;
+    const runtime = new DataAgentRuntime({
+      clarifications: manager,
+      agent: {
+        prompt: async () => ({ operationId: "op" }),
+        getTranscript: async () => {
+          transcriptCalls += 1;
+          return [];
+        },
+        getExecutionSnapshot: async (agentContext) => ({ current: agentContext?.sessionId === "session-a" ? { id: "run-9", startedAt: 99 } : null }),
+      },
+    });
+    const pending = manager.ask("session-a", "Which quarter?", ["Q1", "Q2"]);
+
+    const busy = await runtime.dispatch({ protocolVersion: 1, requestId: "s1", command: { type: "session.state", sessionId: "session-a" } }, context);
+    expect(busy.response).toEqual({
+      type: "session.state.result",
+      inProgressRun: { runId: "run-9", startedAt: 99 },
+      pendingClarification: { clarificationId: pending.clarificationId, question: "Which quarter?", options: ["Q1", "Q2"] },
+      eventSequence: 1,
+      eventInstance: expect.any(String),
+    });
+
+    const idle = await runtime.dispatch({ protocolVersion: 1, requestId: "s2", command: { type: "session.state", sessionId: "session-b" } }, context);
+    expect(idle.response).toEqual({
+      type: "session.state.result",
+      inProgressRun: null,
+      pendingClarification: null,
+      eventSequence: 1,
+      eventInstance: expect.any(String),
+    });
+    expect("messages" in idle.response).toBe(false);
+    expect(transcriptCalls).toBe(0);
+    expect(Buffer.byteLength(JSON.stringify(idle.response), "utf8")).toBeLessThan(1024);
+  });
 });

@@ -58,9 +58,9 @@ describe('SetupChecklist', () => {
             return { success: true, message: '已连接示例销售库' };
         });
         renderChecklist();
-        fireEvent.click(await screen.findByRole('button', { name: '用示例 SQLite 先试试' }));
+        fireEvent.click(await screen.findByRole('button', { name: '用示例销售数据先试试' }));
         expect(await screen.findByText('数据库已连通。')).toBeInTheDocument();
-        expect(screen.queryByRole('button', { name: '用示例 SQLite 先试试' })).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: '用示例销售数据先试试' })).not.toBeInTheDocument();
     });
 
     it('tests the saved model through the runtime and shows the answer', async () => {
