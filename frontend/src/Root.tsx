@@ -2,10 +2,32 @@ import React, { Suspense, lazy } from 'react';
 import { LanguageProvider, useLanguage } from './context/LanguageContext';
 import ErrorBoundary from './components/common/ErrorBoundary';
 
-const AppRoot = lazy(() => import('./App'));
-const LandingPage = lazy(() => import('./components/landing/LandingPage'));
+interface RetryableLazyRoute {
+    Component: React.FC;
+    reset: () => void;
+}
+
+/** Wraps React.lazy so clicking Retry after a chunk-load failure recreates the lazy loader instead of re-throwing a cached rejection. */
+function createRetryableLazyRoute(
+    loader: () => Promise<{ default: React.ComponentType }>,
+): RetryableLazyRoute {
+    let LazyComponent = lazy(loader);
+    return {
+        Component: function RetryableLazyRoute() {
+            return <LazyComponent />;
+        },
+        reset: () => {
+            LazyComponent = lazy(loader);
+        },
+    };
+}
+
+const AppRoute = createRetryableLazyRoute(() => import('./App'));
+const LandingRoute = createRetryableLazyRoute(() => import('./components/landing/LandingPage'));
 // Development only: production builds replace import.meta.env.DEV with false and drop the page.
-const KitPage = import.meta.env.DEV ? lazy(() => import('./components/dev/KitPage')) : null;
+const KitRoute = import.meta.env.DEV
+    ? createRetryableLazyRoute(() => import('./components/dev/KitPage'))
+    : null;
 
 const RouteLoadingFallback: React.FC = () => {
     const { t } = useLanguage();
@@ -21,13 +43,25 @@ const Root: React.FC = () => {
     const pathname = typeof window !== 'undefined' ? window.location.pathname : '/';
     const isDesktopRuntime = typeof window !== 'undefined' && Boolean(window.dataAgent);
     const isAppRoute = pathname.startsWith('/app');
-    const isKitRoute = KitPage !== null && pathname === '/app/__kit';
+    const isKitRoute = KitRoute !== null && pathname === '/app/__kit';
+
+    const activeRoute = isKitRoute && KitRoute
+        ? KitRoute
+        : isDesktopRuntime || isAppRoute
+            ? AppRoute
+            : LandingRoute;
+    const ActiveRouteComponent = activeRoute.Component;
 
     return (
         <LanguageProvider>
-            <ErrorBoundary level="page" showReload resetKeys={[pathname]}>
+            <ErrorBoundary
+                level="page"
+                showReload
+                resetKeys={[pathname]}
+                onReset={activeRoute.reset}
+            >
                 <Suspense fallback={<RouteLoadingFallback />}>
-                    {isKitRoute && KitPage ? <KitPage /> : isDesktopRuntime || isAppRoute ? <AppRoot /> : <LandingPage />}
+                    <ActiveRouteComponent />
                 </Suspense>
             </ErrorBoundary>
         </LanguageProvider>

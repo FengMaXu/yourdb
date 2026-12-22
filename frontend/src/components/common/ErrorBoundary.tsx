@@ -82,8 +82,8 @@ class ErrorBoundaryInner extends React.Component<ErrorBoundaryInnerProps, ErrorB
     }
 
     resetErrorBoundary = (): void => {
-        this.setState({ hasError: false, error: null });
         this.props.onReset?.();
+        this.setState({ hasError: false, error: null });
     };
 
     handleReload = (): void => {

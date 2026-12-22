@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 describe('Root lazy route boundary and loading state', () => {
@@ -35,5 +35,29 @@ describe('Root lazy route boundary and loading state', () => {
         expect(alert).toHaveTextContent('Something went wrong');
         expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
         expect(screen.getByRole('button', { name: 'Reload page' })).toBeInTheDocument();
+    });
+
+    it('re-attempts the dynamic import and loads the route when clicking Retry after chunk recovery', async () => {
+        let shouldFail = true;
+        vi.doMock('../App', () => {
+            if (shouldFail) {
+                return Promise.reject(new Error('Failed to fetch dynamically imported module'));
+            }
+            return {
+                default: () => <div data-testid="recovered-app">App loaded after retry</div>,
+            };
+        });
+        const { default: Root } = await import('../Root');
+
+        render(<Root />);
+
+        const alert = await screen.findByRole('alert');
+        expect(alert).toHaveTextContent('Something went wrong');
+
+        shouldFail = false;
+        fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+
+        expect(await screen.findByTestId('recovered-app')).toHaveTextContent('App loaded after retry');
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     });
 });
