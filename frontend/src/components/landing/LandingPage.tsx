@@ -207,12 +207,12 @@ const SectionHead: React.FC<{ id: SectionId; dark?: boolean; children?: React.Re
         <div className="max-w-[640px]">
             <p className="flex items-center gap-2 font-mono text-xs">
                 <span className={dark ? 'text-brand-bright' : 'text-brand'}>0{index + 1}</span>
-                <span className={dark ? 'text-muted-foreground' : 'text-faint'}>-- {SECTIONS[index].keyword} · {t(`landing.${id}.kicker`)}</span>
+                <span className={dark ? 'text-ink-panel-muted' : 'text-faint'}>-- {SECTIONS[index].keyword} · {t(`landing.${id}.kicker`)}</span>
             </p>
             <h2 className={cn('mt-4 text-[clamp(1.9rem,3.6vw,2.75rem)] leading-[1.15] font-[650] tracking-[-0.02em] [font-feature-settings:"halt"]', dark ? 'text-white' : 'text-foreground')}>
                 {children ?? t(`landing.${id}.title`)}
             </h2>
-            <p className={cn('mt-4 text-[1.05rem] leading-relaxed', dark ? 'text-faint' : 'text-body')}>{t(`landing.${id}.desc`)}</p>
+            <p className={cn('mt-4 text-[1.05rem] leading-relaxed', dark ? 'text-ink-panel-muted' : 'text-body')}>{t(`landing.${id}.desc`)}</p>
         </div>
     );
 };
@@ -555,12 +555,12 @@ const LandingPage: React.FC = () => {
             <section className="relative isolate overflow-hidden bg-ink-panel text-ink-panel-foreground">
                 <InkBackdrop />
                 <div className={cn(WRAP, 'py-24 md:py-32')}>
-                    <p className="font-mono text-xs text-muted-foreground">
+                    <p className="font-mono text-xs text-ink-panel-muted">
                         <span className="text-brand-bright">LIMIT</span> 1; -- {t('landing.final.kicker')}
                     </p>
                     <h2 className="mt-6 max-w-[18ch] text-[clamp(2.2rem,5vw,4rem)] leading-[1.1] font-bold tracking-[-0.03em] text-white">{t('landing.final.title')}</h2>
                     <div className="mt-10 flex flex-wrap items-center justify-between gap-6">
-                        <p className="text-lg text-faint">{t('landing.final.desc')}</p>
+                        <p className="text-lg text-ink-panel-muted">{t('landing.final.desc')}</p>
                         {getStarted('h-12 gap-2 bg-white px-6 text-base text-foreground hover:bg-white/90', <>{t('landing.hero.primary')}<ArrowRight /></>)}
                     </div>
                 </div>
