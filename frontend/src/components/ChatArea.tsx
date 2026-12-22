@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useReducer, useRef, useState } from 'rea
 import { AGENT_ICON_SVG, AGENT_ROW, MESSAGE_COLUMN, USER_ROW, agentIcon } from './chat-styles';
 import {
     ArrowDown,
+    Folder,
     Loader2,
     Send,
     Square,
@@ -85,6 +86,8 @@ interface ChatAreaProps {
     onOpenToolPanel?: (target?: Omit<ToolPanelFocusTarget, 'seq'>) => void;
     onToggleToolPanel?: () => void;
     isToolPanelOpen?: boolean;
+    onToggleFilesDrawer?: () => void;
+    isFilesDrawerOpen?: boolean;
     hasTools?: boolean;
     /** Called when the runtime refuses a turn because no model is configured. */
     onModelNotConfigured?: () => void;
@@ -385,6 +388,8 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
     onOpenToolPanel,
     onToggleToolPanel,
     isToolPanelOpen = false,
+    onToggleFilesDrawer,
+    isFilesDrawerOpen = false,
     hasTools = false,
     onModelNotConfigured,
 }) => {
@@ -696,7 +701,10 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
             setUploadError(true);
         } finally {
             // Keep whatever did upload attached, even when a later file failed.
-            if (uploadedPaths.length > 0) setAttachedFiles([...attachedFiles, ...uploadedPaths]);
+            if (uploadedPaths.length > 0) {
+                setAttachedFiles([...attachedFiles, ...uploadedPaths]);
+                window.dispatchEvent(new CustomEvent('workspace_updated'));
+            }
             setIsUploading(false);
         }
     };
@@ -1284,7 +1292,19 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
                     <span className="max-w-[340px] min-w-0 shrink truncate font-medium max-[480px]:max-w-[76px]">{currentSession.name}</span>
                 </div>
 
-                <div className="flex shrink-0 items-center gap-1">
+                <div className="flex shrink-0 items-center gap-1.5">
+                    {onToggleFilesDrawer && (
+                        <button
+                            type="button"
+                            className={`inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium whitespace-nowrap transition-[background-color,border-color,color,transform] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand active:scale-[0.97] motion-reduce:transition-none motion-reduce:active:scale-100 ${isFilesDrawerOpen ? 'border-brand/25 bg-brand-soft text-brand' : 'border-transparent bg-transparent text-muted-foreground pointer-fine:hover:bg-hover pointer-fine:hover:text-foreground'}`}
+                            onClick={onToggleFilesDrawer}
+                            aria-pressed={isFilesDrawerOpen}
+                            aria-label={isFilesDrawerOpen ? t('files.closeDrawer') : t('files.openDrawer')}
+                        >
+                            <Folder size={15} aria-hidden="true" />
+                            <span className="max-[480px]:hidden">{t('files.toggle')}</span>
+                        </button>
+                    )}
                     <button
                         type="button"
                         className={`group/details inline-flex h-[34px] shrink-0 cursor-pointer items-center gap-0 rounded-none border-0 bg-transparent px-2 whitespace-nowrap transition-[background-color,border-color,color,transform] focus-visible:rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:cursor-not-allowed disabled:opacity-45 enabled:active:scale-[0.97] motion-reduce:transition-none motion-reduce:enabled:active:scale-100 ${isToolPanelOpen ? 'text-brand' : 'text-muted-foreground pointer-fine:enabled:hover:text-foreground'}`}

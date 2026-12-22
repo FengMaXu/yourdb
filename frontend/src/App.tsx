@@ -3,6 +3,7 @@ import { PanelLeft } from 'lucide-react';
 import Sidebar from './components/Sidebar';
 import ChatArea from './components/ChatArea';
 import ToolPanel, { type ToolData, type ToolPanelFocusTarget } from './components/ToolPanel';
+import WorkspaceFilesDrawer from './components/WorkspaceFilesDrawer';
 import SettingsPanel from './components/SettingsPanel';
 import PluginsPanel from './components/PluginsPanel';
 import { CHAT_VIEW, type WorkspaceView } from './components/workspace-view';
@@ -22,6 +23,7 @@ import { cn } from '@/lib/utils';
 import { SkipLink } from './components/SkipLink';
 
 type StartupState = 'checking' | 'ready' | 'error';
+type RightPanelMode = 'closed' | 'tools' | 'files';
 
 interface AppShellProps {
   startupState: StartupState;
@@ -58,15 +60,18 @@ const SetupBanner: React.FC<{ isChatView: boolean; hidden: boolean }> = ({ isCha
 const AppShell: React.FC<AppShellProps> = ({ startupState, onRetryStartup, modelMissingSignal, onModelMissing }) => {
   const { t } = useLanguage();
   const [tools, setTools] = useState<ToolData[]>([]);
-  const [isToolPanelOpen, setIsToolPanelOpen] = useState(false);
+  const [rightPanel, setRightPanel] = useState<RightPanelMode>('closed');
+  const isToolPanelOpen = rightPanel === 'tools';
+  const isFilesDrawerOpen = rightPanel === 'files';
+  const isRightPanelOpen = rightPanel !== 'closed';
   const [toolFocusTarget, setToolFocusTarget] = useState<ToolPanelFocusTarget | null>(null);
   const toolFocusSeqRef = useRef(0);
-  // The sidebar follows the tool panel (closed while it is open, open otherwise).
-  // A manual toggle overrides that only until the tool panel next opens or closes.
+  // The sidebar follows the right-hand panel (closed while it is open, open otherwise).
+  // A manual toggle overrides that only until the right-hand panel next opens or closes.
   const [sidebarOverride, setSidebarOverride] = useState<boolean | null>(null);
   // On a narrow window the full sidebar would squeeze the page, so it starts as the rail.
   const isNarrow = useMediaQuery(NARROW_QUERY);
-  const isSidebarOpen = sidebarOverride ?? (!isToolPanelOpen && !isNarrow);
+  const isSidebarOpen = sidebarOverride ?? (!isRightPanelOpen && !isNarrow);
   const [isSidebarPeeking, setIsSidebarPeeking] = useState(false);
   const [activeView, setActiveView] = useState<WorkspaceView>(CHAT_VIEW);
   const sidebarPeekTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -133,31 +138,46 @@ const AppShell: React.FC<AppShellProps> = ({ startupState, onRetryStartup, model
     setChatPaneWidth(clamped);
   }, [getMaxChatPaneWidth]);
 
+  const openRightPanel = useCallback((mode: Exclude<RightPanelMode, 'closed'>) => {
+    if (rightPanel === 'closed') {
+      recordChatPaneWidth(getAvailablePaneWidth() * DEFAULT_CHAT_RATIO);
+      setSidebarOverride(null);
+    }
+    setRightPanel(mode);
+  }, [getAvailablePaneWidth, recordChatPaneWidth, rightPanel]);
+
+  const closeRightPanel = useCallback(() => {
+    setSidebarOverride(null);
+    setRightPanel('closed');
+    setToolFocusTarget(null);
+  }, []);
+
   const openToolPanel = useCallback((target?: Omit<ToolPanelFocusTarget, 'seq'>) => {
     if (target) {
       toolFocusSeqRef.current += 1;
       setToolFocusTarget({ ...target, seq: toolFocusSeqRef.current });
     }
     // Clicking a tool row while the panel is already open must not undo a manual sidebar toggle.
-    if (isToolPanelOpen) return;
-    recordChatPaneWidth(getAvailablePaneWidth() * DEFAULT_CHAT_RATIO);
-    setSidebarOverride(null);
-    setIsToolPanelOpen(true);
-  }, [getAvailablePaneWidth, isToolPanelOpen, recordChatPaneWidth]);
-
-  const closeToolPanel = useCallback(() => {
-    setSidebarOverride(null);
-    setIsToolPanelOpen(false);
-    setToolFocusTarget(null);
-  }, []);
+    if (rightPanel === 'tools') return;
+    openRightPanel('tools');
+  }, [openRightPanel, rightPanel]);
 
   const toggleToolPanel = useCallback(() => {
-    if (isToolPanelOpen) {
-      closeToolPanel();
+    if (rightPanel === 'tools') {
+      closeRightPanel();
       return;
     }
     openToolPanel();
-  }, [closeToolPanel, isToolPanelOpen, openToolPanel]);
+  }, [closeRightPanel, openToolPanel, rightPanel]);
+
+  const toggleFilesDrawer = useCallback(() => {
+    if (rightPanel === 'files') {
+      closeRightPanel();
+      return;
+    }
+    setToolFocusTarget(null);
+    openRightPanel('files');
+  }, [closeRightPanel, openRightPanel, rightPanel]);
 
   const handleChatResizeStart = useCallback((event: React.MouseEvent<HTMLDivElement>) => {
     event.preventDefault();
@@ -300,9 +320,9 @@ const AppShell: React.FC<AppShellProps> = ({ startupState, onRetryStartup, model
             <div
               ref={chatMainPaneRef}
               className="relative flex min-h-0 min-w-[560px] flex-auto overflow-hidden max-[1100px]:min-w-0"
-              style={isToolPanelOpen && chatPaneWidth ? { flex: `0 0 ${chatPaneWidth}px`, width: chatPaneWidth } : undefined}
+              style={!isNarrow && isRightPanelOpen && chatPaneWidth ? { flex: `0 0 ${chatPaneWidth}px`, width: chatPaneWidth } : undefined}
             >
-              {isToolPanelOpen && (
+              {isRightPanelOpen && !isNarrow && (
                 <div
                   className={cn(
                     'group/resize absolute top-[18px] right-0 z-[12] flex h-[calc(100%-36px)] w-4 cursor-ew-resize items-center justify-center focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand',
@@ -328,12 +348,23 @@ const AppShell: React.FC<AppShellProps> = ({ startupState, onRetryStartup, model
                 onOpenToolPanel={openToolPanel}
                 onToggleToolPanel={toggleToolPanel}
                 isToolPanelOpen={isToolPanelOpen}
+                onToggleFilesDrawer={toggleFilesDrawer}
+                isFilesDrawerOpen={isFilesDrawerOpen}
                 hasTools={tools.length > 0}
                 onModelNotConfigured={onModelMissing}
               />
             </div>
 
-            {isToolPanelOpen && <ToolPanel tools={tools} focusTarget={toolFocusTarget} onClose={closeToolPanel} />}
+            {isNarrow && isRightPanelOpen && (
+              <div
+                className="absolute inset-0 z-[15] bg-black/20"
+                aria-hidden="true"
+                onClick={closeRightPanel}
+              />
+            )}
+
+            {isToolPanelOpen && <ToolPanel tools={tools} focusTarget={toolFocusTarget} onClose={closeRightPanel} />}
+            {isFilesDrawerOpen && <WorkspaceFilesDrawer onClose={closeRightPanel} />}
           </div>
           {isResizingChat && <div className="fixed inset-0 z-[3000] cursor-ew-resize select-none" aria-hidden="true" />}
 
