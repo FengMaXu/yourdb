@@ -4,7 +4,6 @@ import Sidebar from './components/Sidebar';
 import ChatArea from './components/ChatArea';
 import ToolPanel, { type ToolData, type ToolPanelFocusTarget } from './components/ToolPanel';
 import SettingsPanel from './components/SettingsPanel';
-import PluginsPanel from './components/PluginsPanel';
 import { CHAT_VIEW, type WorkspaceView } from './components/workspace-view';
 import { SetupPrompt } from './components/ModelSetupPrompt';
 import { ReadinessProvider, useReadiness } from './hooks/useReadiness';
@@ -368,19 +367,14 @@ const AppShell: React.FC<AppShellProps> = ({ startupState, startupError, onRetry
           </div>
           {isResizingChat && <div className="fixed inset-0 z-[3000] cursor-ew-resize select-none" aria-hidden="true" />}
 
-          {activeView.kind !== 'chat' && (
+          {activeView.kind === 'settings' && (
             <div className="flex min-w-0 flex-auto overflow-hidden bg-[var(--frame-surface)]">
-              {activeView.kind === 'plugins'
-                ? (
-                  <ErrorBoundary level="panel" resetKeys={[activeView.kind, activeView.tab]}>
-                    <PluginsPanel tab={activeView.tab} onOpenDatabaseSettings={() => setActiveView({ kind: 'settings', section: 'database' })} />
-                  </ErrorBoundary>
-                )
-                : (
-                  <ErrorBoundary level="panel" resetKeys={[activeView.kind, activeView.section]}>
-                    <SettingsPanel section={activeView.section} />
-                  </ErrorBoundary>
-                )}
+              <ErrorBoundary level="panel" resetKeys={[activeView.kind, activeView.section]}>
+                <SettingsPanel
+                  section={activeView.section}
+                  onOpenDatabaseSettings={() => setActiveView({ kind: 'settings', section: 'database' })}
+                />
+              </ErrorBoundary>
             </div>
           )}
         </div>

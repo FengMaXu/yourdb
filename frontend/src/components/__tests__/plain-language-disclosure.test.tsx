@@ -17,6 +17,9 @@ const runtime = vi.hoisted(() => ({
     testPythonRuntimeViaRuntime: vi.fn(),
     pickFileViaRuntime: vi.fn(),
     listModelsViaRuntime: vi.fn(),
+    getMcpConfigViaRuntime: vi.fn().mockResolvedValue({ servers: [] }),
+    getMcpServersViaRuntime: vi.fn().mockResolvedValue([]),
+    listSkillsViaRuntime: vi.fn().mockResolvedValue([]),
 }));
 
 vi.mock('../../api/runtime-client', () => runtime);
@@ -141,14 +144,14 @@ describe('plain-language progressive disclosure', () => {
         expect(screen.getByText('population.entity')).toBeInTheDocument();
     });
 
-    it('uses plain language in SettingsPanel for Memory limit, database summary, and Python placeholder in English', async () => {
+    it('omits static limits and uses plain language for database summary and Python placeholder in English', async () => {
         setLocale('en');
         const { rerender } = render(
             <LanguageProvider>
                 <SettingsPanel section="model" />
             </LanguageProvider>,
         );
-        expect(await screen.findByText('Memory limit')).toBeInTheDocument();
+        expect(screen.queryByText('Memory limit')).not.toBeInTheDocument();
         expect(screen.queryByText('Max History Tokens')).not.toBeInTheDocument();
 
         rerender(
@@ -161,9 +164,10 @@ describe('plain-language progressive disclosure', () => {
 
         rerender(
             <LanguageProvider>
-                <SettingsPanel section="environment" />
+                <SettingsPanel section="advanced" />
             </LanguageProvider>,
         );
+        fireEvent.click(await screen.findByRole('tab', { name: 'Environment' }));
         const pythonInput = await screen.findByLabelText('Python executable');
         expect(pythonInput).toHaveAttribute('placeholder', 'e.g. /path/to/python');
         expect(pythonInput.getAttribute('placeholder')).not.toContain('.venv');

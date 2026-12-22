@@ -2,6 +2,8 @@ import React, { useEffect, useState } from 'react';
 import { UI } from './workspace-ui';
 import { cn } from '@/lib/utils';
 import ChannelsSettings from './ChannelsSettings';
+import PluginsPanel from './PluginsPanel';
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import {
     Bot, Settings as SettingsIcon,
     User, Link, Eye, ExternalLink, Loader2, Terminal, Database
@@ -26,28 +28,33 @@ const DB_DRIVER_DEFAULTS: Record<ServerDatabaseDriver, { port: number; user: str
 
 const DB_DRIVERS: readonly DatabaseDriver[] = ['mysql', 'postgres', 'sqlite'];
 
-export type SettingsSection = 'model' | 'database' | 'environment' | 'channels';
+export type SettingsSection = 'model' | 'database' | 'channels' | 'advanced';
+
+type AdvancedTab = 'mcp' | 'environment' | 'skills';
 
 const SECTION_MENU: Record<SettingsSection, string> = {
     model: '模型',
     database: '数据库',
-    environment: '环境',
     channels: '消息渠道',
+    advanced: '高级',
 };
 
 interface SettingsPanelProps {
     section: SettingsSection;
+    /** Opens Settings → Database when a host-managed MCP server needs database setup. */
+    onOpenDatabaseSettings?: () => void;
 }
 
 /** Settings shown in the main pane; the sidebar picks the section. */
 /** A settings sub-page (database, environment): no card around it, one centred column. */
 const SUB_PAGE = 'mx-auto w-full max-w-[640px] pt-2';
 
-const SettingsPanel: React.FC<SettingsPanelProps> = ({ section }) => {
+const SettingsPanel: React.FC<SettingsPanelProps> = ({ section, onOpenDatabaseSettings }) => {
     const { t } = useLanguage();
     const activeMenu = SECTION_MENU[section];
 
     const [modelProvider, setModelProvider] = useState('模型设置');
+    const [advancedTab, setAdvancedTab] = useState<AdvancedTab>('mcp');
     const [showPassword, setShowPassword] = useState(false);
 
     const PROVIDER_REGISTRY: Record<string, { label: string; letter: string; baseUrl: string; models: string[]; apiKeyUrl: string }> = {
@@ -560,22 +567,6 @@ const SettingsPanel: React.FC<SettingsPanelProps> = ({ section }) => {
 
                                         <p className={cn(UI.hint, 'mt-3')}>{t('settings.defaultModelHint')}</p>
                                     </div>
-
-                                    <div className={cn(UI.stack, 'gap-3.5 border-t border-border pt-6')}>
-                                        <h4 className={UI.subhead}>{t('settings.historyLimitTitle')}</h4>
-                                        <div className={UI.grid2}>
-                                            <div className="rounded-xl border border-border bg-paper px-4 py-3.5">
-                                                <div className={UI.label}>{t('settings.maxTurns')}</div>
-                                                <div id="settings-max-turns" className="mt-1 font-mono text-[1.15rem] font-bold text-foreground tabular-nums">20</div>
-                                                <p className={cn(UI.hint, 'mt-1')}>{t('settings.maxTurnsSubtitle')}</p>
-                                            </div>
-                                            <div className="rounded-xl border border-border bg-paper px-4 py-3.5">
-                                                <div className={UI.label}>{t('settings.maxTokens')}</div>
-                                                <div id="settings-max-tokens" className="mt-1 font-mono text-[1.15rem] font-bold text-foreground tabular-nums">2,000</div>
-                                                <p className={cn(UI.hint, 'mt-1')}>{t('settings.maxTokensSubtitle')}</p>
-                                            </div>
-                                        </div>
-                                    </div>
                                 </div>
                                 );
                             })() : (
@@ -822,41 +813,68 @@ const SettingsPanel: React.FC<SettingsPanelProps> = ({ section }) => {
                 {/* 消息渠道 (Channels) */}
                 {activeMenu === '消息渠道' && <ChannelsSettings />}
 
-                {/* 环境 (Environment) */}
-                {activeMenu === '环境' && (
-                    <div className={cn(UI.stack, UI.enter, SUB_PAGE)}>
-                        <section className={cn(UI.stack, 'gap-5')} aria-labelledby="settings-python-heading">
-                            <div className={UI.cardHead}>
-                                <div>
-                                    <h3 className={UI.cardTitle} id="settings-python-heading">
-                                        <span className={UI.cardIcon} aria-hidden="true"><Terminal size={18} /></span>
-                                        {t('settings.python')}
-                                    </h3>
-                                    <p className={UI.cardDesc}>{t('settings.pythonHint')}</p>
-                                </div>
-                            </div>
-                            <div className={UI.segmented} role="group" aria-label={t('settings.python')}>
-                                <button type="button" aria-pressed={pythonRuntime.mode === 'bundled'} onClick={() => { setPythonRuntime({ mode: 'bundled' }); setPythonTestResult(null); }}>{t('settings.bundledPython')}</button>
-                                <button type="button" aria-pressed={pythonRuntime.mode === 'external'} onClick={() => { setPythonRuntime({ mode: 'external', executable: pythonExecutable }); setPythonTestResult(null); }}>{t('settings.externalPython')}</button>
-                            </div>
-                            <div className={UI.field}>
-                                <label className={UI.label} htmlFor="settings-python-executable">{t('settings.pythonExecutable')}</label>
-                                <div className={UI.inputGroup}>
-                                    <input id="settings-python-executable" className={cn(UI.input, UI.mono)} type="text" spellCheck={false} value={pythonRuntime.mode === 'bundled' ? (pythonRuntime.label || t('settings.bundledPython')) : pythonExecutable} onChange={e => setPythonExecutable(e.target.value)} readOnly={pythonRuntime.mode === 'bundled'} placeholder={t('settings.pythonExecutablePlaceholder')} />
-                                    <button type="button" className={UI.btn} onClick={handleChoosePython} disabled={pythonRuntime.mode !== 'external'}>{t('settings.choose')}</button>
-                                </div>
-                            </div>
-                            {pythonTestResult && (
-                                <div className={UI.alert} data-tone={pythonTestResult.success ? 'ok' : 'error'} role={pythonTestResult.success ? 'status' : 'alert'} aria-live={pythonTestResult.success ? 'polite' : 'assertive'}>
-                                    <strong>{pythonTestResult.success ? `✓ ${t('settings.saveSuccess')}` : `✗ ${t('settings.saveFailed')}`}</strong>
-                                    <div className={UI.alertDetail}>{pythonTestResult.message}</div>
-                                </div>
+                {/* 高级 (Advanced: MCP / Environment / Skills) */}
+                {activeMenu === '高级' && (
+                    <div className="mx-auto flex w-full max-w-[960px] min-h-0 flex-1 flex-col">
+                        <Tabs value={advancedTab} onValueChange={(next) => setAdvancedTab(next as AdvancedTab)} className="mb-6 gap-0">
+                            <TabsList aria-label={t('settings.advanced')} className="h-9 bg-paper p-1 border border-border">
+                                <TabsTrigger value="mcp" title={t('sidebar.integrationsTooltip')} className="px-3.5 text-[0.85rem]">MCP</TabsTrigger>
+                                <TabsTrigger value="environment" className="px-3.5 text-[0.85rem]">{t('settings.environment')}</TabsTrigger>
+                                <TabsTrigger value="skills" title={t('sidebar.workflowsTooltip')} className="px-3.5 text-[0.85rem]">Skills</TabsTrigger>
+                            </TabsList>
+                        </Tabs>
+
+                        {/* Keep a single PluginsPanel instance mounted while in Advanced settings so unsaved MCP drafts and Skills filters survive tab switches. */}
+                        <div
+                            className={cn(
+                                'min-h-0 flex-1 flex-col',
+                                advancedTab === 'environment' ? 'hidden' : 'flex',
                             )}
-                            <div className={cn(UI.actions, 'max-[720px]:flex-wrap max-[720px]:[&>button]:w-[min(180px,100%)] max-[720px]:[&>button]:flex-[1_1_120px]')}>
-                                <button type="button" onClick={handleTestPython} className={UI.btn} disabled={isTestingPython || (pythonRuntime.mode === 'external' && !pythonExecutable.trim())}>{isTestingPython ? <Loader2 size={15} className="animate-spin" /> : null}{isTestingPython ? t('settings.testingPython') : t('settings.testPython')}</button>
-                                <button type="button" onClick={handleSavePython} className={cn(UI.btn, UI.btnPrimary)} disabled={isSavingPython || (pythonRuntime.mode === 'external' && !pythonExecutable.trim())}>{isSavingPython ? <Loader2 size={15} className="animate-spin" /> : null}{t('settings.savePython')}</button>
+                            hidden={advancedTab === 'environment'}
+                        >
+                            <PluginsPanel
+                                tab={advancedTab === 'skills' ? 'Skills' : 'MCP'}
+                                embedded
+                                onOpenDatabaseSettings={onOpenDatabaseSettings}
+                            />
+                        </div>
+
+                        {advancedTab === 'environment' && (
+                            <div className={cn(UI.stack, UI.enter, 'w-full max-w-[640px] pt-1')}>
+                                <section className={cn(UI.stack, 'gap-5')} aria-labelledby="settings-python-heading">
+                                    <div className={UI.cardHead}>
+                                        <div>
+                                            <h3 className={UI.cardTitle} id="settings-python-heading">
+                                                <span className={UI.cardIcon} aria-hidden="true"><Terminal size={18} /></span>
+                                                {t('settings.python')}
+                                            </h3>
+                                            <p className={UI.cardDesc}>{t('settings.pythonHint')}</p>
+                                        </div>
+                                    </div>
+                                    <div className={UI.segmented} role="group" aria-label={t('settings.python')}>
+                                        <button type="button" aria-pressed={pythonRuntime.mode === 'bundled'} onClick={() => { setPythonRuntime({ mode: 'bundled' }); setPythonTestResult(null); }}>{t('settings.bundledPython')}</button>
+                                        <button type="button" aria-pressed={pythonRuntime.mode === 'external'} onClick={() => { setPythonRuntime({ mode: 'external', executable: pythonExecutable }); setPythonTestResult(null); }}>{t('settings.externalPython')}</button>
+                                    </div>
+                                    <div className={UI.field}>
+                                        <label className={UI.label} htmlFor="settings-python-executable">{t('settings.pythonExecutable')}</label>
+                                        <div className={UI.inputGroup}>
+                                            <input id="settings-python-executable" className={cn(UI.input, UI.mono)} type="text" spellCheck={false} value={pythonRuntime.mode === 'bundled' ? (pythonRuntime.label || t('settings.bundledPython')) : pythonExecutable} onChange={e => setPythonExecutable(e.target.value)} readOnly={pythonRuntime.mode === 'bundled'} placeholder={t('settings.pythonExecutablePlaceholder')} />
+                                            <button type="button" className={UI.btn} onClick={handleChoosePython} disabled={pythonRuntime.mode !== 'external'}>{t('settings.choose')}</button>
+                                        </div>
+                                    </div>
+                                    {pythonTestResult && (
+                                        <div className={UI.alert} data-tone={pythonTestResult.success ? 'ok' : 'error'} role={pythonTestResult.success ? 'status' : 'alert'} aria-live={pythonTestResult.success ? 'polite' : 'assertive'}>
+                                            <strong>{pythonTestResult.success ? `✓ ${t('settings.saveSuccess')}` : `✗ ${t('settings.saveFailed')}`}</strong>
+                                            <div className={UI.alertDetail}>{pythonTestResult.message}</div>
+                                        </div>
+                                    )}
+                                    <div className={cn(UI.actions, 'max-[720px]:flex-wrap max-[720px]:[&>button]:w-[min(180px,100%)] max-[720px]:[&>button]:flex-[1_1_120px]')}>
+                                        <button type="button" onClick={handleTestPython} className={UI.btn} disabled={isTestingPython || (pythonRuntime.mode === 'external' && !pythonExecutable.trim())}>{isTestingPython ? <Loader2 size={15} className="animate-spin" /> : null}{isTestingPython ? t('settings.testingPython') : t('settings.testPython')}</button>
+                                        <button type="button" onClick={handleSavePython} className={cn(UI.btn, UI.btnPrimary)} disabled={isSavingPython || (pythonRuntime.mode === 'external' && !pythonExecutable.trim())}>{isSavingPython ? <Loader2 size={15} className="animate-spin" /> : null}{t('settings.savePython')}</button>
+                                    </div>
+                                </section>
                             </div>
-                        </section>
+                        )}
                     </div>
                 )}
 
