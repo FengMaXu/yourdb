@@ -78,7 +78,7 @@ describe("PostgreSQL Reference MCP Server contract", () => {
 });
 
 describe("PostgreSQL get_schema batching", () => {
-  it("batches 12 tables with composite keys and foreign keys into 3 queries with identical JSON output", async () => {
+  it("batches 12 tables with composite keys and foreign keys into 3 queries with accurate key ordering", async () => {
     const batchDb = new PGlite();
     const batchSocket = new PGLiteSocketServer({ db: batchDb, host: "127.0.0.1", port: 0 });
     await batchSocket.start();
@@ -111,39 +111,24 @@ describe("PostgreSQL get_schema batching", () => {
         PRIMARY KEY (order_id, line_no),
         CONSTRAINT fk_items_order FOREIGN KEY (order_id) REFERENCES orders (order_id)
       );
+      CREATE TABLE account_audits (
+        audit_id INT PRIMARY KEY,
+        acc_id INT NOT NULL,
+        ten_id INT NOT NULL,
+        CONSTRAINT fk_orders_account FOREIGN KEY (acc_id, ten_id) REFERENCES accounts (account_id, tenant_id)
+      );
       CREATE TABLE notes (
         body TEXT,
         created_at TEXT
       );
     `);
-    for (let i = 1; i <= 8; i += 1) {
+    for (let i = 1; i <= 7; i += 1) {
       await batchDb.exec(`CREATE TABLE metric_${String(i).padStart(2, "0")} (id INT PRIMARY KEY, label TEXT, val NUMERIC);`);
     }
 
     const { Pool } = await import("pg");
     const pool = new Pool({ host: "127.0.0.1", port, user: "postgres", database: "postgres", connectionTimeoutMillis: 5000 });
     await pool.query("SELECT 1");
-
-    // Reference payload from the previous per-table (2N + 1) implementation.
-    const refTables = await pool.query("SELECT table_name AS \"table\" FROM information_schema.tables WHERE table_schema='public'");
-    const refSchema = [];
-    for (const t of refTables.rows as Array<{ table: string }>) {
-      const cols = await pool.query("SELECT column_name AS name, data_type AS \"dataType\" FROM information_schema.columns WHERE table_schema='public' AND table_name=$1 ORDER BY ordinal_position", [t.table]);
-      const cons = await pool.query("SELECT tc.constraint_name AS \"constraintName\", tc.constraint_type AS \"constraintType\", kcu.column_name AS \"columnName\", ccu.table_name AS \"referencedTable\", ccu.column_name AS \"referencedColumn\", kcu.ordinal_position AS \"ordinalPosition\" FROM information_schema.table_constraints tc JOIN information_schema.key_column_usage kcu ON tc.constraint_schema=kcu.constraint_schema AND tc.table_schema=kcu.table_schema AND tc.table_name=kcu.table_name AND tc.constraint_name=kcu.constraint_name LEFT JOIN information_schema.constraint_column_usage ccu ON tc.constraint_schema=ccu.constraint_schema AND tc.constraint_name=ccu.constraint_name WHERE tc.constraint_schema='public' AND tc.table_name=$1 ORDER BY kcu.constraint_name, kcu.ordinal_position, ccu.column_name", [t.table]);
-      const rows = cons.rows as Array<{ constraintName?: string; constraintType?: string; columnName?: string; referencedTable?: string; referencedColumn?: string }>;
-      const primaryKey = rows.filter((row) => row.constraintType === "PRIMARY KEY" && row.columnName).map((row) => row.columnName!);
-      const uniqueGroups = new Map<string, string[]>();
-      for (const row of rows) if (row.constraintType === "UNIQUE" && row.constraintName && row.columnName) uniqueGroups.set(row.constraintName, [...(uniqueGroups.get(row.constraintName) ?? []), row.columnName]);
-      const foreignGroups = new Map<string, { columns: string[]; references: { table: string; columns: string[] } }>();
-      for (const row of rows) if (row.constraintType === "FOREIGN KEY" && row.constraintName && row.columnName && row.referencedTable && row.referencedColumn) {
-        const existing = foreignGroups.get(row.constraintName) ?? { columns: [], references: { table: row.referencedTable, columns: [] } };
-        existing.columns.push(row.columnName);
-        existing.references.columns.push(row.referencedColumn);
-        foreignGroups.set(row.constraintName, existing);
-      }
-      refSchema.push({ table: t.table, columns: cols.rows, ...(primaryKey.length ? { primaryKey } : {}), ...(uniqueGroups.size ? { uniqueKeys: [...uniqueGroups.values()] } : {}), ...(foreignGroups.size ? { foreignKeys: [...foreignGroups.values()] } : {}) });
-    }
-    const expectedJson = JSON.stringify({ schema: refSchema, contractVersion: 1 });
 
     const { server, close } = await createPgReferenceServer({ pool });
     const client = new Client({ name: "data-agent-test", version: "1.0.0" });
@@ -155,16 +140,88 @@ describe("PostgreSQL get_schema batching", () => {
       const result = await client.callTool({ name: "get_schema", arguments: {} });
       const actualJson = (result.content as Array<{ text: string }>)[0]!.text;
 
-      const infoSchemaQueries = poolQuerySpy.mock.calls
-        .map(([query]) => (typeof query === "string" ? query : (query as { text?: string }).text ?? ""))
-        .filter((sql) => sql.includes("information_schema."));
-      expect(infoSchemaQueries).toHaveLength(3);
-      expect(actualJson).toBe(expectedJson);
+      expect(poolQuerySpy.mock.calls).toHaveLength(3);
 
-      const parsed = JSON.parse(actualJson) as { schema: Array<Record<string, unknown>> };
+      const parsed = JSON.parse(actualJson) as {
+        contractVersion: number;
+        schema: Array<{
+          table: string;
+          columns: Array<{ name: string; dataType: string }>;
+          primaryKey?: string[];
+          uniqueKeys?: string[][];
+          foreignKeys?: Array<{ columns: string[]; references: { table: string; columns: string[] } }>;
+        }>;
+      };
+      expect(parsed.contractVersion).toBe(1);
       expect(parsed.schema).toHaveLength(12);
-      const notesTable = parsed.schema.find((entry) => entry.table === "notes");
-      expect(notesTable).toEqual({
+
+      const byTable = new Map(parsed.schema.map((entry) => [entry.table, entry]));
+
+      expect(byTable.get("accounts")).toEqual({
+        table: "accounts",
+        columns: [
+          { name: "tenant_id", dataType: "integer" },
+          { name: "account_id", dataType: "integer" },
+          { name: "email", dataType: "text" },
+          { name: "code", dataType: "text" },
+          { name: "display_name", dataType: "text" },
+        ],
+        primaryKey: ["tenant_id", "account_id"],
+        uniqueKeys: [["email"], ["tenant_id", "code"]],
+      });
+
+      expect(byTable.get("orders")).toEqual({
+        table: "orders",
+        columns: [
+          { name: "order_id", dataType: "integer" },
+          { name: "tenant_id", dataType: "integer" },
+          { name: "account_id", dataType: "integer" },
+          { name: "external_ref", dataType: "text" },
+        ],
+        primaryKey: ["order_id"],
+        uniqueKeys: [["external_ref"]],
+        foreignKeys: [
+          {
+            columns: ["tenant_id", "account_id"],
+            references: { table: "accounts", columns: ["tenant_id", "account_id"] },
+          },
+        ],
+      });
+
+      expect(byTable.get("order_items")).toEqual({
+        table: "order_items",
+        columns: [
+          { name: "order_id", dataType: "integer" },
+          { name: "line_no", dataType: "integer" },
+          { name: "sku", dataType: "text" },
+          { name: "qty", dataType: "integer" },
+        ],
+        primaryKey: ["order_id", "line_no"],
+        foreignKeys: [
+          {
+            columns: ["order_id"],
+            references: { table: "orders", columns: ["order_id"] },
+          },
+        ],
+      });
+
+      expect(byTable.get("account_audits")).toEqual({
+        table: "account_audits",
+        columns: [
+          { name: "audit_id", dataType: "integer" },
+          { name: "acc_id", dataType: "integer" },
+          { name: "ten_id", dataType: "integer" },
+        ],
+        primaryKey: ["audit_id"],
+        foreignKeys: [
+          {
+            columns: ["acc_id", "ten_id"],
+            references: { table: "accounts", columns: ["account_id", "tenant_id"] },
+          },
+        ],
+      });
+
+      expect(byTable.get("notes")).toEqual({
         table: "notes",
         columns: [
           { name: "body", dataType: "text" },
