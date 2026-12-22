@@ -3,7 +3,24 @@ import { StdioClientTransport, getDefaultEnvironment } from "@modelcontextprotoc
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { SSEClientTransport } from "@modelcontextprotocol/sdk/client/sse.js";
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
-import { configView, connectionsOf, mergeSavedConfig, readStoredConfig, validateStdioConnectionSpec, withPresets, type McpTransportPolicy, type StoredMcpConfig } from "./config.js";
+import {
+  assertOutboundUrlSyntaxAndLiteralAllowed,
+  createValidatedFetch,
+  resolveWebHostOutboundPolicy,
+  validateOutboundUrl,
+  type OutboundTargetPolicy,
+} from "@data-agent/database";
+import {
+  configView,
+  connectionsOf,
+  mergeSavedConfig,
+  missingFields,
+  readStoredConfig,
+  validateStdioConnectionSpec,
+  withPresets,
+  type McpTransportPolicy,
+  type StoredMcpConfig,
+} from "./config.js";
 import { DEFAULT_MCP_PRESETS, type McpConnectionSpec, type McpHostServer, type McpPreset } from "./presets.js";
 
 /** One tool of a connected plugin, under a name unique across plugins. */
@@ -44,6 +61,8 @@ export interface McpPluginSupervisorOptions {
   readonly retryAfterMs?: number;
   /** Longest tool result passed on to the model. */
   readonly maxResultChars?: number;
+  /** Operator-configured outbound network target policy. Defaults to strict Web Host policy. */
+  readonly outboundPolicy?: OutboundTargetPolicy;
   /** Tests replace the transports. */
   readonly createTransport?: (spec: McpConnectionSpec) => Transport;
 }
@@ -70,8 +89,13 @@ export function defaultTransport(spec: McpConnectionSpec, policy?: McpTransportP
     validateStdioConnectionSpec(spec, policy);
     return new StdioClientTransport({ command: spec.command, args: [...spec.args], env: { ...getDefaultEnvironment(), ...spec.env }, stderr: "ignore" });
   }
+  const outboundPolicy = policy?.outboundPolicy ?? resolveWebHostOutboundPolicy();
+  const url = assertOutboundUrlSyntaxAndLiteralAllowed(spec.url, outboundPolicy);
   const requestInit = { headers: { ...spec.headers } };
-  return spec.transport === "sse" ? new SSEClientTransport(new URL(spec.url), { requestInit }) : new StreamableHTTPClientTransport(new URL(spec.url), { requestInit });
+  const validatedFetch = createValidatedFetch(outboundPolicy);
+  return spec.transport === "sse"
+    ? new SSEClientTransport(url, { requestInit, fetch: validatedFetch })
+    : new StreamableHTTPClientTransport(url, { requestInit, fetch: validatedFetch });
 }
 
 function message(error: unknown): string {
@@ -106,9 +130,11 @@ export function createMcpPluginSupervisor(options: McpPluginSupervisorOptions) {
   const callTimeoutMs = options.callTimeoutMs ?? 60_000;
   const maxResultChars = options.maxResultChars ?? 20_000;
   const retryAfterMs = options.retryAfterMs ?? 60_000;
+  const outboundPolicy = options.outboundPolicy ?? resolveWebHostOutboundPolicy();
   const policy: McpTransportPolicy = {
     ...(options.allowCustomStdio !== undefined ? { allowCustomStdio: options.allowCustomStdio } : {}),
     ...(options.allowedStdioCommands !== undefined ? { allowedStdioCommands: options.allowedStdioCommands } : {}),
+    outboundPolicy,
   };
   const hostServers = options.hostServers ?? [];
   const connections = new Map<string, Connection>();
@@ -128,10 +154,13 @@ export function createMcpPluginSupervisor(options: McpPluginSupervisorOptions) {
 
   const connect = async (connection: Connection) => {
     const client = new Client({ name: "yourdb", version: "0.1.0" });
-    const transport = options.createTransport
-      ? options.createTransport(connection.spec)
-      : defaultTransport(connection.spec, connection.isPreset ? undefined : policy);
     try {
+      if (connection.spec.transport !== "stdio") {
+        await validateOutboundUrl(connection.spec.url, outboundPolicy);
+      }
+      const transport = options.createTransport
+        ? options.createTransport(connection.spec)
+        : defaultTransport(connection.spec, connection.isPreset ? { outboundPolicy } : policy);
       await withTimeout(client.connect(transport), connectTimeoutMs, "连接");
       const listed = await withTimeout(client.listTools(), connectTimeoutMs, "读取工具列表");
       connection.client = client;
@@ -277,6 +306,28 @@ export function createMcpPluginSupervisor(options: McpPluginSupervisorOptions) {
         : undefined;
       if (reserved) throw new Error(`MCP_CONFIG_INVALID: 名称 "${reserved.name}" 已被预装插件使用`);
       const merged = mergeSavedConfig(readStoredConfig(await options.readConfig()), incoming, presets, policy);
+      for (const server of merged.servers) {
+        const preset = presets.find((item) => item.id === server.preset);
+        if (preset) {
+          if (server.enabled && missingFields(server, preset).length === 0) {
+            for (const spec of connectionsOf(server, presets, policy)) {
+              if (spec.transport !== "stdio") {
+                try {
+                  await validateOutboundUrl(spec.url, outboundPolicy);
+                } catch (error) {
+                  throw new Error(`MCP_CONFIG_INVALID: ${server.name} URL 不可用（${message(error)}）`);
+                }
+              }
+            }
+          }
+        } else if (server.transport && server.transport !== "stdio" && server.url?.trim()) {
+          try {
+            await validateOutboundUrl(server.url.trim(), outboundPolicy);
+          } catch (error) {
+            throw new Error(`MCP_CONFIG_INVALID: ${server.name} URL 不可用（${message(error)}）`);
+          }
+        }
+      }
       await options.writeConfig(merged);
       void reconcile().catch(() => undefined);
       return withHostServers(configView(merged, presets));

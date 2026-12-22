@@ -25,7 +25,7 @@ const servers: DatabaseServers = {
 };
 
 describe.runIf(enabled)("PostgreSQL contract MCP server against a real server", () => {
-  const configured = createConfiguredQueryExecutor({ readSettings: async () => settings, servers });
+  const configured = createConfiguredQueryExecutor({ readSettings: async () => settings, servers, outboundPolicy: { allowLoopback: true } });
   // A session of its own, to watch what the server is running.
   const observer = new pg.Client({ host: settings.host, port: settings.port, user: settings.user, password: settings.password, database: settings.database });
 
@@ -54,7 +54,7 @@ describe.runIf(enabled)("PostgreSQL contract MCP server against a real server", 
   };
 
   it("tests the connection", async () => {
-    expect(await testDatabaseConnection(settings, servers)).toMatchObject({ success: true, message: expect.stringContaining("PostgreSQL 连接成功") });
+    expect(await testDatabaseConnection(settings, servers, { outboundPolicy: { allowLoopback: true } })).toMatchObject({ success: true, message: expect.stringContaining("PostgreSQL 连接成功") });
   });
 
   it("stops a statement at its time limit and keeps serving", async () => {
