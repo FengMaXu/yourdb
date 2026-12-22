@@ -164,4 +164,28 @@ describe('ToolPanel Basis & Audit Drawer', () => {
         expect(screen.getByRole('button', { name: /subagent/ })).toBeInTheDocument();
         expect(screen.getByRole('button', { name: /publish_query_result/ })).toBeInTheDocument();
     });
+
+    it('links basis and trace tab triggers to matching tabpanel regions via aria-controls and aria-labelledby', () => {
+        render(
+            <LanguageProvider>
+                <ToolPanel tools={realSessionTools} />
+            </LanguageProvider>,
+        );
+
+        const basisTab = screen.getByRole('tab', { name: /口径与依据/ });
+        const traceTab = screen.getByRole('tab', { name: /调用链路/ });
+
+        expect(basisTab).toHaveAttribute('aria-selected', 'true');
+        const basisPanel = screen.getByRole('tabpanel');
+        expect(basisTab).toHaveAttribute('aria-controls', basisPanel.id);
+        expect(basisPanel).toHaveAttribute('aria-labelledby', basisTab.id);
+        expect(within(basisPanel).getByText('Answer Spec 口径树')).toBeInTheDocument();
+
+        fireEvent.click(traceTab);
+        expect(traceTab).toHaveAttribute('aria-selected', 'true');
+        const tracePanel = screen.getByRole('tabpanel');
+        expect(traceTab).toHaveAttribute('aria-controls', tracePanel.id);
+        expect(tracePanel).toHaveAttribute('aria-labelledby', traceTab.id);
+        expect(within(tracePanel).getByRole('button', { name: /subagent/ })).toBeInTheDocument();
+    });
 });

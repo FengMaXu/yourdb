@@ -37,6 +37,7 @@ import { SetupChecklist } from './SetupChecklist';
 import { useReadiness } from '../hooks/useReadiness';
 import { mergeToolResultState, type ToolCallState } from './tool-event-state';
 import { chatRunReducer, initialChatRunState, isRunActive, runConnection, runReason as selectRunReason, type ChatRunReason } from './chat-run-state';
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 
 interface SkillActivation {
     name: string;
@@ -1399,27 +1400,31 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
                                 <div className="mb-1 text-[length:var(--font-size-caption)] font-semibold text-brand">{t('chat.clarificationTitle')}</div>
                                 <div className="text-[0.95rem] leading-[1.6] wrap-anywhere whitespace-pre-wrap text-foreground">{pendingClarification.question}</div>
                                 {pendingClarification.options.length > 0 && (
-                                    <div className="mt-2.5 flex flex-col gap-1.5" role="radiogroup" aria-label={t('chat.clarificationOptions')}>
+                                    <ToggleGroup
+                                        orientation="vertical"
+                                        multiple={false}
+                                        value={selectedClarificationOption ? [selectedClarificationOption] : []}
+                                        onValueChange={(nextValue) => {
+                                            setSelectedClarificationOption(nextValue[0] ?? null);
+                                        }}
+                                        disabled={isSubmittingClarification}
+                                        aria-label={t('chat.clarificationOptions')}
+                                        className="mt-2.5 flex w-full flex-col gap-1.5"
+                                    >
                                         {pendingClarification.options.map((option) => {
                                             const isSelected = selectedClarificationOption === option;
                                             return (
-                                                <button
+                                                <ToggleGroupItem
                                                     key={option}
-                                                    type="button"
-                                                    role="radio"
-                                                    aria-checked={isSelected}
-                                                    className={`group/option flex w-full cursor-pointer items-start gap-2.5 rounded-[var(--radius-sm)] border px-3 py-2 text-left text-[length:var(--font-size-body-sm)] leading-normal text-foreground transition-[border-color,background-color] disabled:cursor-not-allowed disabled:opacity-58 motion-reduce:transition-none ${isSelected ? 'border-brand/50 bg-brand-soft' : 'border-border bg-[var(--frame-surface)] enabled:hover:border-border-strong'}`}
-                                                    onClick={() => {
-                                                        setSelectedClarificationOption((prev) => (prev === option ? null : option));
-                                                    }}
-                                                    disabled={isSubmittingClarification}
+                                                    value={option}
+                                                    className={`group/option flex h-auto min-w-0 w-full cursor-pointer items-start justify-start gap-2.5 whitespace-normal rounded-[var(--radius-sm)] border px-3 py-2 text-left text-[length:var(--font-size-body-sm)] font-normal leading-normal text-foreground transition-[border-color,background-color] disabled:cursor-not-allowed disabled:opacity-58 motion-reduce:transition-none ${isSelected ? 'border-brand/50 bg-brand-soft hover:bg-brand-soft aria-pressed:bg-brand-soft' : 'border-border bg-[var(--frame-surface)] hover:bg-[var(--frame-surface)] enabled:hover:border-border-strong'}`}
                                                 >
                                                     <span className={`mt-[3px] size-3.5 shrink-0 rounded-full transition-[border-color,border-width] motion-reduce:transition-none ${isSelected ? 'border-4 border-brand' : 'border-[1.5px] border-border-strong'}`} aria-hidden="true" />
                                                     <span>{option}</span>
-                                                </button>
+                                                </ToggleGroupItem>
                                             );
                                         })}
-                                    </div>
+                                    </ToggleGroup>
                                 )}
                                 <div className="mt-2.5 flex items-end gap-2 rounded-[var(--radius-md)] border border-border bg-[var(--frame-surface)] py-1.5 pr-1.5 pl-3 transition-[border-color,box-shadow] focus-within:border-[rgba(194,65,12,0.36)] focus-within:shadow-[var(--shadow-ring)] motion-reduce:transition-none">
                                     <textarea

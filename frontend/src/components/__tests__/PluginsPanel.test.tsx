@@ -113,4 +113,62 @@ describe('PluginsPanel MCP presets', () => {
         const saved = api.saveMcpConfigViaRuntime.mock.calls[0]![0] as { servers: Array<Record<string, unknown>> };
         expect(saved.servers[0]).toMatchObject({ name: 'qcc', field_values: { apiKey: 'k-1', groups: ['company', 'risk'] } });
     });
+
+    it('links Installed and Settings tabs to matching tabpanels via aria-controls and aria-labelledby', async () => {
+        render(<PluginsPanel tab="MCP" />);
+        await screen.findByText('企查查');
+
+        const [installedTab, settingsTab] = screen.getAllByRole('tab');
+        expect(installedTab).toHaveAttribute('aria-selected', 'true');
+        const installedPanel = screen.getByRole('tabpanel');
+        expect(installedTab).toHaveAttribute('aria-controls', installedPanel.id);
+        expect(installedPanel).toHaveAttribute('aria-labelledby', installedTab!.id);
+
+        fireEvent.click(settingsTab!);
+        expect(settingsTab).toHaveAttribute('aria-selected', 'true');
+        const settingsPanel = screen.getByRole('tabpanel');
+        expect(settingsTab).toHaveAttribute('aria-controls', settingsPanel.id);
+        expect(settingsPanel).toHaveAttribute('aria-labelledby', settingsTab!.id);
+    });
+
+    it('supports roving tabIndex and arrow-key selection in the MCP transport radiogroup', async () => {
+        render(<PluginsPanel tab="MCP" />);
+        await screen.findByText('企查查');
+        fireEvent.click(screen.getAllByRole('tab')[1]!);
+
+        // Select the custom server ('mine', transport: 'http') to render CustomForm.
+        fireEvent.click(await screen.findByRole('button', { name: /mine/ }));
+
+        const radioGroup = await screen.findByRole('radiogroup');
+        expect(radioGroup).toHaveAttribute('aria-labelledby', 'mcp-transport-label');
+
+        const [stdioRadio, httpRadio, sseRadio] = screen.getAllByRole('radio');
+        expect(httpRadio).toHaveAttribute('aria-checked', 'true');
+        expect(httpRadio).toHaveAttribute('tabindex', '0');
+        expect(stdioRadio).toHaveAttribute('tabindex', '-1');
+        expect(sseRadio).toHaveAttribute('tabindex', '-1');
+
+        // ArrowRight moves focus and selection from HTTP to SSE.
+        httpRadio!.focus();
+        fireEvent.keyDown(httpRadio!, { key: 'ArrowRight' });
+        await waitFor(() => expect(sseRadio).toHaveFocus());
+        expect(sseRadio).toHaveAttribute('aria-checked', 'true');
+        expect(sseRadio).toHaveAttribute('tabindex', '0');
+        expect(httpRadio).toHaveAttribute('tabindex', '-1');
+
+        // ArrowDown wraps from SSE to stdio.
+        fireEvent.keyDown(sseRadio!, { key: 'ArrowDown' });
+        await waitFor(() => expect(stdioRadio).toHaveFocus());
+        expect(stdioRadio).toHaveAttribute('aria-checked', 'true');
+        expect(stdioRadio).toHaveAttribute('tabindex', '0');
+
+        // ArrowUp wraps back to SSE, and ArrowLeft moves to HTTP.
+        fireEvent.keyDown(stdioRadio!, { key: 'ArrowUp' });
+        await waitFor(() => expect(sseRadio).toHaveFocus());
+        expect(sseRadio).toHaveAttribute('aria-checked', 'true');
+
+        fireEvent.keyDown(sseRadio!, { key: 'ArrowLeft' });
+        await waitFor(() => expect(httpRadio).toHaveFocus());
+        expect(httpRadio).toHaveAttribute('aria-checked', 'true');
+    });
 });
