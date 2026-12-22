@@ -1,4 +1,5 @@
 import { isAgentMessageEmpty, visibleAgentContent, type AgentMessageLike } from './agent-message';
+import { translate } from '../context/LanguageContext';
 
 /**
  * A conversation shows one agent *turn* per user message: every model step the
@@ -111,6 +112,8 @@ export function formatDuration(ms: number, language: 'zh' | 'en'): string {
     const total = Math.max(0, Math.round(ms / 1000));
     const minutes = Math.floor(total / 60);
     const seconds = total % 60;
-    if (language === 'en') return minutes > 0 ? `${minutes}m ${seconds}s` : `${seconds}s`;
-    return minutes > 0 ? `${minutes} 分 ${seconds} 秒` : `${seconds} 秒`;
+    return (minutes > 0
+        ? translate(language, 'duration.minutesSeconds').replace('{minutes}', String(minutes))
+        : translate(language, 'duration.seconds'))
+        .replace('{seconds}', String(seconds));
 }

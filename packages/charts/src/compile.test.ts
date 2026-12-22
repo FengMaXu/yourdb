@@ -615,3 +615,47 @@ describe("Horizontal charts in narrow tiles", () => {
     expect(axis(wide.option, "xAxis")[0]!.splitNumber).toBe(5);
   });
 });
+
+describe("ECharts ARIA defaults", () => {
+  const ratio: FieldMeta = { type: "quantitative", storage: "ratio", additivity: "non_additive" };
+  const markCases: readonly [string, ChartSpec, ChartDataset][] = [
+    ["cartesian bar", cartesian([{ type: "bar", y: { field: "sales" } }]), regions],
+    ["cartesian line", cartesian([{ type: "line", y: { field: "sales" } }]), regions],
+    ["cartesian area", cartesian([{ type: "area", y: { field: "sales" } }]), regions],
+    ["cartesian scatter", cartesian([{ type: "scatter", y: { field: "sales" } }]), regions],
+    ["pie", { version: 1, data, fields: { sales: additive }, chart: { mark: "pie", category: { field: "region" }, value: { field: "sales" } } } as ChartSpec, regions],
+    ["heatmap", { version: 1, data, fields: { growth: ratio }, chart: { mark: "heatmap", x: { field: "month" }, y: { field: "region" }, color: { field: "growth" } } } as ChartSpec, { columns: ["region", "month", "growth"], rows: [["east", "2025-01", 0.1], ["west", "2025-02", 0.2]] }],
+    ["histogram", { version: 1, data, fields: { lo: additive, hi: additive, n: additive }, chart: { mark: "histogram", start: { field: "lo" }, end: { field: "hi" }, value: { field: "n" } } } as ChartSpec, { columns: ["lo", "hi", "n"], rows: [[0, 100, 3], [100, 200, 5]] }],
+    ["boxplot", { version: 1, data, fields: { mn: additive, q1: additive, md: additive, q3: additive, mx: additive }, chart: { mark: "boxplot", category: { field: "region" }, min: { field: "mn" }, q1: { field: "q1" }, median: { field: "md" }, q3: { field: "q3" }, max: { field: "mx" }, whisker: "iqr_1_5" } } as ChartSpec, { columns: ["region", "mn", "q1", "md", "q3", "mx"], rows: [["east", 1, 2, 3, 4, 5]] }],
+    ["waterfall", { version: 1, data, fields: { s: additive, e: additive }, chart: { mark: "waterfall", step: { field: "step" }, start: { field: "s" }, end: { field: "e" }, total: { field: "t" } } } as ChartSpec, { columns: ["step", "s", "e", "t"], rows: [["start", 0, 100, true], ["gain", 100, 140, false], ["end", 0, 140, true]] }],
+    ["sankey", { version: 1, data, fields: { n: additive }, chart: { mark: "sankey", source: { field: "from" }, target: { field: "to" }, value: { field: "n" } } } as ChartSpec, { columns: ["from", "to", "n"], rows: [["visit", "signup", 60], ["visit", "leave", 40]] }],
+    ["treemap", { version: 1, data, fields: { v: additive }, chart: { mark: "treemap", path: [{ field: "sector" }, { field: "industry" }], value: { field: "v" } } } as ChartSpec, { columns: ["sector", "industry", "v"], rows: [["retail", "food", 60], ["retail", "tech", 40]] }],
+    ["funnel", { version: 1, data, fields: { n: additive }, chart: { mark: "funnel", stage: { field: "stage" }, value: { field: "n" } } } as ChartSpec, { columns: ["stage", "n"], rows: [["visit", 100], ["buy", 20]] }],
+    ["sunburst", { version: 1, data, fields: { v: additive }, chart: { mark: "sunburst", path: [{ field: "sector" }, { field: "industry" }], value: { field: "v" } } } as ChartSpec, { columns: ["sector", "industry", "v"], rows: [["retail", "food", 60], ["retail", "tech", 40]] }],
+  ];
+
+  it("enables option.aria.enabled by default across every chart mark", () => {
+    for (const [label, spec, dataset] of markCases) {
+      const interactive = ok(compileChart(spec, dataset, { target: "interactive" }));
+      expect(interactive.option.aria, `${label} (interactive)`).toEqual({ enabled: true });
+      const compact = ok(compileChart(spec, dataset, { target: "interactive", density: "compact" }));
+      expect(compact.option.aria, `${label} (compact)`).toEqual({ enabled: true });
+      const staticResult = ok(compileChart(spec, dataset, { target: "static" }));
+      expect(staticResult.option.aria, `${label} (static)`).toEqual({ enabled: true });
+    }
+  });
+
+  it("allows callers to override or customize the aria option", () => {
+    const disabled = ok(compileChart(cartesian([{ type: "bar", y: { field: "sales" } }]), regions, {
+      target: "interactive",
+      aria: { enabled: false },
+    }));
+    expect(disabled.option.aria).toEqual({ enabled: false });
+
+    const customized = ok(compileChart(cartesian([{ type: "bar", y: { field: "sales" } }]), regions, {
+      target: "interactive",
+      aria: { label: { description: "Custom chart summary" } },
+    }));
+    expect(customized.option.aria).toEqual({ enabled: true, label: { description: "Custom chart summary" } });
+  });
+});

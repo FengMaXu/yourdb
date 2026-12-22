@@ -16,7 +16,12 @@ export function compileChart(input: unknown, dataset: ChartDataset, options: Cha
   const chart = checked.spec.chart;
   const option = markOf(chart).compile(context, chart);
   if (context.errors.length > 0 || !option) return { ok: false, errors: context.errors };
-  return { ok: true, spec: checked.spec, option: options.density === "compact" ? applyCompactDensity(option) : option, notices: context.notices };
+  const styled = options.density === "compact" ? applyCompactDensity(option) : option;
+  const existingAria = styled.aria && typeof styled.aria === "object" && !Array.isArray(styled.aria)
+    ? (styled.aria as Record<string, unknown>)
+    : {};
+  const aria = { enabled: true, ...existingAria, ...(options.aria ?? {}) };
+  return { ok: true, spec: checked.spec, option: { ...styled, aria }, notices: context.notices };
 }
 
 /** Validate a ChartSpec against its dataset without keeping the compiled option. */

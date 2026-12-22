@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { execFileSync } from "node:child_process";
 import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -90,11 +91,12 @@ describe("protocol application host", () => {
     const dir = await mkdtemp(join(tmpdir(), "data-agent-desktop-config-"));
     const metadata = new MetadataStore(join(dir, "app.sqlite3"));
     try {
+      const realPython = execFileSync(process.platform === "win32" ? "python" : "python3", ["-c", "import sys; print(sys.executable)"], { encoding: "utf8" }).trim();
       const runtime = new DataAgentRuntime({ metadata, pythonExecutable: "bundled-python", bundledPythonExecutable: "bundled-python" });
-      const saved = await runtime.dispatch({ protocolVersion: 1, requestId: "config", command: { type: "config.save", patch: { provider: "openai", model: "test", api_key: "secret", python_runtime: { mode: "external", executable: "custom-python" } } } }, context);
-      expect((saved.response as { config?: Record<string, unknown> }).config).toEqual({ provider: "openai", model: "test", python_runtime: { mode: "external", executable: "custom-python" } });
-      expect(await metadata.getConfig("ui.settings")).toEqual({ provider: "openai", model: "test", python_runtime: { mode: "external", executable: "custom-python" } });
-      expect(runtime.pythonExecutablePath).toBe("custom-python");
+      const saved = await runtime.dispatch({ protocolVersion: 1, requestId: "config", command: { type: "config.save", patch: { provider: "openai", model: "test", api_key: "secret", python_runtime: { mode: "external", executable: realPython } } } }, context);
+      expect((saved.response as { config?: Record<string, unknown> }).config).toEqual({ provider: "openai", model: "test", python_runtime: { mode: "external", executable: realPython } });
+      expect(await metadata.getConfig("ui.settings")).toEqual({ provider: "openai", model: "test", python_runtime: { mode: "external", executable: realPython } });
+      expect(runtime.pythonExecutablePath).toBe(realPython);
     } finally {
       await metadata.close();
       await rm(dir, { recursive: true, force: true });
@@ -133,6 +135,58 @@ describe("protocol application host", () => {
 
       const second = await runtime.dispatch({ protocolVersion: 1, requestId: "s2", command: { type: "db.sample" } }, context);
       expect((second.response as { details?: { database?: string } }).details?.database).toBe(database);
+
+      // Web Host clients do not receive the full server filesystem path in db.sample details.
+      const webContext = { userId: "web-user", host: "web" as const };
+      const webSample = await runtime.dispatch({ protocolVersion: 1, requestId: "s3", command: { type: "db.sample" } }, webContext);
+      expect(webSample.response).toMatchObject({ type: "test.result", success: true, details: { database: "sample-sales.sqlite" } });
+    } finally {
+      await metadata.close();
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("rejects forbidden SQLite paths in config.save before persisting ui.settings", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "data-agent-sqlite-save-"));
+    const samplesDir = join(dir, "samples");
+    const metadataDir = join(dir, "metadata");
+    const outsideDir = join(dir, "outside");
+    await Promise.all([
+      mkdir(samplesDir, { recursive: true }),
+      mkdir(metadataDir, { recursive: true }),
+      mkdir(outsideDir, { recursive: true }),
+    ]);
+    const metadataPath = join(metadataDir, "app.db");
+    const outsidePath = join(outsideDir, "canary.sqlite");
+    const allowedPath = join(samplesDir, "allowed.sqlite");
+    await writeFile(outsidePath, "");
+    await writeFile(allowedPath, "");
+    const metadata = new MetadataStore(metadataPath);
+    try {
+      const runtime = new DataAgentRuntime({ metadata });
+      runtime.sqlitePolicy = { allowedRoots: [samplesDir], deniedPaths: [metadataDir] };
+      const webContext = { userId: "web-user", host: "web" as const };
+
+      await expect(runtime.dispatch({
+        protocolVersion: 1,
+        requestId: "deny-outside",
+        command: { type: "config.save", patch: { driver: "sqlite", database: outsidePath } },
+      }, webContext)).rejects.toThrow("SQLITE_DATABASE_PATH_FORBIDDEN");
+      expect(await metadata.getConfig("ui.settings")).toBeNull();
+
+      await expect(runtime.dispatch({
+        protocolVersion: 1,
+        requestId: "deny-metadata",
+        command: { type: "config.save", patch: { driver: "sqlite", database: metadataPath } },
+      }, webContext)).rejects.toThrow("SQLITE_DATABASE_PATH_FORBIDDEN");
+      expect(await metadata.getConfig("ui.settings")).toBeNull();
+
+      await runtime.dispatch({
+        protocolVersion: 1,
+        requestId: "allow-sample",
+        command: { type: "config.save", patch: { driver: "sqlite", database: allowedPath } },
+      }, webContext);
+      expect(await metadata.getConfig("ui.settings")).toMatchObject({ driver: "sqlite" });
     } finally {
       await metadata.close();
       await rm(dir, { recursive: true, force: true });
