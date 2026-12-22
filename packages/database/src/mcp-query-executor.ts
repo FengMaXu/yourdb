@@ -258,20 +258,24 @@ export function createMcpQueryExecutor(options: McpQueryExecutorOptions) {
       // A tool that failed is a failure, with or without a message.
       if (result.isError) throw new Error(`MCP_TOOL_ERROR: ${text ? text.slice(0, 300) : "the database server gave no cause"}`);
       if (!text) throw new Error("MCP_SCHEMA_EMPTY_RESPONSE");
-      let payload: { schema?: Array<{ table?: unknown; columns?: Array<{ name?: unknown; type?: unknown }>; primaryKey?: unknown; uniqueKeys?: unknown; foreignKeys?: unknown }> };
+      let payload: { schema?: Array<{ table?: unknown; columns?: Array<{ name?: unknown; type?: unknown; dataType?: unknown }>; primaryKey?: unknown; uniqueKeys?: unknown; foreignKeys?: unknown }> };
       try { payload = JSON.parse(text) as typeof payload; }
       catch { throw new Error(`MCP_SCHEMA_BAD_RESPONSE: ${text.slice(0, 300)}`); }
       return {
         connectionId: options.connectionId ?? `${options.dialect ?? "mysql"}:${String(options.env?.DATA_AGENT_MYSQL_DATABASE ?? "configured")}`,
         dialect: options.dialect ?? "mysql",
-        tables: (payload.schema ?? []).flatMap((table) => typeof table.table === "string" ? [{
-          name: table.table,
-          columns: (table.columns ?? []).flatMap((column) => typeof column.name === "string" ? [column.name] : []),
-          ...(columnTypesOf(table.columns) ? { columnTypes: columnTypesOf(table.columns)! } : {}),
-          ...(Array.isArray(table.primaryKey) ? { primaryKey: table.primaryKey.filter((column): column is string => typeof column === "string") } : {}),
-          ...(Array.isArray(table.uniqueKeys) ? { uniqueKeys: table.uniqueKeys.filter((key): key is string[] => Array.isArray(key) && key.every((column) => typeof column === "string")) } : {}),
-          ...(Array.isArray(table.foreignKeys) ? { foreignKeys: table.foreignKeys.filter((key): key is { columns: string[]; references: { table: string; columns: string[] } } => Boolean(key && typeof key === "object" && Array.isArray((key as any).columns) && (key as any).references && typeof (key as any).references.table === "string" && Array.isArray((key as any).references.columns))).map((key) => ({ columns: key.columns, references: key.references })) } : {}),
-        }] : []),
+        tables: (payload.schema ?? []).flatMap((table) => {
+          if (typeof table.table !== "string") return [];
+          const columnTypes = columnTypesOf(table.columns);
+          return [{
+            name: table.table,
+            columns: (table.columns ?? []).flatMap((column) => typeof column.name === "string" ? [column.name] : []),
+            ...(columnTypes ? { columnTypes } : {}),
+            ...(Array.isArray(table.primaryKey) ? { primaryKey: table.primaryKey.filter((column): column is string => typeof column === "string") } : {}),
+            ...(Array.isArray(table.uniqueKeys) ? { uniqueKeys: table.uniqueKeys.filter((key): key is string[] => Array.isArray(key) && key.every((column) => typeof column === "string")) } : {}),
+            ...(Array.isArray(table.foreignKeys) ? { foreignKeys: table.foreignKeys.filter((key): key is { columns: string[]; references: { table: string; columns: string[] } } => Boolean(key && typeof key === "object" && Array.isArray((key as any).columns) && (key as any).references && typeof (key as any).references.table === "string" && Array.isArray((key as any).references.columns))).map((key) => ({ columns: key.columns, references: key.references })) } : {}),
+          }];
+        }),
       };
     },
     resetConnection,

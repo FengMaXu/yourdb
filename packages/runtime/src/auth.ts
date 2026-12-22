@@ -1,4 +1,4 @@
-import { randomBytes, randomUUID, scryptSync, timingSafeEqual } from "node:crypto";
+import { randomBytes, randomUUID, scrypt, timingSafeEqual } from "node:crypto";
 
 export interface AuthUser { id: string; username: string; displayName: string }
 
@@ -18,7 +18,24 @@ export class LocalAuthService {
   private tokens = new Map<string, AuthUser>();
   constructor(private readonly store?: LocalAuthStore) {}
 
-  private hash(password: string, salt: Buffer): Buffer { return scryptSync(password, salt, 32); }
+  private hash(password: string, salt: Buffer): Promise<Buffer> {
+    return new Promise((resolve, reject) => {
+      scrypt(password, salt, 32, (error, derivedKey) => {
+        if (error) reject(error);
+        else resolve(derivedKey);
+      });
+    });
+  }
+
+  private async issueSession(user: AuthUser): Promise<{ user: AuthUser; token: string }> {
+    const token = randomBytes(32).toString("hex");
+    if (!this.store) {
+      this.tokens.set(token, user);
+      return { user, token };
+    }
+    await this.store.call("auth.token.set", "system", { token, userId: user.id, username: user.username, displayName: user.displayName });
+    return { user, token };
+  }
 
   /** Number of registered accounts (0 ⇒ registration open for the first admin). */
   async userCount(): Promise<number> {
@@ -32,35 +49,42 @@ export class LocalAuthService {
     if (!this.store) {
       if (this.users.has(username)) throw new Error("AUTH_REGISTRATION_FAILED");
       const salt = randomBytes(16); const user = { id: randomUUID(), username, displayName };
-      this.users.set(username, { user, hash: this.hash(password, salt), salt });
+      const hash = await this.hash(password, salt);
+      if (this.users.has(username)) throw new Error("AUTH_REGISTRATION_FAILED");
+      this.users.set(username, { user, hash, salt });
       return user;
     }
     if ((await this.userCount()) > 0) throw new Error("AUTH_REGISTRATION_CLOSED");
     const salt = randomBytes(16);
     const user = { id: randomUUID(), username, displayName };
+    const hash = await this.hash(password, salt);
     const result = await this.store.call("auth.register", "system", {
-      username, userId: user.id, displayName, salt: salt.toString("hex"), hash: this.hash(password, salt).toString("hex"),
+      username, userId: user.id, displayName, salt: salt.toString("hex"), hash: hash.toString("hex"),
     }) as { ok: boolean; reason?: string };
     if (!result?.ok) throw new Error(result?.reason ?? "AUTH_REGISTRATION_FAILED");
     return user;
   }
 
+  async registerAndLogin(username: string, password: string, displayName = username): Promise<{ user: AuthUser; token: string }> {
+    const user = await this.register(username, password, displayName);
+    return this.issueSession(user);
+  }
+
   async login(username: string, password: string): Promise<{ user: AuthUser; token: string }> {
     if (!this.store) {
       const record = this.users.get(username); if (!record) throw new Error("AUTH_INVALID_CREDENTIALS");
-      if (!timingSafeEqual(this.hash(password, record.salt), record.hash)) throw new Error("AUTH_INVALID_CREDENTIALS");
-      const token = randomBytes(32).toString("hex"); this.tokens.set(token, record.user);
-      return { user: record.user, token };
+      const derived = await this.hash(password, record.salt);
+      if (!timingSafeEqual(derived, record.hash)) throw new Error("AUTH_INVALID_CREDENTIALS");
+      return this.issueSession(record.user);
     }
     const row = await this.store.call("auth.verify", "system", { username }) as
       { userId: string; displayName: string; salt: string; hash: string } | null;
     if (!row) throw new Error("AUTH_INVALID_CREDENTIALS");
     const salt = Buffer.from(row.salt, "hex");
-    if (!timingSafeEqual(this.hash(password, salt), Buffer.from(row.hash, "hex"))) throw new Error("AUTH_INVALID_CREDENTIALS");
+    const derived = await this.hash(password, salt);
+    if (!timingSafeEqual(derived, Buffer.from(row.hash, "hex"))) throw new Error("AUTH_INVALID_CREDENTIALS");
     const user = { id: row.userId, username, displayName: row.displayName };
-    const token = randomBytes(32).toString("hex");
-    await this.store.call("auth.token.set", "system", { token, userId: user.id, username: user.username, displayName: user.displayName });
-    return { user, token };
+    return this.issueSession(user);
   }
 
   async authenticate(token: string | undefined): Promise<AuthUser | undefined> {

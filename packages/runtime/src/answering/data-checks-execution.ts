@@ -35,13 +35,13 @@ async function observe(deps: AnsweringDeps, target: IdentityTarget, context: Bus
   const rows = await deps.schemaProfile.count(queries.rows, context, "entity-identity");
   if (rows === undefined) return { ...base, limitation: "the table could not be counted" };
   if (rows > maxRows) return { ...base, rows, limitation: `more than ${maxRows} rows; distinct counts skipped` };
-  let distinctRows: number | undefined;
-  let distinctKeys: number | undefined;
+  const [distinctRows, distinctKeys] = await Promise.all([
+    deps.schemaProfile.count(queries.distinctRows, context, "entity-identity"),
+    // A key the table does not have is normal for a multi-table source; it is left out.
+    queries.distinctKeys ? deps.schemaProfile.count(queries.distinctKeys, context, "entity-identity") : Promise.resolve(undefined),
+  ]);
   const limitations: string[] = [];
-  distinctRows = await deps.schemaProfile.count(queries.distinctRows, context, "entity-identity");
   if (distinctRows === undefined) limitations.push("distinct rows could not be counted");
-  // A key the table does not have is normal for a multi-table source; it is left out.
-  if (queries.distinctKeys) distinctKeys = await deps.schemaProfile.count(queries.distinctKeys, context, "entity-identity");
   return {
     ...base,
     rows,
@@ -98,22 +98,25 @@ export async function recordDataChecks(deps: AnsweringDeps, taskId: TaskId, revi
   const calendarApplies = isSettled(revision.fields["population.time"]) && (isSettled(revision.fields["grouping"]) || isSettled(revision.fields["measure.formula"]));
   if (!identityApplies && !calendarApplies) return undefined;
 
-  let entityIdentity: EntityIdentityReport | undefined;
-  if (identityApplies) {
-    const { targets, limitations } = identityTargets(revision.fields);
-    const carried = snapshot.parent?.entityIdentity?.observations ?? [];
-    const observations: TableIdentityObservation[] = [];
-    for (const target of targets) observations.push(carried.find((item) => sameTarget(item, target)) ?? await observe(deps, target, context));
-    entityIdentity = evaluateEntityIdentity(revision.fields, observations, limitations);
-  }
-  let calendarCoverage: CalendarCoverageReport | undefined;
-  if (calendarApplies) {
-    const { target, limitation } = calendarTarget(revision.fields);
-    const carried = snapshot.parent?.calendarCoverage;
-    calendarCoverage = target
-      ? carried && sameCalendar(carried.target, target) ? carried : await readCalendar(deps, target, context)
-      : limitation ? { ruleVersion: CALENDAR_COVERAGE_RULE_VERSION, status: "unknown", limitations: [limitation] } : undefined;
-  }
+  const [entityIdentity, calendarCoverage] = await Promise.all([
+    (async (): Promise<EntityIdentityReport | undefined> => {
+      if (!identityApplies) return undefined;
+      const { targets, limitations } = identityTargets(revision.fields);
+      const carried = snapshot.parent?.entityIdentity?.observations ?? [];
+      const observations = await Promise.all(
+        targets.map((target) => carried.find((item) => sameTarget(item, target)) ?? observe(deps, target, context)),
+      );
+      return evaluateEntityIdentity(revision.fields, observations, limitations);
+    })(),
+    (async (): Promise<CalendarCoverageReport | undefined> => {
+      if (!calendarApplies) return undefined;
+      const { target, limitation } = calendarTarget(revision.fields);
+      const carried = snapshot.parent?.calendarCoverage;
+      return target
+        ? carried && sameCalendar(carried.target, target) ? carried : await readCalendar(deps, target, context)
+        : limitation ? { ruleVersion: CALENDAR_COVERAGE_RULE_VERSION, status: "unknown", limitations: [limitation] } : undefined;
+    })(),
+  ]);
   if (!entityIdentity && !calendarCoverage) return undefined;
   try {
     // A concurrent reader of the same Revision may have recorded first; its reports stand.

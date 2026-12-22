@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { DataAgentCommandEnvelope, DataAgentResponseEnvelope } from '@data-agent/contracts';
 
 /**
@@ -72,19 +72,63 @@ describe('PluginsPanel policy propagation through real runtime-client adapter', 
             ],
         );
 
-        // Installed tab shows the policy error surfaced from status.
+        // Installed tab shows the policy error surfaced from status and links via aria-controls to an existing tabpanel.
         expect(await screen.findByText(/当前主机策略已禁用自定义 stdio 插件/)).toBeInTheDocument();
+        const [installedTab, settingsTab] = screen.getAllByRole('tab');
+        const installedControlsId = installedTab!.getAttribute('aria-controls');
+        expect(installedControlsId).toBeTruthy();
+        const installedPanel = document.getElementById(installedControlsId!);
+        expect(installedPanel).toBeInTheDocument();
+        expect(installedPanel).toHaveAttribute('role', 'tabpanel');
+        expect(installedPanel).toHaveAttribute('aria-labelledby', installedTab!.id);
 
-        // Switch to Settings tab: stdio radio is disabled and alert banner renders.
-        fireEvent.click(screen.getAllByRole('tab')[1]!);
+        // Switch to Settings tab: aria-controls points to the mounted settings tabpanel, stdio radio is disabled, and alert banner renders.
+        fireEvent.click(settingsTab!);
+        const settingsControlsId = settingsTab!.getAttribute('aria-controls');
+        expect(settingsControlsId).toBeTruthy();
+        const settingsPanel = document.getElementById(settingsControlsId!);
+        expect(settingsPanel).toBeInTheDocument();
+        expect(settingsPanel).toHaveAttribute('role', 'tabpanel');
+        expect(settingsPanel).toHaveAttribute('aria-labelledby', settingsTab!.id);
+
         const alert = await screen.findByRole('alert');
         expect(alert).toHaveTextContent(/stdio/i);
         expect(screen.getByRole('radio', { name: /stdio/i })).toBeDisabled();
 
         // Adding a new custom plugin defaults to HTTP when stdio is disabled by policy.
         fireEvent.click(screen.getByRole('button', { name: /^(添加|Add)$/ }));
-        expect(screen.getByRole('radio', { name: /HTTP/i })).toHaveAttribute('aria-checked', 'true');
-        expect(screen.getByRole('radio', { name: /stdio/i })).toBeDisabled();
+        const stdioRadio = screen.getByRole('radio', { name: /stdio/i });
+        const httpRadio = screen.getByRole('radio', { name: /HTTP/i });
+        const sseRadio = screen.getByRole('radio', { name: /SSE/i });
+        expect(httpRadio).toHaveAttribute('aria-checked', 'true');
+        expect(stdioRadio).toBeDisabled();
+
+        // Arrow keys must skip disabled stdio and never select it.
+        httpRadio.focus();
+        fireEvent.keyDown(httpRadio, { key: 'ArrowLeft' });
+        await waitFor(() => expect(sseRadio).toHaveFocus());
+        expect(sseRadio).toHaveAttribute('aria-checked', 'true');
+        expect(stdioRadio).toHaveAttribute('aria-checked', 'false');
+
+        fireEvent.keyDown(sseRadio, { key: 'ArrowRight' });
+        await waitFor(() => expect(httpRadio).toHaveFocus());
+        expect(httpRadio).toHaveAttribute('aria-checked', 'true');
+        expect(stdioRadio).toHaveAttribute('aria-checked', 'false');
+
+        fireEvent.keyDown(httpRadio, { key: 'ArrowUp' });
+        await waitFor(() => expect(sseRadio).toHaveFocus());
+        expect(sseRadio).toHaveAttribute('aria-checked', 'true');
+        expect(stdioRadio).toHaveAttribute('aria-checked', 'false');
+
+        fireEvent.keyDown(sseRadio, { key: 'ArrowDown' });
+        await waitFor(() => expect(httpRadio).toHaveFocus());
+        expect(httpRadio).toHaveAttribute('aria-checked', 'true');
+        expect(stdioRadio).toHaveAttribute('aria-checked', 'false');
+
+        // Clicking disabled stdio also must not select it.
+        fireEvent.click(stdioRadio);
+        expect(httpRadio).toHaveAttribute('aria-checked', 'true');
+        expect(stdioRadio).toHaveAttribute('aria-checked', 'false');
     });
 
     it('propagates allowedStdioCommands from mcp.config.result through getMcpConfigViaRuntime into McpSettings', async () => {

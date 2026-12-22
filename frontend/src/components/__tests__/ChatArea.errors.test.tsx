@@ -205,7 +205,7 @@ describe('ChatArea error handling', () => {
         renderChat();
 
         expect(await screen.findByText('Which region?')).toBeInTheDocument();
-        fireEvent.click(screen.getByRole('radio', { name: 'East' }));
+        fireEvent.click(screen.getByRole('button', { name: 'East' }));
         fireEvent.click(screen.getByRole('button', { name: '提交' }));
 
         expect(await screen.findByRole('alert')).toHaveTextContent('Clarification already settled');

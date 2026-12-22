@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { execFileSync } from "node:child_process";
 import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -127,11 +128,12 @@ describe("protocol application host", () => {
     const dir = await mkdtemp(join(tmpdir(), "data-agent-desktop-config-"));
     const metadata = new MetadataStore(join(dir, "app.sqlite3"));
     try {
+      const realPython = execFileSync(process.platform === "win32" ? "python" : "python3", ["-c", "import sys; print(sys.executable)"], { encoding: "utf8" }).trim();
       const runtime = new DataAgentRuntime({ metadata, pythonExecutable: "bundled-python", bundledPythonExecutable: "bundled-python" });
-      const saved = await runtime.dispatch({ protocolVersion: 1, requestId: "config", command: { type: "config.save", patch: { provider: "openai", model: "test", api_key: "secret", python_runtime: { mode: "external", executable: "custom-python" } } } }, context);
-      expect((saved.response as { config?: Record<string, unknown> }).config).toEqual({ provider: "openai", model: "test", python_runtime: { mode: "external", executable: "custom-python" } });
-      expect(await metadata.getConfig("ui.settings")).toEqual({ provider: "openai", model: "test", python_runtime: { mode: "external", executable: "custom-python" } });
-      expect(runtime.pythonExecutablePath).toBe("custom-python");
+      const saved = await runtime.dispatch({ protocolVersion: 1, requestId: "config", command: { type: "config.save", patch: { provider: "openai", model: "test", api_key: "secret", python_runtime: { mode: "external", executable: realPython } } } }, context);
+      expect((saved.response as { config?: Record<string, unknown> }).config).toEqual({ provider: "openai", model: "test", python_runtime: { mode: "external", executable: realPython } });
+      expect(await metadata.getConfig("ui.settings")).toEqual({ provider: "openai", model: "test", python_runtime: { mode: "external", executable: realPython } });
+      expect(runtime.pythonExecutablePath).toBe(realPython);
     } finally {
       await metadata.close();
       await rm(dir, { recursive: true, force: true });

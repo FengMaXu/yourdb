@@ -20,7 +20,7 @@ const pythonExecutable = process.env.DATA_AGENT_PYTHON ?? (existsSync(packedPyth
 
 const { createDataAgentApplication } = await import(toUrl(path.join(root, "packages/runtime/dist/index.js")));
 const { createRuntimeServer } = await import(toUrl(path.join(root, "apps/server/dist/index.js")));
-const { createConfiguredQueryExecutor, resolveWebHostSqlitePolicy } = await import(toUrl(path.join(root, "packages/database/dist/index.js")));
+const { createConfiguredQueryExecutor, resolveWebHostOutboundPolicy, resolveWebHostSqlitePolicy } = await import(toUrl(path.join(root, "packages/database/dist/index.js")));
 const { createHostTesters } = await import(toUrl(path.join(root, "apps/server/dist/host-testers.js")));
 const { createMcpPluginSupervisor, databaseHostServer, isGeneralPurposeStdioCommand } = await import(toUrl(path.join(root, "packages/mcp-plugins/dist/index.js")));
 
@@ -31,12 +31,14 @@ const databaseServers = {
 };
 
 const sqlitePolicy = resolveWebHostSqlitePolicy(dataDir, process.env);
+const outboundPolicy = resolveWebHostOutboundPolicy(process.env);
 
 let application;
 const queryExecutor = createConfiguredQueryExecutor({
   readSettings: () => application.getConfig("ui.settings"),
   servers: databaseServers,
   sqlitePolicy,
+  outboundPolicy,
 });
 const resolveQueryExecutor = () => queryExecutor.resolve();
 
@@ -71,7 +73,7 @@ application = await createDataAgentApplication({
   packagedRoot,
   skillRoots,
 });
-application.setHostTesters(createHostTesters({ databaseServers, sqlitePolicy }));
+application.setHostTesters(createHostTesters({ databaseServers, sqlitePolicy, outboundPolicy }));
 // Trust boundary: DATA_AGENT_MCP_ALLOWED_STDIO_COMMANDS only restricts the executable name/path;
 // users can still supply arbitrary `script` and `args` for custom stdio plugins. Only allowlist
 // dedicated, self-contained MCP server binaries — never general-purpose interpreters/shells/runners
@@ -92,6 +94,7 @@ application.setMcpPlugins(createMcpPluginSupervisor({
   readConfig: () => application.getConfig("mcp.config"),
   writeConfig: (config) => application.setConfig("mcp.config", config),
   hostServers: [databaseHostServer(() => queryExecutor.check())],
+  outboundPolicy,
   allowCustomStdio: allowedMcpStdioCommands.length > 0,
   ...(allowedMcpStdioCommands.length > 0 ? { allowedStdioCommands: allowedMcpStdioCommands } : {}),
 }));

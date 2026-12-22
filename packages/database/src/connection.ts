@@ -1,6 +1,12 @@
 import { lstatSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { createMcpQueryExecutor, type McpQueryExecutorOptions } from "./mcp-query-executor.js";
+import {
+  assertOutboundHostSyntaxAndLiteralAllowed,
+  resolveWebHostOutboundPolicy,
+  validateOutboundHost,
+  type OutboundTargetPolicy,
+} from "./outbound-target.js";
 
 /** Databases the product connects to; each has a contract MCP server. */
 export const DATABASE_DRIVERS = ["mysql", "postgres", "sqlite"] as const;
@@ -28,6 +34,7 @@ export interface SqlitePathPolicy {
 
 export interface DatabaseConnectionOptions {
   readonly sqlitePolicy?: SqlitePathPolicy;
+  readonly outboundPolicy?: OutboundTargetPolicy;
 }
 
 const SQLITE_FORBIDDEN_MESSAGE = "SQLITE_DATABASE_PATH_FORBIDDEN: SQLite 数据库路径不在允许访问的目录内";
@@ -187,9 +194,13 @@ export function databaseConnectionFrom(settings: unknown, options?: DatabaseConn
   }
   const port = text(record.port) === undefined ? undefined : Number(record.port);
   if (port !== undefined && !(Number.isSafeInteger(port) && port >= 1 && port <= 65_535)) throw new Error(`INVALID_DATABASE_PORT: ${String(record.port)}`);
+  const rawHost = text(record.host)?.trim();
+  if (rawHost) {
+    assertOutboundHostSyntaxAndLiteralAllowed(rawHost, options?.outboundPolicy ?? resolveWebHostOutboundPolicy());
+  }
   return {
     driver,
-    ...(text(record.host) ? { host: text(record.host)! } : {}),
+    ...(rawHost ? { host: rawHost } : {}),
     ...(port !== undefined ? { port } : {}),
     ...(text(record.user) ? { user: text(record.user)! } : {}),
     // An empty password is a value the user saved, not a missing one.
@@ -245,16 +256,25 @@ export function createConfiguredQueryExecutor(options: {
   readonly readSettings: () => Promise<unknown>;
   readonly servers: DatabaseServers;
   readonly sqlitePolicy?: SqlitePathPolicy;
+  readonly outboundPolicy?: OutboundTargetPolicy;
 }) {
   let executor: DatabaseQueryExecutor | undefined;
   let executorKey = "";
   const replaced: DatabaseQueryExecutor[] = [];
   // Resolves run one at a time, so a slow settings read cannot replace a newer connection.
   let queue: Promise<unknown> = Promise.resolve();
-  const connectionOptions = options.sqlitePolicy ? { sqlitePolicy: options.sqlitePolicy } : undefined;
+  const outboundPolicy = options.outboundPolicy ?? resolveWebHostOutboundPolicy();
+  const connectionOptions: DatabaseConnectionOptions = {
+    ...(options.sqlitePolicy ? { sqlitePolicy: options.sqlitePolicy } : {}),
+    outboundPolicy,
+  };
   const resolveNow = async (): Promise<DatabaseQueryExecutor> => {
+    const connection = databaseConnectionFrom(await options.readSettings(), connectionOptions);
+    if (connection.driver !== "sqlite") {
+      await validateOutboundHost(connection.host ?? "127.0.0.1", outboundPolicy);
+    }
     const next = databaseExecutorOptions(
-      databaseConnectionFrom(await options.readSettings(), connectionOptions),
+      connection,
       options.servers,
       connectionOptions,
     );
@@ -292,8 +312,16 @@ export async function testDatabaseConnection(
   options?: DatabaseConnectionOptions,
 ): Promise<{ success: boolean; message: string }> {
   let connection: DatabaseConnection;
+  const outboundPolicy = options?.outboundPolicy ?? resolveWebHostOutboundPolicy();
+  const effectiveOptions: DatabaseConnectionOptions = {
+    ...(options ?? {}),
+    outboundPolicy,
+  };
   try {
-    connection = databaseConnectionFrom(settings, options);
+    connection = databaseConnectionFrom(settings, effectiveOptions);
+    if (connection.driver !== "sqlite") {
+      await validateOutboundHost(connection.host ?? "127.0.0.1", outboundPolicy);
+    }
   } catch (error) {
     return { success: false, message: error instanceof Error ? error.message : String(error) };
   }
@@ -302,7 +330,7 @@ export async function testDatabaseConnection(
     ? connection.database!
     : `${connection.host ?? "127.0.0.1"}:${connection.port ?? defaultPort}${connection.database ? `/ ${connection.database}` : ""}`;
   // A test must not wait out the reconnect backoff meant for a running session.
-  const executor = createMcpQueryExecutor({ ...databaseExecutorOptions(connection, servers, options), reconnectDelaysMs: [] });
+  const executor = createMcpQueryExecutor({ ...databaseExecutorOptions(connection, servers, effectiveOptions), reconnectDelaysMs: [] });
   try {
     await executor.run("SELECT 1 AS connection_ok", 1);
     return { success: true, message: `${label} 连接成功（${target}）` };

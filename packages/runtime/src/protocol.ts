@@ -14,7 +14,8 @@ import { MetadataStore } from "./metadata.js";
 import path from "node:path";
 import { WorkspaceStore } from "./workspace.js";
 import { formatPromptWithAttachments, type PromptAttachment } from "./attachments.js";
-import { runPythonJob } from "./python-job.js";
+import { runPythonJob, type IsolatedPythonRunner } from "./python-job.js";
+import { validatePythonExecutable } from "./python-executable-policy.js";
 import { KnowledgeIndex } from "./knowledge.js";
 import {
   canonicalizeKnowledgePath,
@@ -86,6 +87,8 @@ export class DataAgentRuntime implements ApplicationCommandHost {
   private readonly workspace: WorkspaceStore | undefined;
   private pythonExecutable: string | undefined;
   private readonly bundledPythonExecutable: string | undefined;
+  /** Optional OS-level isolation runner required for direct `python.run` on Web Host. */
+  isolatedPythonRunner?: IsolatedPythonRunner;
   private readonly knowledge: KnowledgeIndex | undefined;
   private readonly knowledgeRoot: string | undefined;
   private readonly skillRoots: string[];
@@ -113,13 +116,14 @@ export class DataAgentRuntime implements ApplicationCommandHost {
   private readonly instanceId = randomUUID();
   private agent: RuntimeAgent | undefined;
 
-  constructor(options: { metadata?: MetadataStore; sessions?: RuntimeSessionStore; workspace?: WorkspaceStore; pythonExecutable?: string; bundledPythonExecutable?: string; knowledge?: KnowledgeIndex; knowledgeRoot?: string; skillRoots?: string[]; projectRoot?: string; packagedRoot?: string; clarifications?: ClarificationManager; agent?: RuntimeAgent } = {}) {
+  constructor(options: { metadata?: MetadataStore; sessions?: RuntimeSessionStore; workspace?: WorkspaceStore; pythonExecutable?: string; bundledPythonExecutable?: string; isolatedPythonRunner?: IsolatedPythonRunner; knowledge?: KnowledgeIndex; knowledgeRoot?: string; skillRoots?: string[]; projectRoot?: string; packagedRoot?: string; clarifications?: ClarificationManager; agent?: RuntimeAgent } = {}) {
     this.metadata = options.metadata;
     this.authService = new LocalAuthService(this.metadata);
     this.sessions = options.sessions;
     this.workspace = options.workspace;
     this.pythonExecutable = options.pythonExecutable;
     this.bundledPythonExecutable = options.bundledPythonExecutable ?? options.pythonExecutable;
+    if (options.isolatedPythonRunner) this.isolatedPythonRunner = options.isolatedPythonRunner;
     this.knowledge = options.knowledge;
     this.knowledgeRoot = options.knowledgeRoot;
     this.skillRoots = options.skillRoots ?? resolveSkillRoots({
@@ -299,13 +303,32 @@ export class DataAgentRuntime implements ApplicationCommandHost {
       }
     }
     if (command.command.type === "python.runtime.test") {
+      const requestedMode = command.command.mode;
+      const requestedExecutable = typeof command.command.executable === "string" ? command.command.executable.trim() : "";
+      if (context.host === "web" && (requestedMode === "external" || requestedExecutable !== "")) {
+        throw new DataAgentRuntimeError("INVALID_COMMAND", "PYTHON_EXTERNAL_NOT_ALLOWED: External Python executable overrides are disabled on Web Host");
+      }
+      let executable: string | undefined;
+      if (requestedMode === "external" || requestedExecutable !== "") {
+        try {
+          executable = await validatePythonExecutable(requestedExecutable, {
+            deniedRoots: this.workspace ? [this.workspace.root] : [],
+          });
+        } catch (error) {
+          throw new DataAgentRuntimeError("INVALID_COMMAND", error instanceof Error ? error.message : String(error));
+        }
+      } else {
+        executable = this.bundledPythonExecutable ?? this.pythonExecutable;
+      }
+      if (!executable) {
+        return { protocolVersion: ProtocolVersion, requestId: command.requestId, response: { type: "test.result", success: false, message: "Python runtime is not configured" } };
+      }
       const { execFile } = await import("node:child_process");
       const { promisify } = await import("node:util");
       const execFileAsync = promisify(execFile);
-      const executable = (command.command as { executable?: string }).executable || this.pythonExecutable || "python";
       try {
-        const { stdout } = await execFileAsync(executable, ["--version"], { timeout: 15000 });
-        return { protocolVersion: ProtocolVersion, requestId: command.requestId, response: { type: "test.result", success: true, message: stdout.trim() } };
+        const { stdout, stderr } = await execFileAsync(executable, ["--version"], { timeout: 15000 });
+        return { protocolVersion: ProtocolVersion, requestId: command.requestId, response: { type: "test.result", success: true, message: (stdout.trim() || stderr.trim()) } };
       } catch (error) {
         return { protocolVersion: ProtocolVersion, requestId: command.requestId, response: { type: "test.result", success: false, message: error instanceof Error ? error.message : String(error) } };
       }
@@ -421,9 +444,24 @@ export class DataAgentRuntime implements ApplicationCommandHost {
       return { protocolVersion: ProtocolVersion, requestId: command.requestId, response: { type: "runtime.probe.result", service: "data-agent-runtime", runtimeVersion: "0.1.0" } };
     }
     if (command.command.type === "python.run") {
+      if (context.host === "web" && !this.isolatedPythonRunner) {
+        throw new DataAgentRuntimeError("INVALID_COMMAND", "PYTHON_ISOLATION_REQUIRED: Direct python.run is disabled on Web Host without an isolated Python runner");
+      }
       if (!this.pythonExecutable) throw new DataAgentRuntimeError("INVALID_COMMAND", "Python runtime is not configured");
+      if (!this.workspace) throw new DataAgentRuntimeError("INVALID_COMMAND", "Workspace is not configured");
       if (!context.sessionId) throw new DataAgentRuntimeError("INVALID_CONTEXT", "Python jobs require a session workspace");
-      const result = await runPythonJob(command.command.code, { workspace: context.sessionId, executable: this.pythonExecutable });
+      this.workspace.assertAccess(context);
+      let sessionWorkspace: WorkspaceStore;
+      try {
+        sessionWorkspace = await this.workspace.scoped(context.sessionId);
+      } catch (error) {
+        throw new DataAgentRuntimeError("INVALID_COMMAND", error instanceof Error ? error.message : String(error));
+      }
+      const result = await runPythonJob(command.command.code, {
+        workspace: sessionWorkspace.root,
+        executable: this.pythonExecutable,
+        ...(this.isolatedPythonRunner ? { isolatedRunner: this.isolatedPythonRunner } : {}),
+      });
       return { protocolVersion: ProtocolVersion, requestId: command.requestId, response: { type: "python.result", jobId: result.jobId, status: result.status, exitCode: result.exitCode, stdout: result.stdout, stderr: result.stderr, scriptPath: result.scriptPath, durationMs: result.durationMs } };
     }
 
@@ -617,12 +655,39 @@ export class DataAgentRuntime implements ApplicationCommandHost {
         throw new DataAgentRuntimeError("INVALID_COMMAND", error instanceof Error ? error.message : String(error));
       }
     }
-    await this.metadata!.setConfig("ui.settings", next);
+    let nextPythonExecutable: string | undefined;
+    let updatePythonExecutable = false;
     const pythonConfig = asRecord(patch.python_runtime);
     if (pythonConfig) {
-      this.pythonExecutable = pythonConfig.mode === "external" && typeof pythonConfig.executable === "string" && pythonConfig.executable.trim()
-        ? pythonConfig.executable
-        : this.bundledPythonExecutable;
+      const requestedMode = pythonConfig.mode;
+      const requestedExecutable = typeof pythonConfig.executable === "string" ? pythonConfig.executable.trim() : "";
+      if (context.host === "web" && (requestedMode === "external" || requestedExecutable !== "")) {
+        throw new DataAgentRuntimeError("INVALID_COMMAND", "PYTHON_EXTERNAL_NOT_ALLOWED: External Python executable overrides are disabled on Web Host");
+      }
+      if (requestedMode === "external") {
+        let validatedExecutable: string;
+        try {
+          validatedExecutable = await validatePythonExecutable(requestedExecutable, {
+            deniedRoots: this.workspace ? [this.workspace.root] : [],
+          });
+        } catch (error) {
+          throw new DataAgentRuntimeError("INVALID_COMMAND", error instanceof Error ? error.message : String(error));
+        }
+        next.python_runtime = { ...pythonConfig, mode: "external", executable: validatedExecutable };
+        nextPythonExecutable = validatedExecutable;
+        updatePythonExecutable = true;
+      } else {
+        if (context.host === "web") {
+          const { executable: _ignored, ...rest } = pythonConfig;
+          next.python_runtime = { ...rest, mode: "bundled" };
+        }
+        nextPythonExecutable = this.bundledPythonExecutable;
+        updatePythonExecutable = true;
+      }
+    }
+    await this.metadata!.setConfig("ui.settings", next);
+    if (updatePythonExecutable) {
+      this.pythonExecutable = nextPythonExecutable;
     }
     await this.onConfigSaved?.(next, context);
   }

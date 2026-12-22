@@ -43,8 +43,15 @@ export async function createRuntimeServer(
   app.post("/auth/register", async (request, reply) => {
     const body = request.body as { username?: string; password?: string; displayName?: string; display_name?: string };
     try {
-      await auth.register(body.username ?? "", body.password ?? "", body.displayName ?? body.display_name);
-      const result = await auth.login(body.username ?? "", body.password ?? "");
+      const username = body.username ?? "";
+      const password = body.password ?? "";
+      const displayName = body.displayName ?? body.display_name;
+      const result = auth.registerAndLogin
+        ? await auth.registerAndLogin(username, password, displayName)
+        : await (async () => {
+            await auth.register(username, password, displayName);
+            return auth.login(username, password);
+          })();
       return { token: result.token, expires_at: 0, user: publicUser(result.user) };
     } catch (error) {
       const code = error instanceof Error && error.message === "AUTH_REGISTRATION_CLOSED" ? "AUTH_REGISTRATION_CLOSED" : "AUTH_REGISTRATION_FAILED";
@@ -89,6 +96,11 @@ export async function createRuntimeServer(
         const workspacePath = query.path ?? "";
         await assertSessionPathAccess(options.authorizeSession, context.userId, workspacePath);
         const bytes = await options.workspace!.readBytesWithRootFallback(workspacePath);
+        reply.header("X-Content-Type-Options", "nosniff");
+        reply.header("Content-Security-Policy", WORKSPACE_DOWNLOAD_CSP);
+        if (requiresAttachmentDisposition(workspacePath)) {
+          reply.header("Content-Disposition", buildAttachmentDisposition(workspacePath));
+        }
         return reply.type(workspaceContentType(workspacePath)).send(Buffer.from(bytes));
       } catch {
         return reply.code(403).send({ error: { code: "WORKSPACE_ACCESS_DENIED" } });
@@ -244,6 +256,39 @@ function safeUploadFileName(fileName: string): string {
   const name = path.posix.basename(fileName.replaceAll("\\", "/"));
   if (!name || name === "." || name === "..") throw new Error("WORKSPACE_FILE_REQUIRED");
   return name;
+}
+
+const WORKSPACE_DOWNLOAD_CSP = "sandbox; default-src 'none'";
+const SAFE_INLINE_WORKSPACE_EXTENSIONS = new Set([
+  ".csv",
+  ".json",
+  ".txt",
+  ".log",
+  ".md",
+  ".png",
+  ".jpg",
+  ".jpeg",
+  ".gif",
+  ".webp",
+  ".pdf",
+]);
+
+function requiresAttachmentDisposition(relativePath: string): boolean {
+  const extension = path.extname(relativePath).toLowerCase();
+  return !SAFE_INLINE_WORKSPACE_EXTENSIONS.has(extension);
+}
+
+function buildAttachmentDisposition(relativePath: string): string {
+  const rawName = path.posix.basename(relativePath.replaceAll("\\", "/"));
+  const cleaned = rawName.replace(/[\x00-\x1f\x7f"\\;/]/g, "").trim();
+  const safeName = !cleaned || cleaned === "." || cleaned === ".." ? "download" : cleaned;
+  const asciiOnly = safeName.replace(/[^\x20-\x7e]/g, "_");
+  const extension = path.posix.extname(safeName).replace(/[^\x20-\x7e]/g, "");
+  const asciiStem = asciiOnly.slice(0, asciiOnly.length - extension.length);
+  const asciiFallback = /[A-Za-z0-9]/.test(asciiStem) ? asciiOnly : `download${extension}`;
+  if (asciiFallback === safeName) return `attachment; filename="${asciiFallback}"`;
+  const encoded = encodeURIComponent(safeName).replace(/[!'()*]/g, (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`);
+  return `attachment; filename="${asciiFallback}"; filename*=UTF-8''${encoded}`;
 }
 
 function workspaceContentType(relativePath: string): string {
