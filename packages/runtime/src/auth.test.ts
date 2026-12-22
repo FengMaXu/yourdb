@@ -1,20 +1,87 @@
-import { createHash } from "node:crypto";
+import { createHash, randomBytes, scryptSync } from "node:crypto";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { LocalAuthService } from "./auth.js";
 import { MetadataStore } from "./metadata.js";
 
 describe("LocalAuthService", () => {
-  it("enforces single-user registration in in-memory mode", async () => {
+  it("enforces single-user registration in in-memory mode, including concurrent calls", async () => {
     const auth = new LocalAuthService();
-    const first = await auth.register("admin", "password-1");
-    expect(first.username).toBe("admin");
+    const results = await Promise.allSettled(
+      [1, 2, 3, 4].map((i) => auth.register(`admin-${i}`, `password-${i}`)),
+    );
+    const fulfilled = results.filter((r) => r.status === "fulfilled");
+    const rejected = results.filter((r): r is PromiseRejectedResult => r.status === "rejected");
+    expect(fulfilled).toHaveLength(1);
+    expect(rejected).toHaveLength(3);
+    for (const failure of rejected) {
+      expect((failure.reason as Error).message).toBe("AUTH_REGISTRATION_CLOSED");
+    }
     expect(await auth.userCount()).toBe(1);
     await expect(auth.register("second", "password-2")).rejects.toThrow("AUTH_REGISTRATION_CLOSED");
     expect(await auth.userCount()).toBe(1);
+  });
+
+  it("registers and issues an expiring hashed session token in one password hash", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "auth-single-hash-"));
+    const dbPath = path.join(dir, "metadata", "app.db");
+    const store = new MetadataStore(dbPath);
+    try {
+      for (const backed of [false, true]) {
+        let clock = 2_000_000;
+        const auth = new LocalAuthService(backed ? store : undefined, { sessionTtlMs: 30_000, now: () => clock });
+        const hashSpy = vi.spyOn(auth as unknown as { hash: (password: string, salt: Buffer) => Promise<Buffer> }, "hash");
+
+        const session = await auth.registerAndLogin("alice", "s3cr3t-pass", "Alice");
+        expect(hashSpy).toHaveBeenCalledTimes(1);
+        expect(session.user.username).toBe("alice");
+        expect(session.user.displayName).toBe("Alice");
+        expect(session.token).toMatch(/^[0-9a-f]{64}$/);
+        expect(session.expiresAt).toBe(2_030_000);
+        expect(await auth.authenticate(session.token)).toEqual(session.user);
+
+        // Subsequent registration closes without extra hashing.
+        await expect(auth.registerAndLogin("bob", "other-pass")).rejects.toThrow("AUTH_REGISTRATION_CLOSED");
+        expect(hashSpy).toHaveBeenCalledTimes(1);
+
+        // Expiration still applies to sessions issued via registerAndLogin.
+        clock = 2_030_000;
+        expect(await auth.authenticate(session.token)).toBeUndefined();
+      }
+    } finally {
+      await store.close();
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("verifies legacy scryptSync password hashes with async scrypt", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "auth-legacy-scrypt-"));
+    const dbPath = path.join(dir, "metadata", "app.db");
+    const store = new MetadataStore(dbPath);
+    try {
+      const salt = randomBytes(16);
+      const legacyHash = scryptSync("legacy-password", salt, 32);
+      await store.call("auth.register", "system", {
+        username: "legacy",
+        userId: "user-legacy",
+        displayName: "Legacy Admin",
+        salt: salt.toString("hex"),
+        hash: legacyHash.toString("hex"),
+      });
+
+      const auth = new LocalAuthService(store);
+      const session = await auth.login("legacy", "legacy-password");
+      expect(session.user).toEqual({ id: "user-legacy", username: "legacy", displayName: "Legacy Admin" });
+      expect(session.expiresAt).toBeGreaterThan(Date.now());
+      expect(await auth.authenticate(session.token)).toEqual(session.user);
+      await expect(auth.login("legacy", "wrong-password")).rejects.toThrow("AUTH_INVALID_CREDENTIALS");
+    } finally {
+      await store.close();
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 
   it("enforces token expiration in in-memory mode", async () => {

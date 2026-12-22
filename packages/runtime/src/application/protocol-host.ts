@@ -11,10 +11,17 @@ export interface ApplicationAuthUser {
   readonly displayName: string;
 }
 
+export interface ApplicationAuthSession {
+  readonly user: ApplicationAuthUser;
+  readonly token: string;
+  readonly expiresAt: number;
+}
+
 export interface ApplicationAuthService {
   userCount(): Promise<number>;
   register(username: string, password: string, displayName?: string): Promise<ApplicationAuthUser>;
-  login(username: string, password: string): Promise<{ readonly user: ApplicationAuthUser; readonly token: string; readonly expiresAt: number }>;
+  registerAndLogin?(username: string, password: string, displayName?: string): Promise<ApplicationAuthSession>;
+  login(username: string, password: string): Promise<ApplicationAuthSession>;
   authenticate(token: string | undefined): Promise<ApplicationAuthUser | undefined>;
   logout(token: string): Promise<void>;
 }

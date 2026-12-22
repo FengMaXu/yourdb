@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { DataAgentRuntime } from "@data-agent/runtime/testing";
 import { createRuntimeServer } from "./index.js";
 import { WorkspaceStore } from "@data-agent/runtime/testing";
@@ -172,8 +172,17 @@ import { join } from "node:path";
     await app.close(); await rm(root, { recursive: true, force: true });
   });
 
-  it("marks session cookie Secure over HTTPS and supports explicit cross-origin CORS credentials", async () => {
-    const app = await createRuntimeServer(new DataAgentRuntime(), { corsOrigin: "https://ui.example.com" });
+  it("marks session cookie Secure over HTTPS and enforces server-side CSRF Origin/Referer checks on state-changing cookie requests", async () => {
+    const root = await mkdtemp(join(tmpdir(), "data-agent-server-csrf-"));
+    const runtime = new DataAgentRuntime();
+    const hashSpy = vi.spyOn(
+      runtime.authService as unknown as { hash: (password: string, salt: Buffer) => Promise<Buffer> },
+      "hash",
+    );
+    const app = await createRuntimeServer(runtime, {
+      corsOrigin: "https://ui.example.com/",
+      workspace: new WorkspaceStore(root),
+    });
     const registered = await app.inject({
       method: "POST",
       url: "/auth/register",
@@ -181,12 +190,134 @@ import { join } from "node:path";
       payload: { username: "alice", password: "secret" },
     });
     expect(registered.statusCode).toBe(200);
+    expect(hashSpy).toHaveBeenCalledTimes(1);
+    const { token, expires_at } = registered.json() as { token: string; expires_at: number };
+    expect(expires_at).toBeGreaterThan(Date.now());
     expect(registered.headers["access-control-allow-origin"]).toBe("https://ui.example.com");
     expect(registered.headers["access-control-allow-credentials"]).toBe("true");
     const setCookie = registered.headers["set-cookie"] as string;
     expect(setCookie).toContain("SameSite=None");
     expect(setCookie).toContain("Secure");
     expect(setCookie).toContain("HttpOnly");
+    const cookiePair = setCookie.split(";")[0]!;
+
+    const probePayload = { protocolVersion: 1, requestId: "csrf-probe", command: { type: "runtime.probe" } };
+
+    // Cross-site POST with session cookie from an untrusted Origin must be rejected before execution.
+    const evilOrigin = await app.inject({
+      method: "POST",
+      url: "/api/runtime/command",
+      headers: { cookie: cookiePair, origin: "https://evil.example" },
+      payload: probePayload,
+    });
+    expect(evilOrigin.statusCode).toBe(403);
+    expect(evilOrigin.json()).toEqual({ error: { code: "CSRF_ORIGIN_DENIED" } });
+
+    // Origin: null (sandboxed iframe / data URL) must be rejected.
+    const nullOrigin = await app.inject({
+      method: "POST",
+      url: "/api/runtime/command",
+      headers: { cookie: cookiePair, origin: "null" },
+      payload: probePayload,
+    });
+    expect(nullOrigin.statusCode).toBe(403);
+    expect(nullOrigin.json()).toEqual({ error: { code: "CSRF_ORIGIN_DENIED" } });
+
+    // Missing Origin and Referer when cross-site credentials (SameSite=None) are enabled must be rejected.
+    const missingOrigin = await app.inject({
+      method: "POST",
+      url: "/api/runtime/command",
+      headers: { cookie: cookiePair },
+      payload: probePayload,
+    });
+    expect(missingOrigin.statusCode).toBe(403);
+    expect(missingOrigin.json()).toEqual({ error: { code: "CSRF_ORIGIN_DENIED" } });
+
+    // Untrusted Referer fallback must be rejected.
+    const evilReferer = await app.inject({
+      method: "POST",
+      url: "/auth/logout",
+      headers: { cookie: cookiePair, referer: "https://evil.example/logout-trap" },
+    });
+    expect(evilReferer.statusCode).toBe(403);
+    expect(evilReferer.json()).toEqual({ error: { code: "CSRF_ORIGIN_DENIED" } });
+
+    // Session must still be valid because the rejected CSRF logout did not execute.
+    const stillAuthed = await app.inject({
+      method: "GET",
+      url: "/auth/status",
+      headers: { cookie: cookiePair, origin: "https://evil.example" },
+    });
+    expect(stillAuthed.statusCode).toBe(200);
+    expect(stillAuthed.json().authenticated).toBe(true);
+
+    // Multipart upload with session cookie from an untrusted Origin must be rejected before parsing.
+    const form = new FormData();
+    form.append("file", new Blob(["evil"]), "evil.txt");
+    const evilUpload = await app.inject({
+      method: "POST",
+      url: "/api/workspace/upload",
+      headers: { cookie: cookiePair, origin: "https://evil.example", "content-type": "multipart/form-data" },
+      payload: form as any,
+    });
+    expect(evilUpload.statusCode).toBe(403);
+    expect(evilUpload.json()).toEqual({ error: { code: "CSRF_ORIGIN_DENIED" } });
+
+    // Trusted Origin succeeds.
+    const trustedOrigin = await app.inject({
+      method: "POST",
+      url: "/api/runtime/command",
+      headers: { cookie: cookiePair, origin: "https://ui.example.com" },
+      payload: probePayload,
+    });
+    expect(trustedOrigin.statusCode).toBe(200);
+
+    // Trusted Referer fallback succeeds when Origin is absent.
+    const trustedReferer = await app.inject({
+      method: "POST",
+      url: "/api/runtime/command",
+      headers: { cookie: cookiePair, referer: "https://ui.example.com/app" },
+      payload: probePayload,
+    });
+    expect(trustedReferer.statusCode).toBe(200);
+
+    // Non-browser Bearer token auth is unaffected by cookie CSRF checks.
+    const bearerReq = await app.inject({
+      method: "POST",
+      url: "/api/runtime/command",
+      headers: { authorization: `Bearer ${token}` },
+      payload: probePayload,
+    });
+    expect(bearerReq.statusCode).toBe(200);
+
+    // Logout from trusted Origin succeeds.
+    const trustedLogout = await app.inject({
+      method: "POST",
+      url: "/auth/logout",
+      headers: { cookie: cookiePair, origin: "https://ui.example.com" },
+    });
+    expect(trustedLogout.statusCode).toBe(200);
+
+    await app.close();
+    await rm(root, { recursive: true, force: true });
+  });
+
+  it("rejects mismatched Origin on state-changing cookie requests even without corsOrigin", async () => {
+    const app = await createRuntimeServer(new DataAgentRuntime());
+    const registered = await app.inject({
+      method: "POST",
+      url: "/auth/register",
+      payload: { username: "alice", password: "secret" },
+    });
+    const cookiePair = (registered.headers["set-cookie"] as string).split(";")[0]!;
+    const rejected = await app.inject({
+      method: "POST",
+      url: "/api/runtime/command",
+      headers: { cookie: cookiePair, origin: "https://evil.example" },
+      payload: { protocolVersion: 1, requestId: "csrf-lax", command: { type: "runtime.probe" } },
+    });
+    expect(rejected.statusCode).toBe(403);
+    expect(rejected.json()).toEqual({ error: { code: "CSRF_ORIGIN_DENIED" } });
     await app.close();
   });
 
