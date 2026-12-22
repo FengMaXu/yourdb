@@ -3,7 +3,7 @@ import { StdioClientTransport, getDefaultEnvironment } from "@modelcontextprotoc
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { SSEClientTransport } from "@modelcontextprotocol/sdk/client/sse.js";
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
-import { configView, connectionsOf, mergeSavedConfig, readStoredConfig, withPresets, type StoredMcpConfig } from "./config.js";
+import { configView, connectionsOf, mergeSavedConfig, readStoredConfig, validateStdioConnectionSpec, withPresets, type McpTransportPolicy, type StoredMcpConfig } from "./config.js";
 import { DEFAULT_MCP_PRESETS, type McpConnectionSpec, type McpHostServer, type McpPreset } from "./presets.js";
 
 /** One tool of a connected plugin, under a name unique across plugins. */
@@ -22,6 +22,7 @@ export interface McpPluginStatus {
   readonly connected: boolean;
   readonly toolCount: number;
   readonly hostManaged: boolean;
+  readonly error?: string;
 }
 
 export interface McpPluginSupervisorOptions {
@@ -30,6 +31,13 @@ export interface McpPluginSupervisorOptions {
   readonly presets?: readonly McpPreset[];
   /** Servers the host runs, such as the database; always listed first and always on. */
   readonly hostServers?: readonly McpHostServer[];
+  /** Whether custom stdio plugins are allowed. Defaults to true when omitted. */
+  readonly allowCustomStdio?: boolean;
+  /** Optional allowlist of executable commands permitted for custom stdio plugins.
+   * Note: only restricts the executable name/path, not user-supplied script/args; for interpreter-based
+   * plugins on Web Host, register a host-provided fixed startup configuration via `presets` or `hostServers`.
+   */
+  readonly allowedStdioCommands?: readonly string[];
   readonly connectTimeoutMs?: number;
   readonly callTimeoutMs?: number;
   /** How long a failed connection waits before an ordinary reconcile tries it again; test and restart retry at once. */
@@ -44,6 +52,7 @@ interface Connection {
   /** `<plugin>/<connection id>`; it survives a change of key or headers, while the Connection object does not. */
   readonly id: string;
   readonly plugin: string;
+  readonly isPreset: boolean;
   readonly spec: McpConnectionSpec;
   readonly key: string;
   client?: Client;
@@ -56,8 +65,9 @@ interface Connection {
 const TOOL_NAME = /[^A-Za-z0-9_-]/g;
 const MAX_TOOL_NAME = 64;
 
-function defaultTransport(spec: McpConnectionSpec): Transport {
+export function defaultTransport(spec: McpConnectionSpec, policy?: McpTransportPolicy): Transport {
   if (spec.transport === "stdio") {
+    validateStdioConnectionSpec(spec, policy);
     return new StdioClientTransport({ command: spec.command, args: [...spec.args], env: { ...getDefaultEnvironment(), ...spec.env }, stderr: "ignore" });
   }
   const requestInit = { headers: { ...spec.headers } };
@@ -100,14 +110,17 @@ function resultText(result: Record<string, unknown>, maxChars: number): string {
 interface DesiredConnection {
   readonly id: string;
   readonly plugin: string;
+  readonly isPreset: boolean;
   readonly spec: McpConnectionSpec;
   readonly key: string;
 }
 
 interface ConfigPlan {
+  readonly version: number;
   readonly config: StoredMcpConfig;
   readonly desired: Map<string, DesiredConnection>;
   readonly desiredByPlugin: Map<string, DesiredConnection[]>;
+  readonly errors: ReadonlyMap<string, string>;
 }
 
 /**
@@ -121,17 +134,19 @@ export function createMcpPluginSupervisor(options: McpPluginSupervisorOptions) {
   const callTimeoutMs = options.callTimeoutMs ?? 60_000;
   const maxResultChars = options.maxResultChars ?? 20_000;
   const retryAfterMs = options.retryAfterMs ?? 60_000;
-  const createTransport = options.createTransport ?? defaultTransport;
+  const policy: McpTransportPolicy = {
+    ...(options.allowCustomStdio !== undefined ? { allowCustomStdio: options.allowCustomStdio } : {}),
+    ...(options.allowedStdioCommands !== undefined ? { allowedStdioCommands: options.allowedStdioCommands } : {}),
+  };
   const hostServers = options.hostServers ?? [];
   const connections = new Map<string, Connection>();
-  const configErrors = new Map<string, string>();
   const pluginQueues = new Map<string, Promise<unknown>>();
   const inFlightReconciles = new Map<string, { readonly key: string; readonly promise: Promise<void> }>();
   const inFlightClients = new Set<Client>();
   const closeController = new AbortController();
   let closed = false;
   let configVersion = 0;
-  let activePlan: { readonly version: number; readonly promise: Promise<ConfigPlan> } | undefined;
+  let activePlan: { readonly version: number; promise: Promise<ConfigPlan> } | undefined;
   let queuedPlan: Promise<ConfigPlan> | undefined;
 
   const withPluginLock = <T>(plugin: string, work: () => Promise<T>): Promise<T> => {
@@ -145,56 +160,69 @@ export function createMcpPluginSupervisor(options: McpPluginSupervisorOptions) {
     return next;
   };
 
-  const buildPlan = (config: StoredMcpConfig, updateErrors = true): ConfigPlan => {
+  const buildPlan = (config: StoredMcpConfig, version: number): ConfigPlan => {
     const desired = new Map<string, DesiredConnection>();
     const desiredByPlugin = new Map<string, DesiredConnection[]>();
-    const nextErrors = new Map<string, string>();
+    const errors = new Map<string, string>();
     for (const server of config.servers) {
       if (!server.enabled) continue;
       try {
+        const isPreset = Boolean(server.preset && presets.some((item) => item.id === server.preset));
         const list: DesiredConnection[] = [];
-        for (const spec of connectionsOf(server, presets)) {
+        for (const spec of connectionsOf(server, presets, policy)) {
           const id = `${server.name}/${spec.id}`;
-          const connection: DesiredConnection = { id, plugin: server.name, spec, key: JSON.stringify(spec) };
+          const connection: DesiredConnection = { id, plugin: server.name, isPreset, spec, key: JSON.stringify(spec) };
           desired.set(id, connection);
           list.push(connection);
         }
         desiredByPlugin.set(server.name, list);
       } catch (error) {
-        nextErrors.set(server.name, message(error));
+        errors.set(server.name, message(error));
       }
     }
-    if (updateErrors) {
-      configErrors.clear();
-      for (const [name, problem] of nextErrors) configErrors.set(name, problem);
-    }
-    return { config, desired, desiredByPlugin };
+    return { version, config, desired, desiredByPlugin, errors };
   };
 
-  /** Single-flight config planning; shares an in-flight read and runs at most one follow-up pass if config changed mid-flight. */
-  const planConfig = (): Promise<ConfigPlan> => {
-    if (activePlan) {
-      if (activePlan.version === configVersion) return activePlan.promise;
-      if (!queuedPlan) {
-        const waitFor = activePlan.promise;
-        queuedPlan = waitFor.catch(() => undefined).then(() => {
-          queuedPlan = undefined;
-          return planConfig();
-        });
-      }
-      return queuedPlan;
-    }
-    const version = configVersion;
+  const runReadPlan = (version: number): Promise<ConfigPlan> => {
+    const entry: { readonly version: number; promise: Promise<ConfigPlan> } = { version, promise: undefined! };
     const promise = (async () => {
-      const config = readStoredConfig(await options.readConfig());
-      return buildPlan(config, version === configVersion);
+      try {
+        const config = readStoredConfig(await options.readConfig());
+        return buildPlan(config, version);
+      } finally {
+        if (activePlan === entry) activePlan = undefined;
+      }
     })();
-    const entry = { version, promise };
+    entry.promise = promise;
     activePlan = entry;
-    void promise.catch(() => undefined).finally(() => {
-      if (activePlan === entry) activePlan = undefined;
-    });
     return promise;
+  };
+
+  /** Single-flight config planning; shares an in-flight read and discards stale snapshots if config changed mid-flight. */
+  const planConfig = async (): Promise<ConfigPlan> => {
+    while (true) {
+      let plan: ConfigPlan;
+      if (activePlan) {
+        if (activePlan.version === configVersion) {
+          plan = await activePlan.promise;
+        } else {
+          if (!queuedPlan) {
+            const waitFor = activePlan.promise;
+            const startFollowUp = () => {
+              queuedPlan = undefined;
+              return runReadPlan(configVersion);
+            };
+            queuedPlan = waitFor.then(startFollowUp, startFollowUp);
+          }
+          plan = await queuedPlan;
+        }
+      } else if (queuedPlan) {
+        plan = await queuedPlan;
+      } else {
+        plan = await runReadPlan(configVersion);
+      }
+      if (plan.version === configVersion || closed) return plan;
+    }
   };
 
   const disconnect = async (connection: Connection) => {
@@ -206,9 +234,11 @@ export function createMcpPluginSupervisor(options: McpPluginSupervisorOptions) {
     if (closed || connection.closed) return;
     const client = new Client({ name: "yourdb", version: "0.1.0" });
     inFlightClients.add(client);
-    const transport = createTransport(connection.spec);
     const deadline = Date.now() + connectTimeoutMs;
     try {
+      const transport = options.createTransport
+        ? options.createTransport(connection.spec)
+        : defaultTransport(connection.spec, connection.isPreset ? undefined : policy);
       await withTimeout(client.connect(transport), deadline - Date.now(), "连接", connectTimeoutMs, closeController.signal);
       if (closed || connection.closed) {
         await client.close().catch(() => undefined);
@@ -274,15 +304,15 @@ export function createMcpPluginSupervisor(options: McpPluginSupervisorOptions) {
 
   const desiredSignature = (desiredSpecs: readonly DesiredConnection[]) => desiredSpecs.map((item) => `${item.id}:${item.key}`).join("\0");
 
-  const reconcilePlugin = (plugin: string, desiredSpecs: readonly DesiredConnection[], force = false): Promise<void> => {
-    if (closed) return Promise.resolve();
-    const signature = desiredSignature(desiredSpecs);
+  const reconcilePlugin = (plugin: string, desiredSpecs: readonly DesiredConnection[], force = false, planVersion = configVersion): Promise<void> => {
+    if (closed || planVersion !== configVersion) return Promise.resolve();
+    const signature = `${planVersion}\0${desiredSignature(desiredSpecs)}`;
     if (!force) {
       const existingFlight = inFlightReconciles.get(plugin);
       if (existingFlight && existingFlight.key === signature) return existingFlight.promise;
     }
     const promise = withPluginLock(plugin, async () => {
-      if (closed) return;
+      if (closed || planVersion !== configVersion) return;
       const desiredMap = new Map(desiredSpecs.map((item) => [item.id, item]));
       for (const existing of pluginConnections(plugin)) {
         const wanted = desiredMap.get(existing.id);
@@ -291,7 +321,7 @@ export function createMcpPluginSupervisor(options: McpPluginSupervisorOptions) {
           await disconnect(existing);
         }
       }
-      if (closed) return;
+      if (closed || planVersion !== configVersion) return;
       const pending: Promise<void>[] = [];
       for (const [id, wanted] of desiredMap) {
         const existing = connections.get(id);
@@ -323,11 +353,13 @@ export function createMcpPluginSupervisor(options: McpPluginSupervisorOptions) {
     }
     let current = connections.get(id);
     if (!current?.client && !closed) {
-      const plan = await planConfig();
-      if (!closed) {
-        await reconcilePlugin(plugin, plan.desiredByPlugin.get(plugin) ?? [], false);
-        current = connections.get(id);
+      while (!closed) {
+        const plan = await planConfig();
+        if (closed) break;
+        await reconcilePlugin(plugin, plan.desiredByPlugin.get(plugin) ?? [], false, plan.version);
+        if (plan.version === configVersion) break;
       }
+      current = connections.get(id);
     }
     if (current?.client) return current.client;
     throw new Error(`MCP_PLUGIN_DISCONNECTED: ${plugin}（${current?.error ?? "插件已停用或已移除"}）`);
@@ -354,20 +386,22 @@ export function createMcpPluginSupervisor(options: McpPluginSupervisorOptions) {
     return false;
   };
 
-  const reconcileAll = async (): Promise<StoredMcpConfig> => {
-    const plan = await planConfig();
-    if (closed) return plan.config;
-    const tasks: Promise<void>[] = [];
-    for (const plugin of pluginNamesFor(plan)) {
-      const desiredSpecs = plan.desiredByPlugin.get(plugin) ?? [];
-      if (pluginNeedsWork(plugin, desiredSpecs)) {
-        tasks.push(reconcilePlugin(plugin, desiredSpecs, false));
-      } else if (pluginQueues.has(plugin)) {
-        tasks.push(pluginQueues.get(plugin)!.then(() => undefined));
+  const reconcileAll = async (): Promise<ConfigPlan> => {
+    while (true) {
+      const plan = await planConfig();
+      if (closed) return plan;
+      const tasks: Promise<void>[] = [];
+      for (const plugin of pluginNamesFor(plan)) {
+        const desiredSpecs = plan.desiredByPlugin.get(plugin) ?? [];
+        if (pluginNeedsWork(plugin, desiredSpecs)) {
+          tasks.push(reconcilePlugin(plugin, desiredSpecs, false, plan.version));
+        } else if (pluginQueues.has(plugin)) {
+          tasks.push(pluginQueues.get(plugin)!.then(() => undefined));
+        }
       }
+      await Promise.all(tasks);
+      if (closed || plan.version === configVersion) return plan;
     }
-    await Promise.all(tasks);
-    return plan.config;
   };
 
   const hostView = (server: McpHostServer) => ({
@@ -391,7 +425,13 @@ export function createMcpPluginSupervisor(options: McpPluginSupervisorOptions) {
     }
   };
 
-  const withHostServers = (view: { servers: unknown[] }) => ({ servers: [...hostServers.map(hostView), ...view.servers] });
+  const withHostServers = (view: { servers: unknown[] }) => ({
+    servers: [...hostServers.map(hostView), ...view.servers],
+    policy: {
+      allowCustomStdio: policy.allowCustomStdio !== false,
+      ...(policy.allowedStdioCommands !== undefined ? { allowedStdioCommands: [...policy.allowedStdioCommands] } : {}),
+    },
+  });
 
   return {
     /** The settings page's view: presets included, secrets masked. */
@@ -404,25 +444,25 @@ export function createMcpPluginSupervisor(options: McpPluginSupervisorOptions) {
         ? servers.find((server) => hostServers.some((host) => host.name === (server as { name?: unknown } | undefined)?.name)) as { name: string } | undefined
         : undefined;
       if (reserved) throw new Error(`MCP_CONFIG_INVALID: 名称 "${reserved.name}" 已被预装插件使用`);
-      const merged = mergeSavedConfig(readStoredConfig(await options.readConfig()), incoming, presets);
+      const merged = mergeSavedConfig(readStoredConfig(await options.readConfig()), incoming, presets, policy);
       await options.writeConfig(merged);
       configVersion += 1;
       if (!closed) {
-        const plan = buildPlan(merged);
+        const plan = buildPlan(merged, configVersion);
         // Immediately schedule transitions for any plugin with existing connections whose config changed or was disabled,
         // so liveClient() calls right after save() observe the updated state without blocking unrelated plugins.
         const existingPlugins = new Set([...connections.values()].map((connection) => connection.plugin));
         for (const plugin of existingPlugins) {
           const desiredSpecs = plan.desiredByPlugin.get(plugin) ?? [];
           if (pluginNeedsWork(plugin, desiredSpecs)) {
-            void reconcilePlugin(plugin, desiredSpecs, false).catch(() => undefined);
+            void reconcilePlugin(plugin, desiredSpecs, false, plan.version).catch(() => undefined);
           }
         }
       }
       return withHostServers(configView(merged, presets));
     },
     async status(): Promise<McpPluginStatus[]> {
-      const [config, hosts] = await Promise.all([reconcileAll(), Promise.all(hostServers.map(checkHost))]);
+      const [plan, hosts] = await Promise.all([reconcileAll(), Promise.all(hostServers.map(checkHost))]);
       const hostStatuses = hostServers.map((server, index) => ({
         name: server.name,
         enabled: true,
@@ -430,14 +470,16 @@ export function createMcpPluginSupervisor(options: McpPluginSupervisorOptions) {
         toolCount: hosts[index]!.ok ? server.toolCount : 0,
         hostManaged: true,
       }));
-      return [...hostStatuses, ...withPresets(config, presets).map((server) => {
+      return [...hostStatuses, ...withPresets(plan.config, presets).map((server) => {
         const owned = pluginConnections(server.name);
+        const error = plan.errors.get(server.name);
         return {
           name: server.name,
           enabled: server.enabled,
-          connected: server.enabled && owned.length > 0 && owned.every((connection) => Boolean(connection.client)),
+          connected: !error && server.enabled && owned.length > 0 && owned.every((connection) => Boolean(connection.client)),
           toolCount: owned.reduce((sum, connection) => sum + connection.tools.length, 0),
           hostManaged: false,
+          ...(error ? { error } : {}),
         };
       })];
     },
@@ -445,45 +487,55 @@ export function createMcpPluginSupervisor(options: McpPluginSupervisorOptions) {
     async test(name: string): Promise<{ ok: boolean; message: string }> {
       const host = hostServers.find((server) => server.name === name);
       if (host) return checkHost(host);
-      const plan = await planConfig();
-      const server = plan.config.servers.find((item) => item.name === name);
-      if (!server?.enabled) {
-        if (pluginConnections(name).length > 0) await reconcilePlugin(name, [], false);
-        return { ok: false, message: "插件未启用，请先启用后再测试" };
+      while (true) {
+        const plan = await planConfig();
+        const server = plan.config.servers.find((item) => item.name === name);
+        if (!server?.enabled) {
+          if (pluginConnections(name).length > 0) await reconcilePlugin(name, [], false, plan.version);
+          if (!closed && plan.version !== configVersion) continue;
+          return { ok: false, message: "插件未启用，请先启用后再测试" };
+        }
+        const problem = plan.errors.get(name);
+        if (problem) {
+          if (pluginConnections(name).length > 0) await reconcilePlugin(name, [], false, plan.version);
+          if (!closed && plan.version !== configVersion) continue;
+          return { ok: false, message: problem.replace(/^(?:MCP_PLUGIN_INCOMPLETE|MCP_CONFIG_INVALID): /, "") };
+        }
+        await reconcilePlugin(name, plan.desiredByPlugin.get(name) ?? [], true, plan.version);
+        if (!closed && plan.version !== configVersion) continue;
+        const owned = pluginConnections(name);
+        const failed = owned.filter((connection) => !connection.client);
+        if (failed.length > 0) return { ok: false, message: failed.map((connection) => `${connection.spec.id}: ${connection.error ?? "未连接"}`).join("；") };
+        return { ok: true, message: `已连接，共 ${owned.reduce((sum, connection) => sum + connection.tools.length, 0)} 个工具` };
       }
-      const problem = configErrors.get(name);
-      if (problem) {
-        if (pluginConnections(name).length > 0) await reconcilePlugin(name, [], false);
-        return { ok: false, message: problem.replace(/^MCP_PLUGIN_INCOMPLETE: /, "") };
-      }
-      await reconcilePlugin(name, plan.desiredByPlugin.get(name) ?? [], true);
-      const owned = pluginConnections(name);
-      const failed = owned.filter((connection) => !connection.client);
-      if (failed.length > 0) return { ok: false, message: failed.map((connection) => `${connection.spec.id}: ${connection.error ?? "未连接"}`).join("；") };
-      return { ok: true, message: `已连接，共 ${owned.reduce((sum, connection) => sum + connection.tools.length, 0)} 个工具` };
     },
     async restart(name: string): Promise<{ ok: boolean }> {
       const host = hostServers.find((server) => server.name === name);
       if (host) return { ok: (await checkHost(host)).ok };
-      const plan = await planConfig();
-      await reconcilePlugin(name, plan.desiredByPlugin.get(name) ?? [], true);
-      const owned = pluginConnections(name);
-      return { ok: owned.length > 0 && owned.every((connection) => Boolean(connection.client)) };
+      while (true) {
+        const plan = await planConfig();
+        await reconcilePlugin(name, plan.desiredByPlugin.get(name) ?? [], true, plan.version);
+        if (!closed && plan.version !== configVersion) continue;
+        const owned = pluginConnections(name);
+        return { ok: owned.length > 0 && owned.every((connection) => Boolean(connection.client)) };
+      }
     },
     /** Tools of every connected plugin; a plugin that cannot connect contributes none. */
     async tools(): Promise<readonly McpPluginTool[]> {
-      const plan = await planConfig();
-      if (!closed) {
+      let plan = await planConfig();
+      while (!closed) {
         const started: Promise<void>[] = [];
         for (const plugin of pluginNamesFor(plan)) {
           // Do not wait on plugins that are already connecting, testing, or restarting.
           if (pluginQueues.has(plugin)) continue;
           const desiredSpecs = plan.desiredByPlugin.get(plugin) ?? [];
           if (pluginNeedsWork(plugin, desiredSpecs)) {
-            started.push(reconcilePlugin(plugin, desiredSpecs, false));
+            started.push(reconcilePlugin(plugin, desiredSpecs, false, plan.version));
           }
         }
         if (started.length > 0) await Promise.all(started);
+        if (closed || plan.version === configVersion) break;
+        plan = await planConfig();
       }
       const seen = new Set<string>();
       return [...connections.values()]

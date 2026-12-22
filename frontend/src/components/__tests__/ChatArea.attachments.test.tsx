@@ -9,6 +9,7 @@ vi.mock('../../api/runtime-client', () => ({
     steerAgentViaRuntime: vi.fn(),
     stopAgentViaRuntime: vi.fn(),
     getTranscriptViaRuntime: vi.fn(async () => []),
+    getSessionRunStateViaRuntime: vi.fn(async () => ({ inProgressRun: null, pendingClarification: null, eventSequence: 0 })),
     getSessionStateViaRuntime: vi.fn(async () => ({ messages: [], inProgressRun: null, pendingClarification: null, eventSequence: 0 })),
 }));
 

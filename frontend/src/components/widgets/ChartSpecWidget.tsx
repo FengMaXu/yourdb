@@ -1,7 +1,9 @@
-import React, { useEffect, useMemo, useRef } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import * as echarts from 'echarts';
-import { Download, Maximize2 } from 'lucide-react';
+import { AlertTriangle, Download, Maximize2, RotateCcw } from 'lucide-react';
 import { compileChart, type ChartDataset, type PresentationNotice, type SemanticsCheck } from '@data-agent/charts';
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
+import { Button } from '@/components/ui/button';
 import BasisDisclosureFooter from '../common/BasisDisclosureFooter';
 import { countAssumedPaths, formatNotesHeadline, type DisclosureNote } from '../tool-audit';
 import { useLanguage } from '../../context/LanguageContext';
@@ -26,6 +28,10 @@ export interface ChartSpecWidgetData {
 /** ECharts measures its box when it mounts, so the size is set inline: it must hold wherever the widget renders, stylesheet or not. */
 const CANVAS_SIZE = { width: '100%', height: 360 } as const;
 
+type SafeCompileResult =
+    | ReturnType<typeof compileChart>
+    | { ok: false; thrown: string };
+
 /**
  * A chat chart built by the Runtime: a ChartSpec plus the published rows it was
  * resolved against. It compiles in the browser for the interactive target, so
@@ -36,30 +42,88 @@ const ChartSpecWidget: React.FC<{ widget: ChartSpecWidgetData }> = ({ widget }) 
     const preview = useOptionalPreview();
     const containerRef = useRef<HTMLDivElement>(null);
     const chartRef = useRef<echarts.ECharts | null>(null);
-    const compiled = useMemo(() => compileChart(widget.chartSpec, widget.dataset, { target: 'interactive' }), [widget.chartSpec, widget.dataset]);
+    const [retryCount, setRetryCount] = useState(0);
+    const [renderError, setRenderError] = useState<string | null>(null);
+
+    const compiled = useMemo<SafeCompileResult>(() => {
+        void retryCount;
+        try {
+            return compileChart(widget.chartSpec, widget.dataset, { target: 'interactive' });
+        } catch (error) {
+            console.error('Chart compilation threw an unexpected error:', error);
+            const message = error instanceof Error ? error.message : String(error ?? '');
+            return { ok: false, thrown: message.trim() || t('widgets.chartRenderErrorHint') };
+        }
+    }, [widget.chartSpec, widget.dataset, retryCount, t]);
 
     useEffect(() => {
-        if (!compiled.ok || !containerRef.current) return;
-        chartRef.current ??= echarts.init(containerRef.current, null, { renderer: 'canvas' });
-        chartRef.current.setOption(compiled.option, true);
-    }, [compiled]);
+        setRenderError(null);
+    }, [widget.chartSpec, widget.dataset]);
+
+    useEffect(() => {
+        if (!compiled.ok || renderError || !containerRef.current) return;
+        try {
+            chartRef.current ??= echarts.init(containerRef.current, null, { renderer: 'canvas' });
+            chartRef.current.setOption(compiled.option, true);
+        } catch (error) {
+            console.error('Chart rendering failed:', error);
+            chartRef.current?.dispose();
+            chartRef.current = null;
+            const message = error instanceof Error ? error.message : String(error ?? '');
+            setRenderError(message.trim() || t('widgets.chartRenderErrorHint'));
+        }
+    }, [compiled, renderError, retryCount, t]);
 
     useEffect(() => {
         if (!containerRef.current) return;
         const observer = new ResizeObserver(() => chartRef.current?.resize());
         observer.observe(containerRef.current);
         return () => observer.disconnect();
-    }, []);
+    }, [compiled.ok, renderError]);
 
     useEffect(() => () => {
         chartRef.current?.dispose();
         chartRef.current = null;
     }, []);
 
+    const handleRetry = () => {
+        chartRef.current?.dispose();
+        chartRef.current = null;
+        setRenderError(null);
+        setRetryCount((count) => count + 1);
+    };
+
+    const thrownCompileError = !compiled.ok && 'thrown' in compiled ? compiled.thrown : null;
+    const unexpectedError = thrownCompileError ?? renderError;
+    if (unexpectedError) {
+        return (
+            <Alert variant="destructive" className="p-3">
+                <AlertTriangle className="size-4 shrink-0" aria-hidden="true" />
+                <AlertTitle>{t('widgets.chartRenderError')}</AlertTitle>
+                <AlertDescription className="mt-1 space-y-2.5 text-body">
+                    <p className="m-0 text-[13px] leading-relaxed">{t('widgets.chartRenderErrorHint')}</p>
+                    <p
+                        className="m-0 rounded-md bg-muted/60 px-2.5 py-1.5 font-mono text-[12px] break-words text-destructive"
+                        aria-label={t('errorBoundary.details')}
+                    >
+                        {unexpectedError}
+                    </p>
+                    <div className="pt-0.5">
+                        <Button type="button" variant="outline" size="sm" onClick={handleRetry}>
+                            <RotateCcw className="size-3.5" aria-hidden="true" />
+                            <span>{t('errorBoundary.retry')}</span>
+                        </Button>
+                    </div>
+                </AlertDescription>
+            </Alert>
+        );
+    }
+
     if (!compiled.ok) {
+        const errors = 'errors' in compiled ? compiled.errors : [];
         return (
             <div role="alert" className="text-[13px] text-destructive">
-                {compiled.errors.map((error, index) => <div key={index}>[{error.code}] {error.message}</div>)}
+                {errors.map((error, index) => <div key={index}>[{error.code}] {error.message}</div>)}
             </div>
         );
     }
@@ -102,7 +166,7 @@ const ChartSpecWidget: React.FC<{ widget: ChartSpecWidgetData }> = ({ widget }) 
     const declared = widget.declaredFields ?? [];
     const isEn = language === 'en';
     const headline = formatNotesHeadline(items, isEn, declared.length > 0
-        ? [isEn ? `field meanings declared by the model: ${declared.join(', ')}` : `字段含义由模型声明，未经业务定义核实：${declared.join('、')}`]
+        ? [t('audit.declaredFieldsShort').replace('{fields}', declared.join(t('audit.listSep')))]
         : [],
     // A chart has no link to the Basis panel, so nothing is folded into "N more".
     Number.POSITIVE_INFINITY);
