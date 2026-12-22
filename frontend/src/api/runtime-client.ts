@@ -177,12 +177,20 @@ export async function listSkillsViaRuntime(): Promise<RuntimeSkillInfo[]> {
   return result.skills;
 }
 
-export async function getMcpConfigViaRuntime(): Promise<{ servers: Array<Record<string, unknown>> }> {
+export interface RuntimeMcpPolicy {
+  allowCustomStdio?: boolean;
+  allowedStdioCommands?: string[];
+}
+
+export async function getMcpConfigViaRuntime(): Promise<{ servers: Array<Record<string, unknown>>; policy?: RuntimeMcpPolicy }> {
   const envelope = await getRuntimeClient().dispatch({ type: "mcp.config.get" });
   const result = envelope.response;
   if (result.type !== "mcp.config.result") throw new Error("UNEXPECTED_RESPONSE");
-  const cfg = (result.config ?? {}) as { servers?: Array<Record<string, unknown>> };
-  return { servers: cfg.servers ?? [] };
+  const cfg = (result.config ?? {}) as { servers?: Array<Record<string, unknown>>; policy?: RuntimeMcpPolicy };
+  return {
+    servers: cfg.servers ?? [],
+    ...(cfg.policy ? { policy: cfg.policy } : {}),
+  };
 }
 
 export async function saveMcpConfigViaRuntime(config: { servers: Array<Record<string, unknown>> }): Promise<void> {
@@ -398,7 +406,7 @@ export async function prepareSessionViaRuntime(sessionId: string): Promise<void>
   await getRuntimeClient().dispatch({ type: "session.prepare", sessionId });
 }
 
-export interface RuntimeMcpServerStatus { name: string; enabled: boolean; connected: boolean; toolCount: number; hostManaged: boolean }
+export interface RuntimeMcpServerStatus { name: string; enabled: boolean; connected: boolean; toolCount: number; hostManaged: boolean; error?: string }
 
 export async function getMcpServersViaRuntime(): Promise<RuntimeMcpServerStatus[]> {
   const envelope = await getRuntimeClient().dispatch({ type: "mcp.servers.status" });

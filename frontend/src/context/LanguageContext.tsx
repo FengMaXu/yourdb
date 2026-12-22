@@ -407,6 +407,8 @@ export const translations: Record<Language, Record<string, string>> = {
         'plugins.secretKeep': 'Configured; leave blank to keep it',
         'plugins.connecting': 'Connecting',
         'plugins.error': 'Error',
+        'plugins.stdioDisabledByPolicy': 'Custom stdio (local process) MCP plugins are disabled by host policy. Switch to HTTP or SSE, or ask your administrator to configure an allowed command list.',
+        'plugins.stdioAllowedCommandsHint': 'Allowed commands on this host: {commands}',
 
         'chat.workspaceEmpty': 'No files attached.',
         'chat.stop': 'Stop',
@@ -1328,6 +1330,8 @@ export const translations: Record<Language, Record<string, string>> = {
         'plugins.secretKeep': '已配置，留空则保持不变',
         'plugins.connecting': '连接中',
         'plugins.error': '异常',
+        'plugins.stdioDisabledByPolicy': '当前主机策略已禁用自定义 stdio（本地进程）MCP 插件。请改用 HTTP 或 SSE，或联系管理员配置允许的启动命令列表。',
+        'plugins.stdioAllowedCommandsHint': '当前主机允许的启动命令：{commands}',
 
         'chat.workspaceEmpty': '当前未附加文件',
         'chat.stop': '停止生成',
