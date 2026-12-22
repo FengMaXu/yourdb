@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { createConfiguredQueryExecutor, testDatabaseConnection, type DatabaseServers } from "@data-agent/database";
+import { createConfiguredQueryExecutor, testDatabaseConnection, type DatabaseServers, type SqlitePathPolicy } from "@data-agent/database";
 import { feishuProvider } from "@data-agent/channel-feishu";
 import { weixinProvider } from "@data-agent/channel-weixin";
 import { createMcpPluginSupervisor, databaseHostServer } from "@data-agent/mcp-plugins";
@@ -323,9 +323,10 @@ function contentTypeFor(relativePath: string): string {
     ".pdf": "application/pdf",
   } as Record<string, string>)[extension] ?? "application/octet-stream";
 }
-function createElectronHostTesters(databaseServers: DatabaseServers) {
+function createElectronHostTesters(databaseServers: DatabaseServers, sqlitePolicy?: SqlitePathPolicy) {
+  const connectionOptions = sqlitePolicy ? { sqlitePolicy } : undefined;
   return {
-    dbTester: { test: (connection: Record<string, unknown>) => testDatabaseConnection(connection, databaseServers) },
+    dbTester: { test: (connection: Record<string, unknown>) => testDatabaseConnection(connection, databaseServers, connectionOptions) },
     llmTester: { test: testLlmProfile },
   };
 }
@@ -487,13 +488,6 @@ export async function startElectronHost(deps: MainDeps, overrides: Partial<Elect
     pythonExecutable: bundledPythonExecutable,
     bundledPythonExecutable,
     resolveProfile: resolveConfiguredProfile,
-    ...(process.env.TYPESAFE_API_KEY?.trim() ? {
-      jevHypothesisComparison: {
-        apiKey: process.env.TYPESAFE_API_KEY.trim(),
-        model: process.env.TYPESAFE_MODEL?.trim() || "jev-1.13.0",
-        ...(process.env.TYPESAFE_ENDPOINT?.trim() ? { endpoint: process.env.TYPESAFE_ENDPOINT.trim() } : {}),
-      },
-    } : {}),
     // Enable bounded reviewer and authorized knowledge exploration. Delegated
     // SQL stays unavailable until a database-enforced scoped executor is supplied.
     enableSubagents: true,
@@ -516,8 +510,9 @@ export async function startElectronHost(deps: MainDeps, overrides: Partial<Elect
     env: { ELECTRON_RUN_AS_NODE: "1" },
   });
   const databaseServers: DatabaseServers = { mysql: mcpServer("mcp-mysql.cjs"), postgres: mcpServer("mcp-pg.cjs"), sqlite: mcpServer("mcp-sqlite.cjs") };
-  application.setHostTesters(createElectronHostTesters(databaseServers));
-  const queryExecutor = createConfiguredQueryExecutor({ readSettings: () => application.getConfig("ui.settings"), servers: databaseServers });
+  const sqlitePolicy: SqlitePathPolicy = { deniedPaths: [path.join(paths.userDataDir, "metadata")] };
+  application.setHostTesters(createElectronHostTesters(databaseServers, sqlitePolicy));
+  const queryExecutor = createConfiguredQueryExecutor({ readSettings: () => application.getConfig("ui.settings"), servers: databaseServers, sqlitePolicy });
   application.setQueryExecutor(() => queryExecutor.resolve());
   const mcpPlugins = createMcpPluginSupervisor({
     readConfig: () => application.getConfig("mcp.config"),

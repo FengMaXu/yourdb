@@ -2,7 +2,6 @@ import type {
   AnswerRevisionRecord,
   BusinessContext,
   DisclosureItem,
-  FieldRecord,
   ParentSupersession,
   PublicationDisclosure,
   PublicationPermit,
@@ -16,22 +15,71 @@ import { makeInternalId } from "./internal-ids.js";
 import { unverifiedFields } from "./qualification.js";
 import { assertDeliverable } from "./report.js";
 import { fanoutDisclosureSummary } from "./fanout-execution.js";
-import { entityIdentityDisclosure } from "./entity-identity.js";
-import { calendarCoverageDisclosure } from "./calendar-coverage.js";
+import { ENTITY_IDENTITY_CHECK_ID, entityIdentityDisclosure } from "./entity-identity.js";
+import { CALENDAR_COVERAGE_CHECK_ID, calendarCoverageDisclosure } from "./calendar-coverage.js";
 import { candidateLifecycle, markCandidateCorrupt } from "./result-execution.js";
-import { realizationDisclosure } from "./realization-check.js";
+import { realizationDisclosure, SPEC_REALIZATION_CHECK_ID } from "./realization-check.js";
 import { buildPhysicalProfile } from "./physical-profile.js";
+import { PHYSICAL_CANDIDATES_CHECK_ID } from "./schema-profile.js";
 import type { PrivateResultObject } from "./result-store.js";
 import { now } from "./support.js";
 import type { AnsweringDeps } from "./deps.js";
 
-const INLINE_ROW_LIMIT = 10;
+/** Rows echoed inline at most; a larger result is delivered as CSV only. */
+export const INLINE_ROW_LIMIT = 10;
+export const PUBLICATION_POLICY_VERSION = "answering-publication-v1" as const;
+
+/** The default public reference is an opaque handle; a transport injects its own route (InMemoryAnsweringOptions.formatPublicRef). */
+export function defaultPublicRef(receiptId: string, _sessionId: string): string {
+  return `publication:${receiptId}`;
+}
+
+/** The checks a Receipt carries from the Revision's data checks and the SQL, not from the rows. */
+export const ROW_INDEPENDENT_CHECK_IDS: ReadonlySet<string> = new Set([SPEC_REALIZATION_CHECK_ID, ENTITY_IDENTITY_CHECK_ID, CALENDAR_COVERAGE_CHECK_ID, PHYSICAL_CANDIDATES_CHECK_ID]);
+
+export interface ReceiptParts {
+  readonly candidate: ResultCandidateRecord;
+  readonly result: PrivateResultObject;
+  readonly format: PublicationReceipt["format"];
+  readonly presentationContentHash: string;
+  readonly disclosure?: PublicationDisclosure;
+  readonly refreshes?: PublicationReceipt["refreshes"];
+  readonly requestId: string;
+}
+
+/** One Receipt shape for publish and refresh: the bound Candidate, its checks, and the rows' physical profile. */
+export function buildReceipt(parts: ReceiptParts, context: BusinessContext, formatPublicRef: (receiptId: string, sessionId: string) => string = defaultPublicRef): PublicationReceipt {
+  const { candidate } = parts;
+  const receiptId = makeInternalId("publication") as unknown as PublicationReceipt["receiptId"];
+  return {
+    receiptId,
+    taskId: candidate.taskId,
+    principalId: context.principal.id,
+    sessionId: context.sessionId,
+    candidateId: candidate.candidateId,
+    revisionId: candidate.revisionId,
+    resultRef: candidate.resultRef,
+    format: parts.format,
+    publicRef: formatPublicRef(receiptId, context.sessionId),
+    contentHash: candidate.contentHash,
+    presentationContentHash: parts.presentationContentHash,
+    ...(candidate.coverage ? { coverage: candidate.coverage } : {}),
+    ...(candidate.fanout ? { fanout: candidate.fanout } : {}),
+    ...(parts.disclosure ? { disclosure: parts.disclosure } : {}),
+    // Profiled from the integrity-checked object; it is not part of either content hash.
+    physicalProfile: buildPhysicalProfile(parts.result),
+    ...(parts.refreshes ? { refreshes: parts.refreshes } : {}),
+    policyVersion: PUBLICATION_POLICY_VERSION,
+    createdByInvocationId: context.invocationId,
+    requestId: parts.requestId,
+    createdAt: now(),
+  };
+}
 
 /**
  * Everything a Receipt must disclose about the exact published Candidate:
- * unverified fields, decisions made while the advisor was unavailable,
- * deviations, fanout observations, likely Spec realization conflicts,
- * entity identity counts and calendar coverage.
+ * unverified fields, deviations, fanout observations, likely Spec
+ * realization conflicts, entity identity counts and calendar coverage.
  * Disclosure is a record, never an approval.
  */
 export function composeDisclosure(revision: AnswerRevisionRecord, candidate: ResultCandidateRecord, parentSuperseded?: ParentSupersession): PublicationDisclosure | undefined {
@@ -44,19 +92,14 @@ export function composeDisclosure(revision: AnswerRevisionRecord, candidate: Res
   const realization = realizationDisclosure(candidate.findings);
   const identity = entityIdentityDisclosure(candidate.findings);
   const calendar = calendarCoverageDisclosure(candidate.findings);
-  const unadvised = (Object.entries(revision.fields) as [string, FieldRecord][])
-    .filter(([, field]) => field.state === "decided" && field.adviceUnavailable)
-    .map(([path]) => path);
-  const undecided = (Object.entries(revision.fields) as [string, FieldRecord][])
-    .filter(([, field]) => field.state === "decided" && field.adviceUndecided)
-    .map(([path]) => path);
+  const domain = (candidate.findings ?? []).filter((item) => item.kind === "result_domain");
+  const falsified = (candidate.findings ?? []).filter((item) => item.kind === "data_falsification");
+  const physical = (candidate.findings ?? []).filter((item) => item.kind === "physical_candidates");
   const deviations = revision.deviations ?? [];
   const findings = candidate.findings ?? [];
   const items: DisclosureItem[] = [
     ...(decided.length > 0 ? [{ kind: "decided" as const, paths: decided }] : []),
     ...(assumed.length > 0 ? [{ kind: "assumed" as const, paths: assumed }] : []),
-    ...(unadvised.length > 0 ? [{ kind: "unadvised" as const, paths: unadvised }] : []),
-    ...(undecided.length > 0 ? [{ kind: "undecided" as const, paths: undecided }] : []),
     ...deviations.map((item) => ({ kind: "deviation" as const, paths: [item.path], detail: item.reason })),
     ...(parentSuperseded ? [{ kind: "parent_superseded" as const, paths: [] }] : []),
     ...(fanoutDisclosure && candidate.fanout
@@ -70,22 +113,26 @@ export function composeDisclosure(revision: AnswerRevisionRecord, candidate: Res
       .map((item) => ({ kind: "entity_identity" as const, paths: [...(item.paths ?? ["population.entity"])], detail: item.message })),
     ...findings.filter((item) => item.kind === "calendar_coverage")
       .map((item) => ({ kind: "calendar_coverage" as const, paths: [...(item.paths ?? ["population.time"])], detail: item.message, ...(item.periods ? { periods: item.periods } : {}) })),
+    ...domain.map((item) => ({ kind: "result_domain" as const, paths: [...(item.paths ?? ["measure.formula"])], detail: item.message })),
+    ...falsified.map((item) => ({ kind: "data_falsification" as const, paths: [...(item.paths ?? [])], detail: item.message })),
+    ...physical.map((item) => ({ kind: "physical_candidates" as const, paths: [...(item.paths ?? [])], detail: item.message })),
   ];
-  if (unverified.length === 0 && unadvised.length === 0 && undecided.length === 0 && deviations.length === 0 && !parentSuperseded && !fanoutDisclosure && !realization && !identity && !calendar) return undefined;
+  if (unverified.length === 0 && deviations.length === 0 && !parentSuperseded && !fanoutDisclosure && !realization && !identity && !calendar && domain.length === 0 && falsified.length === 0 && physical.length === 0) return undefined;
   return {
     required: true,
     unverifiedFields: unverified,
     summary: [
       ...(decided.length > 0 ? [`以下字段在多种解释中按字面选择，未被权威证据唯一确定：${decided.join(", ")}。`] : []),
       ...(assumed.length > 0 ? [`以下字段为假定，未被合格证据证实：${assumed.join(", ")}。`] : []),
-      ...(unadvised.length > 0 ? [`以下字段的候选解释结果不同，但比较建议服务不可用，决定未经比较：${unadvised.join(", ")}。`] : []),
-      ...(undecided.length > 0 ? [`以下字段的候选解释结果不同，比较也无法区分，且无法询问用户，决定未经裁决：${undecided.join(", ")}。`] : []),
       ...(deviations.length > 0 ? [`以下字段偏离报告任务的共享口径：${deviations.map((item) => `${item.path}（${item.reason}）`).join("；")}。`] : []),
       ...(parentSuperseded ? ["本次只刷新了数据；这张图所依据的报告任务口径已被修改，图仍按修改前的口径计算。"] : []),
       ...(fanoutDisclosure ? [fanoutDisclosure] : []),
       ...(realization ? [realization] : []),
       ...(identity ? [identity] : []),
       ...(calendar ? [calendar] : []),
+      ...(domain.length > 0 ? [`结果数值与度量口径的取值范围可能不符（规则检查，未经人工确认）：${domain.map((item) => item.message).join("；")}。`] : []),
+      ...(falsified.length > 0 ? [`SQL 与数据核对发现可能的偏差（规则检查，未经人工确认）：${falsified.map((item) => item.message).join("；")}。`] : []),
+      ...(physical.length > 0 ? [`来源表有多个同类候选列，所用的一列为假定（未经确认）：${physical.map((item) => item.message).join("；")}。`] : []),
     ].join(" "),
     items,
     ...(fanoutDisclosure && candidate.fanout ? { fanoutStatus: candidate.fanout.status } : {}),
@@ -132,7 +179,7 @@ async function preparePublication(deps: AnsweringDeps, input: PublishCandidate, 
         revisionId: candidate.revisionId,
         resultRef: candidate.resultRef,
         contentHash: candidate.contentHash,
-        policyVersion: "answering-publication-v1",
+        policyVersion: PUBLICATION_POLICY_VERSION,
       },
       ...(disclosure ? { disclosure } : {}),
     } as const;
@@ -185,31 +232,9 @@ export async function publishCandidate(deps: AnsweringDeps, input: PublishCandid
     throw new AnsweringError("RESULT_INTEGRITY_MISMATCH", "Result Candidate content hash does not match ResultStore");
   }
   const format = input.format === "auto" ? (result.rowCount <= INLINE_ROW_LIMIT ? "inline" : "csv") : input.format;
-  if (format === "inline" && result.rowCount > INLINE_ROW_LIMIT) throw new AnsweringError("INLINE_RESULT_TOO_LARGE", "Inline publication is limited to ten rows");
+  if (format === "inline" && result.rowCount > INLINE_ROW_LIMIT) throw new AnsweringError("INLINE_RESULT_TOO_LARGE", `Inline publication is limited to ${INLINE_ROW_LIMIT} rows`);
   // The published artifact is always CSV; format only decides whether the rows are also echoed inline.
   const encoded = await deps.resultStore.encodeCsv(result.resultRef, context);
-  const receiptId = makeInternalId("publication") as unknown as PublicationReceipt["receiptId"];
-  const receipt: PublicationReceipt = {
-    receiptId,
-    taskId: permit.taskId,
-    principalId: context.principal.id,
-    sessionId: context.sessionId,
-    candidateId: permit.candidateId,
-    revisionId: permit.revisionId,
-    resultRef: permit.resultRef,
-    format,
-    publicRef: `/api/runtime/publications/${receiptId}?session_id=${encodeURIComponent(context.sessionId)}`,
-    contentHash: permit.contentHash,
-    presentationContentHash: encoded.contentHash,
-    ...(preparation.candidate.coverage ? { coverage: preparation.candidate.coverage } : {}),
-    ...(preparation.candidate.fanout ? { fanout: preparation.candidate.fanout } : {}),
-    ...(preparation.disclosure ? { disclosure: preparation.disclosure } : {}),
-    // Profiled from the integrity-checked object; it is not part of either content hash.
-    physicalProfile: buildPhysicalProfile(result),
-    policyVersion: permit.policyVersion,
-    createdByInvocationId: context.invocationId,
-    requestId: input.requestId,
-    createdAt: now(),
-  };
+  const receipt = buildReceipt({ candidate: preparation.candidate, result, format, presentationContentHash: encoded.contentHash, ...(preparation.disclosure ? { disclosure: preparation.disclosure } : {}), requestId: input.requestId }, context, deps.formatPublicRef);
   return (await commitPublication(deps, receipt, context)).receipt;
 }

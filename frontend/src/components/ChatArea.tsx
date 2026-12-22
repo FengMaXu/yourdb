@@ -1,15 +1,14 @@
-import React, { useCallback, useEffect, useReducer, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { AGENT_ICON_SVG, AGENT_ROW, MESSAGE_COLUMN, USER_ROW, agentIcon } from './chat-styles';
 import {
     ArrowDown,
-    Loader2,
+    Folder,
     Send,
-    Square,
-    Paperclip,
     Plus,
     Upload,
     X,
     ChevronRight,
+    Database,
 } from 'lucide-react';
 import { FileIcon } from './FileIcons';
 import {
@@ -20,18 +19,21 @@ import {
     type AgentProgressStage,
     type AgentTerminalReason,
 } from '../api/client';
-import { answerClarificationViaRuntime, getSessionStateViaRuntime, getTranscriptViaRuntime, steerAgentViaRuntime, stopAgentViaRuntime, type RuntimeResyncReason, type RuntimeSessionState } from '../api/runtime-client';
+import { answerClarificationViaRuntime, getSessionRunStateViaRuntime, getSessionStateViaRuntime, getTranscriptViaRuntime, steerAgentViaRuntime, stopAgentViaRuntime, type RuntimeResyncReason, type RuntimeSessionState } from '../api/runtime-client';
 import { attachRunViaRuntime, sendChatViaRuntime, type ChatStreamOptions, type RuntimeChatHandle } from '../api/chat-events';
 import { isModelNotConfiguredError } from './ModelSetupPrompt';
+import { getErrorMessage } from '../utils/errors';
 import type { ToolData, ToolPanelFocusTarget } from './ToolPanel';
 import { asRecord, extractQueryRowCount, specPathLabel } from './tool-audit';
 import { useSession, type Session, type Task } from '../hooks/useSession';
-import { useLanguage, type Language } from '../context/LanguageContext';
+import { formatTemplate, translate, useLanguage, type Language } from '../context/LanguageContext';
 import AgentOrbitIcon from './AgentOrbitIcon';
 import { IdCard } from 'lucide-react';
 import { isAgentMessageEmpty } from '../utils/agent-message';
-import { groupIntoTurns } from '../utils/agent-turns';
+import { groupIntoTurns, type ChatItem } from '../utils/agent-turns';
 import AgentTurn from './AgentTurn';
+import ChatComposer, { sendButton, type ChatComposerHandle } from './ChatComposer';
+import { Button } from '@/components/ui/button';
 import { SampleDatabaseIntro } from './SampleDatabaseIntro';
 import { SetupChecklist } from './SetupChecklist';
 import { useReadiness } from '../hooks/useReadiness';
@@ -85,9 +87,13 @@ interface ChatAreaProps {
     onOpenToolPanel?: (target?: Omit<ToolPanelFocusTarget, 'seq'>) => void;
     onToggleToolPanel?: () => void;
     isToolPanelOpen?: boolean;
+    onToggleFilesDrawer?: () => void;
+    isFilesDrawerOpen?: boolean;
     hasTools?: boolean;
     /** Called when the runtime refuses a turn because no model is configured. */
     onModelNotConfigured?: () => void;
+    /** Opens the inline guided setup drawer from the empty-session checklist. */
+    onStartSetup?: (step: 'model' | 'database') => void;
 }
 
 /** Starter questions an empty session offers; a click puts one in the input to edit before sending. */
@@ -220,132 +226,119 @@ const dedupeSkillActivations = (skills: SkillActivation[]) => {
 const formatBusinessToolLabel = (tool: ToolCallState, language: Language): string | null => {
     if (tool.status === 'error' || tool.isError) return null;
     const isEn = language === 'en';
+    const tr = (key: string) => translate(language, key);
+    const colon = tr('common.colon');
     const args = asRecord(tool.arguments);
     const details = asRecord(tool.details);
     const done = tool.status === 'done';
 
     if (tool.name === 'search_knowledge') {
         const query = typeof args?.query === 'string' ? args.query.trim() : '';
-        if (isEn) return `${done ? 'Searched knowledge' : 'Searching knowledge'}${query ? `: ${query}` : ''}`;
-        return `${done ? '检索知识库' : '正在检索知识库'}${query ? `：${query}` : ''}`;
+        return `${tr(done ? 'chat.tool.searchKnowledge.done' : 'chat.tool.searchKnowledge.running')}${query ? `${colon}${query}` : ''}`;
     }
     if (tool.name === 'read_knowledge') {
         const path = typeof args?.path === 'string' ? args.path.trim() : '';
-        if (isEn) return `${done ? 'Read knowledge' : 'Reading knowledge'}${path ? `: ${path}` : ''}`;
-        return `${done ? '读取知识文档' : '正在读取知识文档'}${path ? `：${path}` : ''}`;
+        return `${tr(done ? 'chat.tool.readKnowledge.done' : 'chat.tool.readKnowledge.running')}${path ? `${colon}${path}` : ''}`;
     }
     if (tool.name === 'subagent') {
         const tasks = Array.isArray(args?.tasks) ? args.tasks : [];
         const keys = tasks.map((item: any) => item?.key).filter((k: unknown): k is string => typeof k === 'string' && k.trim().length > 0);
         const reviewerOnly = tasks.length > 0 && tasks.every((item: any) => item?.role === 'reviewer');
-        const keySuffix = keys.length > 0 ? (isEn ? ` (${keys.join(', ')})` : `（${keys.join('、')}）`) : '';
-        if (isEn) {
-            if (reviewerOnly) return `${done ? 'Reviewed query candidate' : 'Reviewing query candidate'}${keySuffix}`;
-            return `${done ? 'Collected docs & schema' : 'Collecting docs & schema'}${keySuffix}`;
-        }
-        if (reviewerOnly) return `${done ? '复核查询结果与口径' : '正在复核查询结果'}${keySuffix}`;
-        return `${done ? '并行查阅文档与库表结构' : '正在查阅文档与库表结构'}${keySuffix}`;
+        const keySuffix = keys.length > 0 ? tr('chat.tool.parens').replace('{content}', () => keys.join(tr('chat.tool.listSep'))) : '';
+        const key = reviewerOnly
+            ? (done ? 'chat.tool.subagent.review.done' : 'chat.tool.subagent.review.running')
+            : (done ? 'chat.tool.subagent.collect.done' : 'chat.tool.subagent.collect.running');
+        return `${tr(key)}${keySuffix}`;
     }
     if (tool.name === 'set_answer_spec') {
         const fieldsArgs = asRecord(args?.fields);
         const argPaths = fieldsArgs ? Object.keys(fieldsArgs) : [];
         if (!done) {
-            const countSuffix = argPaths.length > 0 ? (isEn ? ` (${argPaths.length})` : `（${argPaths.length} 项）`) : '';
-            return isEn ? `Setting Answer Spec${countSuffix}` : `正在设定统计口径${countSuffix}`;
+            const countSuffix = argPaths.length > 0 ? tr('chat.tool.spec.settingCount').replace('{count}', String(argPaths.length)) : '';
+            return `${tr('chat.tool.spec.setting')}${countSuffix}`;
         }
         const openCount = Array.isArray(details?.open) ? details.open.length : 0;
         const undeclaredCount = Array.isArray(details?.undeclared) ? details.undeclared.length : 0;
         if (openCount > 0) {
-            return isEn ? `Identified open spec fields (${openCount} pending probe)` : `梳理口径歧义与待定项（${openCount} 项待验证）`;
+            return tr('chat.tool.spec.open').replace('{count}', String(openCount));
         }
         if (undeclaredCount > 0) {
-            return isEn ? `Set base Answer Spec (${undeclaredCount} remaining)` : `设定统计范围与基础口径（尚余 ${undeclaredCount} 项）`;
+            return tr('chat.tool.spec.base').replace('{count}', String(undeclaredCount));
         }
         const revisionFields = Array.isArray(details?.fields) ? details.fields : [];
         if (argPaths.length === 1) {
             const pathLabel = specPathLabel(argPaths[0], isEn);
-            return isEn ? `Confirmed spec decision: ${pathLabel}` : `确认关键口径决策：${pathLabel}`;
+            return tr('chat.tool.spec.confirmed').replace('{label}', pathLabel);
         }
         const activeCount = revisionFields.filter((f: any) => f?.status && f.status !== 'not_applicable').length;
         if (activeCount > 0) {
-            return isEn ? `Locked Answer Spec (${activeCount} clauses ready)` : `锁定统计口径与指标公式（${activeCount} 项已就绪）`;
+            return tr('chat.tool.spec.locked').replace('{count}', String(activeCount));
         }
-        return isEn ? `Set Answer Spec (${argPaths.length} clauses)` : `设定统计口径（${argPaths.length} 项）`;
+        return tr('chat.tool.spec.set').replace('{count}', String(argPaths.length));
     }
     if (tool.name === 'begin_query_task') {
-        return isEn
-            ? (done ? 'Started query audit task' : 'Starting query audit task')
-            : (done ? '建立查询审计任务' : '正在建立查询审计任务');
+        return tr(done ? 'chat.tool.beginQuery.done' : 'chat.tool.beginQuery.running');
     }
     if (tool.name === 'query_database') {
         const rowInfo = extractQueryRowCount(tool);
         const rows = rowInfo?.count;
         const probe = asRecord(args?.probe);
         const countLabel = rows !== undefined
-            ? (isEn ? ` (${rows}${rowInfo?.truncated ? '+' : ''} rows)` : `（返回 ${rows}${rowInfo?.truncated ? '+' : ''} 行）`)
+            ? tr('chat.tool.query.rows').replace('{rows}', `${rows}${rowInfo?.truncated ? '+' : ''}`)
             : '';
         if (probe && typeof probe.path === 'string') {
             const label = specPathLabel(probe.path, isEn);
-            return isEn
-                ? `${done ? 'Probed candidate spec' : 'Probing candidate spec'}: ${label}${countLabel}`
-                : `${done ? '探针比对候选口径' : '正在探针验证'}：${label}${countLabel}`;
+            return formatTemplate(tr(done ? 'chat.tool.query.probe.done' : 'chat.tool.query.probe.running'), {
+                label,
+                count: countLabel,
+            });
         }
         if (args?.kind === 'exploration') {
-            return isEn
-                ? `${done ? 'Explored schema & values' : 'Exploring schema & values'}${countLabel}`
-                : `${done ? '探测表结构与数据分布' : '正在探测数据分布'}${countLabel}`;
+            return tr(done ? 'chat.tool.query.explore.done' : 'chat.tool.query.explore.running').replace('{count}', countLabel);
         }
-        if (isEn) {
-            return `${done ? 'Queried database' : 'Querying database'}${countLabel}`;
-        }
-        return `${done ? '执行数据查询' : '正在执行数据查询'}${countLabel}`;
+        return tr(done ? 'chat.tool.query.exec.done' : 'chat.tool.query.exec.running').replace('{count}', countLabel);
     }
     if (tool.name === 'publish_query_result' || tool.name === 'export_query') {
         const isCsv = tool.name === 'export_query' || details?.format === 'csv' || args?.format === 'csv';
         const hasDisclosure = Boolean(details?.disclosure) || Boolean(tool.result?.includes('[DISCLOSURE]'));
         const rowCount = asRecord(details?.physicalProfile)?.rowCount;
         const rowsText = typeof rowCount === 'number'
-            ? (isEn ? ` (${rowCount} rows)` : `（${rowCount} 行）`)
+            ? tr('chat.tool.query.rows').replace('{rows}', String(rowCount))
             : '';
-        if (isEn) {
-            if (isCsv) return `${done ? 'Verified & exported CSV' : 'Exporting CSV'}${rowsText}`;
-            return `${done ? 'Verified & published result' : 'Publishing result'}${hasDisclosure ? ' (with disclosure)' : ''}`;
+        if (isCsv) {
+            return tr(done ? 'chat.tool.publish.csv.done' : 'chat.tool.publish.csv.running').replace('{rows}', rowsText);
         }
-        if (isCsv) return `${done ? '核验并导出完整数据 (CSV)' : '正在导出完整数据 (CSV)'}${rowsText}`;
-        return `${done ? '核验口径并发布查询结果' : '正在核验并发布结果'}${hasDisclosure ? '（附口径披露）' : ''}`;
+        return tr(done ? 'chat.tool.publish.result.done' : 'chat.tool.publish.result.running')
+            .replace('{disclosure}', hasDisclosure ? tr('chat.tool.publish.withDisclosure') : '');
     }
     if (tool.name === 'inspect_answer') {
-        return isEn
-            ? (done ? 'Inspected Answer Spec status' : 'Inspecting Answer Spec status')
-            : (done ? '核查口径修订与发布状态' : '正在核查口径状态');
+        return tr(done ? 'chat.tool.inspect.done' : 'chat.tool.inspect.running');
     }
     if (tool.name === 'ask_user_clarification') {
-        return isEn
-            ? (done ? 'Clarified ambiguity with user' : 'Waiting for user clarification')
-            : (done ? '向用户确认口径歧义' : '等待用户澄清口径');
+        return tr(done ? 'chat.tool.clarify.done' : 'chat.tool.clarify.running');
     }
     if (tool.name === 'list_tables' || tool.name === 'describe_schema') {
-        return isEn
-            ? (done ? 'Inspected database schema' : 'Inspecting database schema')
-            : (done ? '查阅数据库表结构' : '正在查阅数据库表结构');
+        return tr(done ? 'chat.tool.schema.done' : 'chat.tool.schema.running');
     }
     if (tool.name === 'show_widget') {
         const widget = asRecord(details?.widget);
         const kind = (typeof widget?.kind === 'string' ? widget.kind : typeof args?.kind === 'string' ? args.kind : typeof args?.type === 'string' ? args.type : '').toLowerCase();
         const title = typeof widget?.title === 'string' ? widget.title.trim() : typeof args?.title === 'string' ? args.title.trim() : '';
-        if (isEn) {
-            return `${done ? 'Rendered' : 'Rendering'} ${kind || 'widget'}${title ? `: ${title}` : ''}`;
-        }
-        const kindLabel = kind === 'metric_cards' || kind === 'kpi'
-            ? '指标卡'
-            : kind === 'table'
-                ? '数据表'
-                : kind === 'chart'
-                    ? '图表'
-                    : kind === 'file_link'
-                        ? '文件卡片'
-                        : '视图组件';
-        return `${done ? '生成' : '正在生成'}${kindLabel}${title ? `：${title}` : ''}`;
+        const kindLabel = isEn
+            ? (kind || tr('chat.tool.widget.default'))
+            : kind === 'metric_cards' || kind === 'kpi'
+                ? tr('chat.tool.widget.metricCards')
+                : kind === 'table'
+                    ? tr('chat.tool.widget.table')
+                    : kind === 'chart'
+                        ? tr('chat.tool.widget.chart')
+                        : kind === 'file_link'
+                            ? tr('chat.tool.widget.fileLink')
+                            : tr('chat.tool.widget.default');
+        return formatTemplate(tr(done ? 'chat.tool.widget.done' : 'chat.tool.widget.running'), {
+            kind: kindLabel,
+            title: title ? `${colon}${title}` : '',
+        });
     }
     return null;
 };
@@ -359,7 +352,8 @@ export const getToolHintLabel = (tool: ToolCallState, t: (key: string) => string
             ? tool.details as { nativeSkill?: unknown }
             : undefined;
         if (typeof details?.nativeSkill === 'string' && details.nativeSkill.trim()) {
-            return t('chat.skillLoaded').replace('{name}', details.nativeSkill);
+            const nativeSkill = details.nativeSkill;
+            return t('chat.skillLoaded').replace('{name}', () => nativeSkill);
         }
     }
     const businessLabel = formatBusinessToolLabel(tool, language);
@@ -367,26 +361,54 @@ export const getToolHintLabel = (tool: ToolCallState, t: (key: string) => string
         return businessLabel;
     }
     const key = tool.status === 'done' ? 'chat.toolCompleted' : tool.status === 'error' ? 'chat.toolFailed' : 'chat.toolCalling';
-    return t(key).replace('{name}', tool.name);
+    return t(key).replace('{name}', () => tool.name);
 };
 
-const getSkillHintLabel = (skill: SkillActivation, t: (key: string) => string) => t('chat.skillActivated').replace('{name}', skill.name);
+const getSkillHintLabel = (skill: SkillActivation, t: (key: string) => string) => t('chat.skillActivated').replace('{name}', () => skill.name);
+
+function areToolListsEqual(prev: ToolData[], next: ToolData[]): boolean {
+    if (prev.length !== next.length) return false;
+    for (let i = 0; i < prev.length; i += 1) {
+        const a = prev[i];
+        const b = next[i];
+        if (
+            a.toolCallId !== b.toolCallId
+            || a.messageId !== b.messageId
+            || a.turnKey !== b.turnKey
+            || a.name !== b.name
+            || a.args !== b.args
+            || a.result !== b.result
+            || a.details !== b.details
+            || a.status !== b.status
+            || a.widgetId !== b.widgetId
+            || a.widget !== b.widget
+        ) {
+            return false;
+        }
+    }
+    return true;
+}
 
 
 interface ActiveChatAreaProps extends ChatAreaProps {
     activeTask: Task;
     activeSession: Session;
+    initialSessionState?: RuntimeSessionState | null;
 }
 
 const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
     activeTask: currentTask,
     activeSession: currentSession,
+    initialSessionState = null,
     onUpdateTools,
     onOpenToolPanel,
     onToggleToolPanel,
     isToolPanelOpen = false,
+    onToggleFilesDrawer,
+    isFilesDrawerOpen = false,
     hasTools = false,
     onModelNotConfigured,
+    onStartSetup,
 }) => {
     const {
         currentTranscript,
@@ -399,9 +421,12 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
 
     const { t, language } = useLanguage();
     // Until a model and a database are both set up, the empty page walks the user through them first.
-    const { ready: setupDone, usingSample } = useReadiness();
+    const readiness = useReadiness();
+    const { ready: setupDone, usingSample } = readiness;
+    const activeDatabaseLabel = readiness.database === 'ready'
+        ? (usingSample ? t('chat.sampleDatabaseBadge') : readiness.databaseLabel)
+        : undefined;
 
-    const [inputValue, setInputValue] = useState('');
     const [messages, setMessages] = useState<ChatMessage[]>(() => currentTranscript.map(fromSnapshotMessage));
     const [runState, dispatchRun] = useReducer(chatRunReducer, initialChatRunState);
     const isStreaming = isRunActive(runState);
@@ -412,7 +437,9 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
     const pendingClarification = runState.clarification?.request ?? null;
     const isSubmittingClarification = runState.clarification?.submitting ?? false;
     const [isUploading, setIsUploading] = useState(false);
-    const [uploadError, setUploadError] = useState(false);
+    const [uploadError, setUploadError] = useState<string | null>(null);
+    const [actionError, setActionError] = useState<string | null>(null);
+    const [clarificationError, setClarificationError] = useState<string | null>(null);
     const [shouldAutoScroll, setShouldAutoScroll] = useState(true);
     const [clarificationInput, setClarificationInput] = useState('');
     const [selectedClarificationOption, setSelectedClarificationOption] = useState<string | null>(null);
@@ -425,17 +452,46 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
     const pendingAgentMessageIdRef = useRef<string | null>(null);
     const agentBufferRef = useRef<Record<string, AgentMessage>>({});
     const onUpdateToolsRef = useRef(onUpdateTools);
+    const setCurrentTranscriptRef = useRef(setCurrentTranscript);
+    const tRef = useRef(t);
+    const messagesRef = useRef<ChatMessage[]>(messages);
+    messagesRef.current = messages;
+    const dirtyTranscriptRef = useRef(false);
+    const lastSyncedMessagesRef = useRef<ChatMessage[]>(messages);
+    const lastPublishedToolsRef = useRef<ToolData[]>([]);
+    const prevTurnsByKeyRef = useRef<Map<string, Extract<ChatItem<UserMessage, AgentMessage>, { kind: 'turn' }>>>(new Map());
+    const retryHandlersRef = useRef<Map<string, { userMessage: UserMessage; handler: () => void }>>(new Map());
     const messagesEndRef = useRef<HTMLDivElement>(null);
     const chatContainerRef = useRef<HTMLDivElement>(null);
-    const textareaRef = useRef<HTMLTextAreaElement>(null);
-    const fileInputRef = useRef<HTMLInputElement>(null);
+    const composerRef = useRef<ChatComposerHandle>(null);
     const clarificationInputRef = useRef<HTMLTextAreaElement>(null);
     const streamHandleRef = useRef<RuntimeChatHandle | null>(null);
     const isRestoringRef = useRef(false);
+    const prevSetupDoneRef = useRef(setupDone);
+    const initialSessionStateRef = useRef<RuntimeSessionState | null>(initialSessionState);
+    initialSessionStateRef.current = initialSessionState;
+    const appliedInitialStateRef = useRef<RuntimeSessionState | null>(null);
+    const applyServerSessionStateRef = useRef<(sessionId: string, state: RuntimeSessionState, replaceMessages: boolean) => void>(() => undefined);
+
+    // Focus the composer as soon as onboarding finishes and unlocks the chat input.
+    useEffect(() => {
+        if (!prevSetupDoneRef.current && setupDone) {
+            composerRef.current?.focus();
+        }
+        prevSetupDoneRef.current = setupDone;
+    }, [setupDone]);
 
     useEffect(() => {
         onUpdateToolsRef.current = onUpdateTools;
     }, [onUpdateTools]);
+
+    useEffect(() => {
+        setCurrentTranscriptRef.current = setCurrentTranscript;
+    }, [setCurrentTranscript]);
+
+    useEffect(() => {
+        tRef.current = t;
+    }, [t]);
 
     /** Replace the rendered conversation with a server snapshot and rebuild the live buffers from it. */
     const replaceWithSnapshot = useCallback((snapshot: SessionSnapshotMessage[]) => {
@@ -465,7 +521,11 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
     const resyncFromServer = useCallback(async (sessionId: string) => {
         try {
             const snapshot = await getTranscriptViaRuntime(sessionId);
-            if (currentSessionIdRef.current === sessionId) replaceWithSnapshot(snapshot);
+            if (currentSessionIdRef.current === sessionId) {
+                replaceWithSnapshot(snapshot);
+                dirtyTranscriptRef.current = false;
+                setCurrentTranscriptRef.current(sessionId, snapshot);
+            }
         } catch (error) {
             console.error('Failed to resynchronize the session transcript', error);
         }
@@ -475,29 +535,59 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
     const followedRunEndRef = useRef<{ sessionId: string; at: number } | null>(null);
 
     /**
-     * Reads the session's state on the server and, when a run is in progress there, shows what it has
-     * committed and follows the rest live; a clarification it waits on is shown either way.
-     * Nothing happens once `superseded` says the view moved on or a stream is already followed.
+     * Applies a full session snapshot/run state from the server: shows any pending clarification
+     * and, when a run is in progress, attaches to its event stream.
      */
+    const applyServerSessionState = (sessionId: string, state: RuntimeSessionState, replaceMessages: boolean) => {
+        const clarification = state.pendingClarification ? {
+            clarification_id: state.pendingClarification.clarificationId,
+            question: state.pendingClarification.question,
+            options: state.pendingClarification.options,
+        } : undefined;
+        if (replaceMessages) {
+            replaceWithSnapshot(state.messages);
+            dirtyTranscriptRef.current = false;
+            setCurrentTranscriptRef.current(sessionId, state.messages);
+        }
+        if (!state.inProgressRun) {
+            if (clarification) dispatchRun({ type: 'clarification_requested', request: clarification });
+            return;
+        }
+        const runId = state.inProgressRun.runId;
+        dispatchRun({ type: 'run_started' });
+        if (clarification) dispatchRun({ type: 'clarification_requested', request: clarification });
+        followRun(sessionId, (onEvent, onError, onFinish, streamSessionId, stream) => (
+            attachRunViaRuntime(runId, { sequence: state.eventSequence, ...(state.eventInstance ? { instance: state.eventInstance } : {}) }, onEvent, onError, onFinish, streamSessionId, stream)
+        ), true);
+    };
+
+    /**
+     * Checks the session's lightweight run state on the server and, only when a run is in progress,
+     * fetches the full transcript snapshot and follows the rest live; a pending clarification is
+     * shown either way. Nothing happens once `superseded` says the view moved on or a stream is
+     * already followed.
+     */
+    applyServerSessionStateRef.current = applyServerSessionState;
+
     const resumeServerRun = (sessionId: string, superseded: () => boolean) => {
-        void getSessionStateViaRuntime(sessionId).then((state) => {
+        void getSessionRunStateViaRuntime(sessionId).then(async (runState) => {
             if (superseded() || currentSessionIdRef.current !== sessionId || streamHandleRef.current) return;
-            const clarification = state.pendingClarification ? {
-                clarification_id: state.pendingClarification.clarificationId,
-                question: state.pendingClarification.question,
-                options: state.pendingClarification.options,
-            } : undefined;
-            if (!state.inProgressRun) {
-                if (clarification) dispatchRun({ type: 'clarification_requested', request: clarification });
+            if (!runState.inProgressRun) {
+                if (runState.pendingClarification) {
+                    dispatchRun({
+                        type: 'clarification_requested',
+                        request: {
+                            clarification_id: runState.pendingClarification.clarificationId,
+                            question: runState.pendingClarification.question,
+                            options: runState.pendingClarification.options,
+                        },
+                    });
+                }
                 return;
             }
-            const runId = state.inProgressRun.runId;
-            replaceWithSnapshot(state.messages);
-            dispatchRun({ type: 'run_started' });
-            if (clarification) dispatchRun({ type: 'clarification_requested', request: clarification });
-            followRun(sessionId, (onEvent, onError, onFinish, streamSessionId, stream) => (
-                attachRunViaRuntime(runId, { sequence: state.eventSequence, ...(state.eventInstance ? { instance: state.eventInstance } : {}) }, onEvent, onError, onFinish, streamSessionId, stream)
-            ), true);
+            const fullState = await getSessionStateViaRuntime(sessionId);
+            if (superseded() || currentSessionIdRef.current !== sessionId || streamHandleRef.current) return;
+            applyServerSessionState(sessionId, fullState, true);
         }).catch((error) => console.error('Failed to read the session state', error));
     };
 
@@ -511,14 +601,40 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
         dispatchRun({ type: 'session_reset' });
         setClarificationInput('');
         setSelectedClarificationOption(null);
-        onUpdateToolsRef.current?.([]);
+        prevTurnsByKeyRef.current.clear();
+        retryHandlersRef.current.clear();
+        if (lastPublishedToolsRef.current.length > 0) {
+            lastPublishedToolsRef.current = [];
+            onUpdateToolsRef.current?.([]);
+        }
 
-        // A run may still be going (or waiting on a clarification): resume following it.
+        // A run may still be going (or waiting on a clarification): consume freshly fetched state
+        // directly when SessionProvider just loaded this session, or probe lightweight session.state.
         const sessionId = currentSession.id;
         let superseded = false;
-        resumeServerRun(sessionId, () => superseded);
-        return () => { superseded = true; };
+        const initial = initialSessionStateRef.current;
+        if (initial) {
+            appliedInitialStateRef.current = initial;
+            applyServerSessionState(sessionId, initial, false);
+        } else {
+            appliedInitialStateRef.current = null;
+            resumeServerRun(sessionId, () => superseded);
+        }
+        return () => {
+            superseded = true;
+            if (dirtyTranscriptRef.current) {
+                dirtyTranscriptRef.current = false;
+                setCurrentTranscriptRef.current(sessionId, messagesRef.current.map(toSnapshotMessage));
+            }
+        };
     }, [currentSession.id, replaceWithSnapshot]);
+
+    useEffect(() => {
+        if (!initialSessionState || appliedInitialStateRef.current === initialSessionState) return;
+        if (currentSessionIdRef.current !== currentSession.id || streamHandleRef.current) return;
+        appliedInitialStateRef.current = initialSessionState;
+        applyServerSessionStateRef.current(currentSession.id, initialSessionState, true);
+    }, [currentSession.id, initialSessionState]);
 
     // A run this view did not follow (a phone through a message channel, another window) began or
     // ended in the open session: follow it as on opening the session, or load what it committed.
@@ -541,14 +657,51 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
     useEffect(() => {
         if (isRestoringRef.current) {
             isRestoringRef.current = false;
+            dirtyTranscriptRef.current = false;
+            lastSyncedMessagesRef.current = messages;
             return;
         }
-        setCurrentTranscript(currentSessionIdRef.current, messages.map(toSnapshotMessage));
-    }, [messages, setCurrentTranscript]);
+        if (isStreaming) {
+            dirtyTranscriptRef.current = true;
+            return;
+        }
+        if (dirtyTranscriptRef.current || messages !== lastSyncedMessagesRef.current) {
+            dirtyTranscriptRef.current = false;
+            lastSyncedMessagesRef.current = messages;
+            setCurrentTranscript(currentSessionIdRef.current, messages.map(toSnapshotMessage));
+        }
+    }, [messages, isStreaming, setCurrentTranscript]);
 
-    useEffect(() => {
-        const turns = groupIntoTurns<UserMessage, AgentMessage>(messages);
-        const allTools = turns.flatMap((item) => {
+    const chatItems = useMemo(() => {
+        const rawItems = groupIntoTurns<UserMessage, AgentMessage>(messages);
+        // A run that has not produced a step yet still shows that it is working.
+        const last = rawItems[rawItems.length - 1];
+        if ((isStreaming || runReason === 'error' || runReason === 'interrupted' || runReason === 'rejected') && last?.kind === 'user') {
+            rawItems.push({ kind: 'turn', key: `turn-${last.message.id}`, ...(last.message.timestamp !== undefined ? { startedAt: last.message.timestamp } : {}), agents: [] });
+        }
+        const prevTurns = prevTurnsByKeyRef.current;
+        const nextTurns = new Map<string, Extract<ChatItem<UserMessage, AgentMessage>, { kind: 'turn' }>>();
+        const stabilized = rawItems.map((item) => {
+            if (item.kind !== 'turn') return item;
+            const prev = prevTurns.get(item.key);
+            if (
+                prev
+                && prev.startedAt === item.startedAt
+                && prev.agents.length === item.agents.length
+                && prev.agents.every((agent, idx) => agent === item.agents[idx])
+            ) {
+                nextTurns.set(item.key, prev);
+                return prev;
+            }
+            nextTurns.set(item.key, item);
+            return item;
+        });
+        prevTurnsByKeyRef.current = nextTurns;
+        return stabilized;
+    }, [messages, isStreaming, runReason]);
+
+    const allTools = useMemo<ToolData[]>(() => (
+        chatItems.flatMap((item) => {
             if (item.kind !== 'turn') return [];
             return item.agents.flatMap((message) => (
                 Object.values(message.toolCallsById).map((tool) => ({
@@ -564,44 +717,50 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
                     widget: tool.widgetId ? message.widgetsById[tool.widgetId] : undefined,
                 }))
             ));
-        });
-        onUpdateToolsRef.current?.(allTools);
-    }, [messages]);
+        })
+    ), [chatItems]);
 
     useEffect(() => {
-        if (shouldAutoScroll) {
+        if (areToolListsEqual(lastPublishedToolsRef.current, allTools)) {
+            return;
+        }
+        const becameNonEmpty = !hasTools && allTools.length > 0;
+        const becameEmpty = hasTools && allTools.length === 0;
+        if (!isToolPanelOpen && !becameNonEmpty && !becameEmpty) {
+            return;
+        }
+        lastPublishedToolsRef.current = allTools;
+        onUpdateToolsRef.current?.(allTools);
+    }, [allTools, isToolPanelOpen, hasTools]);
+
+    useEffect(() => {
+        if (shouldAutoScroll && messages.length > 0) {
             messagesEndRef.current?.scrollIntoView({ behavior: isStreaming ? 'instant' : 'smooth' });
         }
     }, [messages, shouldAutoScroll, pendingClarification, isStreaming]);
 
-    useEffect(() => {
-        const textarea = textareaRef.current;
-        if (!textarea) return;
-        textarea.style.height = '0px';
-        const nextHeight = Math.min(textarea.scrollHeight, 160);
-        textarea.style.height = `${Math.max(nextHeight, 40)}px`;
-    }, [inputValue]);
-
     // 监听 iframe 的 postMessage 事件（用于 HTML 看板下钻）
     useEffect(() => {
         const handleMessage = (event: MessageEvent) => {
-            const { type, dimension, value, chartTitle, targetLevel } = event.data;
+            if (!event.data || typeof event.data !== 'object') return;
+            const { type, dimension, value, chartTitle, targetLevel } = event.data as Record<string, unknown>;
 
             if (type === 'drill_down') {
-                // 自动发送下钻查询
-                const drillMessage = `请下钻分析"${chartTitle}"中【${value}】的明细数据，按 ${dimension} 维度展开`;
-                setInputValue(drillMessage);
-                // 自动发送
+                const drillMessage = formatTemplate(tRef.current('chat.drillDownPrompt'), {
+                    chartTitle: String(chartTitle ?? ''),
+                    value: String(value ?? ''),
+                    dimension: String(dimension ?? ''),
+                });
+                composerRef.current?.setDraft(drillMessage);
                 setTimeout(() => {
-                    void handleSend(drillMessage);
+                    void handleSendRef.current(drillMessage);
                 }, 100);
             } else if (type === 'navigate_back') {
-                // 自动发送回退查询
-                const backMessage = `返回查看"${targetLevel}"层级的数据概览`;
-                setInputValue(backMessage);
-                // 自动发送
+                const backMessage = tRef.current('chat.navigateBackPrompt')
+                    .replace('{targetLevel}', () => String(targetLevel ?? ''));
+                composerRef.current?.setDraft(backMessage);
                 setTimeout(() => {
-                    void handleSend(backMessage);
+                    void handleSendRef.current(backMessage);
                 }, 100);
             }
         };
@@ -669,22 +828,22 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
 
     const handleStop = async () => {
         if (!isStreaming) return;
+        setActionError(null);
         try {
             await stopAgentViaRuntime(currentSession.id);
         } catch (err) {
             console.error('Failed to stop agent:', err);
+            const detail = getErrorMessage(err, '');
+            setActionError(detail ? `${t('chat.stopFailed')}: ${detail}` : t('chat.stopFailed'));
         }
-    };
-
-    const handleUploadClick = () => {
-        fileInputRef.current?.click();
     };
 
     const uploadFiles = async (files: File[]) => {
         if (files.length === 0 || isUploading || isStreaming || Boolean(pendingClarification)) return;
 
         setIsUploading(true);
-        setUploadError(false);
+        setUploadError(null);
+        setActionError(null);
         const uploadedPaths: string[] = [];
         try {
             for (const file of files) {
@@ -693,23 +852,22 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
             }
         } catch (err) {
             console.error('Failed to upload files:', err);
-            setUploadError(true);
+            const detail = getErrorMessage(err, '');
+            const base = t('chat.uploadFailed');
+            setUploadError(detail && detail !== 'Failed to upload file' && detail !== base ? `${base}: ${detail}` : base);
         } finally {
             // Keep whatever did upload attached, even when a later file failed.
-            if (uploadedPaths.length > 0) setAttachedFiles([...attachedFiles, ...uploadedPaths]);
+            if (uploadedPaths.length > 0) {
+                setAttachedFiles([...attachedFiles, ...uploadedPaths]);
+                window.dispatchEvent(new CustomEvent('workspace_updated'));
+            }
             setIsUploading(false);
         }
     };
 
-    const handleUploadChange = async (event: React.ChangeEvent<HTMLInputElement>) => {
-        const files = event.target.files ? Array.from(event.target.files) : [];
-        event.target.value = '';
-        await uploadFiles(files);
-    };
-
     /** `retry` re-sends an earlier prompt with its own attachments and leaves the current draft alone. */
-    const handleSend = async (overrideContent?: string, retry?: { attachments: string[] }) => {
-        const content = (overrideContent ?? inputValue).trim();
+    const handleSend = async (rawContent: string, retry?: { attachments: string[] }) => {
+        const content = rawContent.trim();
         if (!content) return;
 
         void currentSession.id;
@@ -723,20 +881,29 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
             ...(attachments.length > 0 ? { attachments } : {}),
         };
 
+        const nextMessages = [...messagesRef.current, userMsg];
         setMessages((prev) => [...prev, userMsg]);
-        if (!retry) setInputValue('');
+        lastSyncedMessagesRef.current = nextMessages;
+        dirtyTranscriptRef.current = false;
+        setCurrentTranscript(currentSession.id, nextMessages.map(toSnapshotMessage));
+        if (!retry) composerRef.current?.clear();
         setShouldAutoScroll(true);
 
         if (isStreaming) {
             flushAllBuffers();
+            setActionError(null);
             try {
                 await steerAgentViaRuntime(content, currentSession.id);
             } catch (err) {
                 console.error('Failed to steer agent:', err);
+                const detail = getErrorMessage(err, '');
+                setActionError(detail ? `${t('chat.steerFailed')}: ${detail}` : t('chat.steerFailed'));
             }
             return;
         }
 
+        setActionError(null);
+        setClarificationError(null);
         dispatchRun({ type: 'run_started' });
         setClarificationInput('');
         setSelectedClarificationOption(null);
@@ -748,6 +915,10 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
         if (!retry && attachments.length > 0) clearAttachedFiles();
         followRun(currentSession.id, (onEvent, onError, onFinish, sessionId, stream) => sendChatViaRuntime(content, onEvent, onError, onFinish, sessionId, stream, attachments));
     };
+
+    useEffect(() => {
+        handleSendRef.current = handleSend;
+    });
 
     /**
      * Streams one run into the conversation: a new prompt, or a run that was
@@ -833,11 +1004,12 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
                         return;
                     }
                     const targetMessage = ensureBufferedAgentMessage(targetId);
-                    targetMessage.retryNotice = t('chat.retryNotice')
-                        .replace('{operation}', event.operation)
-                        .replace('{attempt}', String(event.attempt))
-                        .replace('{max}', String(event.max_attempts))
-                        .replace('{delay}', String(event.delay_seconds));
+                    targetMessage.retryNotice = formatTemplate(t('chat.retryNotice'), {
+                        operation: event.operation,
+                        attempt: String(event.attempt),
+                        max: String(event.max_attempts),
+                        delay: String(event.delay_seconds),
+                    });
                     scheduleFlush(targetId, true);
                     return;
                 }
@@ -857,7 +1029,11 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
                     activeAgentMessageIdRef.current = targetId;
                     const message = ensureBufferedAgentMessage(targetId);
                     const advanced = setTerminalReason(advanceStage(message, 'generating_answer'), 'error');
-                    advanced.content += `${advanced.content ? '\n\n' : ''}**${t('chat.requestFailed')}**\n\n${t('chat.retryHint')}`;
+                    const detail = getErrorMessage(event.error, '');
+                    const errorBlock = detail
+                        ? `**${t('chat.requestFailed')}**\n\n${detail}\n\n${t('chat.retryHint')}`
+                        : `**${t('chat.requestFailed')}**\n\n${t('chat.retryHint')}`;
+                    advanced.content += `${advanced.content ? '\n\n' : ''}${errorBlock}`;
                     agentBufferRef.current[targetId] = advanced;
                     scheduleFlush(targetId, true);
                     return;
@@ -1006,7 +1182,7 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
                 if (event.type === 'widget_error') {
                     const existing = message.widgetsById[event.widget_id] || {
                         widget_id: event.widget_id,
-                        title: '组件错误',
+                        title: t('widgets.errorTitle'),
                         kind: 'rich_text',
                     };
                     message.widgetsById[event.widget_id] = {
@@ -1059,6 +1235,18 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
                 if (!current()) return;
                 console.error('Chat error:', err);
                 if (isModelNotConfiguredError(err)) onModelNotConfigured?.();
+                const targetId = activeAgentMessageIdRef.current ?? pendingAgentMessageIdRef.current ?? `error-${Date.now()}`;
+                activeAgentMessageIdRef.current = targetId;
+                const message = ensureBufferedAgentMessage(targetId);
+                const advanced = setTerminalReason(advanceStage(message, 'generating_answer'), 'error');
+                const detail = getErrorMessage(err, '');
+                const errorBlock = detail
+                    ? `**${t('chat.requestFailed')}**\n\n${detail}\n\n${t('chat.retryHint')}`
+                    : `**${t('chat.requestFailed')}**\n\n${t('chat.retryHint')}`;
+                if (!advanced.content.includes(t('chat.requestFailed'))) {
+                    advanced.content += `${advanced.content ? '\n\n' : ''}${errorBlock}`;
+                }
+                agentBufferRef.current[targetId] = advanced;
                 // endRun stops following, so the onFinish that follows returns early: reload the lost events here.
                 if (!endRun('error', true)) return;
                 if (streamLostEvents) void resyncFromServer(runSessionId);
@@ -1137,6 +1325,8 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
             if (followed === undefined) return;
             if (state.inProgressRun?.runId === followed) {
                 replaceWithSnapshot(state.messages);
+                dirtyTranscriptRef.current = false;
+                setCurrentTranscriptRef.current(sessionId, state.messages);
                 return;
             }
         } else if (reason !== 'restarted') {
@@ -1144,25 +1334,47 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
             return;
         }
         handle.detach();
-        if (state) replaceWithSnapshot(state.messages);
+        if (state) {
+            replaceWithSnapshot(state.messages);
+            dirtyTranscriptRef.current = false;
+            setCurrentTranscriptRef.current(sessionId, state.messages);
+        }
         // After a restart the run was cut off. Otherwise it ended unseen: the server's
         // transcript tells a failure; how else it ended is not known, so no status is claimed.
         const lastAgent = state?.messages.filter((message) => message.role === 'agent').at(-1);
         endRun(reason === 'restarted' ? 'interrupted' : lastAgent?.terminalReason === 'error' ? 'error' : null, true);
     };
 
-    const mainComposerLocked = Boolean(pendingClarification);
-    const showStopButton = isStreaming && (mainComposerLocked || !inputValue.trim());
-    const effectiveClarificationAnswer = (selectedClarificationOption !== null ? selectedClarificationOption : clarificationInput).trim();
+    const handleSendRef = useRef(handleSend);
+    handleSendRef.current = handleSend;
+    const handleStopRef = useRef(handleStop);
+    handleStopRef.current = handleStop;
+    const uploadFilesRef = useRef(uploadFiles);
+    uploadFilesRef.current = uploadFiles;
 
-    const handlePrimaryAction = async () => {
-        if (showStopButton) {
-            await handleStop();
-            return;
+    const handleComposerSend = useCallback((content: string) => handleSendRef.current(content), []);
+    const handleComposerStop = useCallback(() => handleStopRef.current(), []);
+    const handleComposerUpload = useCallback((files: File[]) => uploadFilesRef.current(files), []);
+
+    const toolLabel = useCallback((tool: ToolCallState) => getToolHintLabel(tool, t, language), [t, language]);
+    const skillLabel = useCallback((skill: { name: string; source?: string; command_text?: string; location?: string }) => (
+        getSkillHintLabel(skill as SkillActivation, t)
+    ), [t]);
+    const getRetryHandler = useCallback((turnKey: string, userMessage: UserMessage) => {
+        const cached = retryHandlersRef.current.get(turnKey);
+        if (cached && cached.userMessage === userMessage) {
+            return cached.handler;
         }
-        if (mainComposerLocked) return;
-        await handleSend();
-    };
+        const handler = () => {
+            void handleSendRef.current(userMessage.content, { attachments: userMessage.attachments ?? [] });
+        };
+        retryHandlersRef.current.set(turnKey, { userMessage, handler });
+        return handler;
+    }, []);
+
+    const setupLocked = !setupDone;
+    const mainComposerLocked = Boolean(pendingClarification) || setupLocked;
+    const effectiveClarificationAnswer = (selectedClarificationOption !== null ? selectedClarificationOption : clarificationInput).trim();
 
     const handleSubmitClarification = async (answerText?: string) => {
         if (!pendingClarification || isSubmittingClarification) return;
@@ -1170,6 +1382,7 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
         if (!answer) return;
 
         dispatchRun({ type: 'clarification_submitting', submitting: true });
+        setClarificationError(null);
         try {
             // The answer reaches the agent as the tool result; it is not a chat turn.
             await answerClarificationViaRuntime(pendingClarification.clarification_id, answer, currentSession.id);
@@ -1178,19 +1391,10 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
             setSelectedClarificationOption(null);
         } catch (err) {
             console.error('Failed to answer clarification:', err);
+            const detail = getErrorMessage(err, '');
+            setClarificationError(detail ? `${t('chat.clarificationFailed')}: ${detail}` : t('chat.clarificationFailed'));
         } finally {
             dispatchRun({ type: 'clarification_submitting', submitting: false });
-        }
-    };
-
-    const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-        if (mainComposerLocked) return;
-        // Enter that confirms an IME candidate (pinyin and the like) is not a send.
-        if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
-            e.preventDefault();
-            if (inputValue.trim()) {
-                void handleSend();
-            }
         }
     };
 
@@ -1201,17 +1405,7 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
         }
     };
 
-
     const latestAgentMessage = [...messages].reverse().find((message): message is AgentMessage => message.role === 'agent');
-    const chatItems = (() => {
-        const items = groupIntoTurns<UserMessage, AgentMessage>(messages);
-        // A run that has not produced a step yet still shows that it is working.
-        const last = items[items.length - 1];
-        if ((isStreaming || runReason === 'interrupted' || runReason === 'rejected') && last?.kind === 'user') {
-            items.push({ kind: 'turn', key: `turn-${last.message.id}`, ...(last.message.timestamp !== undefined ? { startedAt: last.message.timestamp } : {}), agents: [] });
-        }
-        return items;
-    })();
     // One notice for the latest turn: the run was interrupted, or its event stream is down.
     const turnNotice = runReason === 'interrupted'
         ? t('chat.runInterrupted')
@@ -1252,6 +1446,7 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
         event.preventDefault();
         dragDepthRef.current = 0;
         setIsDraggingOver(false);
+        if (isStreaming || mainComposerLocked) return;
         if (event.dataTransfer.files.length > 0) {
             void uploadFiles(Array.from(event.dataTransfer.files));
         }
@@ -1278,13 +1473,46 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
                         />
                     </span>
                     <span className="shrink-0 font-bold tracking-[-0.02em] whitespace-nowrap text-foreground">{t('chat.breadcrumbRoot')}</span>
-                    <span className="mx-1 shrink-0 text-border-strong">/</span>
-                    <span className="max-w-[180px] truncate text-body max-[480px]:max-w-[76px]">{currentTask.name}</span>
-                    <span className="mx-1 shrink-0 text-border-strong">/</span>
-                    <span className="max-w-[340px] min-w-0 shrink truncate font-medium max-[480px]:max-w-[76px]">{currentSession.name}</span>
+                    {currentTask.name === currentSession.name ? (
+                        <>
+                            <span className="mx-1 shrink-0 text-border-strong">/</span>
+                            <span className="max-w-[340px] min-w-0 shrink truncate font-medium max-[480px]:max-w-[140px]">{currentSession.name}</span>
+                        </>
+                    ) : (
+                        <>
+                            <span className="mx-1 shrink-0 text-border-strong">/</span>
+                            <span className="max-w-[180px] truncate text-body max-[480px]:max-w-[76px]">{currentTask.name}</span>
+                            <span className="mx-1 shrink-0 text-border-strong">/</span>
+                            <span className="max-w-[340px] min-w-0 shrink truncate font-medium max-[480px]:max-w-[76px]">{currentSession.name}</span>
+                        </>
+                    )}
                 </div>
 
-                <div className="flex shrink-0 items-center gap-1">
+                <div className="flex shrink-0 items-center gap-1.5">
+                    {activeDatabaseLabel && (
+                        <button
+                            type="button"
+                            onClick={() => readiness.openSettings('database')}
+                            aria-label={t('chat.activeDatabaseAria').replace('{name}', () => activeDatabaseLabel)}
+                            title={activeDatabaseLabel}
+                            className="inline-flex h-7 max-w-[200px] shrink-0 cursor-pointer items-center gap-1.5 rounded-full border border-border bg-paper px-2.5 text-[0.76rem] font-medium text-body transition-colors hover:border-border-strong hover:bg-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand max-[480px]:max-w-[120px]"
+                        >
+                            <Database size={13} className="shrink-0 text-muted-foreground" aria-hidden="true" />
+                            <span className="min-w-0 truncate">{activeDatabaseLabel}</span>
+                        </button>
+                    )}
+                    {onToggleFilesDrawer && (
+                        <button
+                            type="button"
+                            className={`inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium whitespace-nowrap transition-[background-color,border-color,color,transform] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand active:scale-[0.97] motion-reduce:transition-none motion-reduce:active:scale-100 ${isFilesDrawerOpen ? 'border-brand/25 bg-brand-soft text-brand' : 'border-transparent bg-transparent text-muted-foreground pointer-fine:hover:bg-hover pointer-fine:hover:text-foreground'}`}
+                            onClick={onToggleFilesDrawer}
+                            aria-pressed={isFilesDrawerOpen}
+                            aria-label={isFilesDrawerOpen ? t('files.closeDrawer') : t('files.openDrawer')}
+                        >
+                            <Folder size={15} aria-hidden="true" />
+                            <span className="max-[480px]:hidden">{t('files.toggle')}</span>
+                        </button>
+                    )}
                     <button
                         type="button"
                         className={`group/details inline-flex h-[34px] shrink-0 cursor-pointer items-center gap-0 rounded-none border-0 bg-transparent px-2 whitespace-nowrap transition-[background-color,border-color,color,transform] focus-visible:rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:cursor-not-allowed disabled:opacity-45 enabled:active:scale-[0.97] motion-reduce:transition-none motion-reduce:enabled:active:scale-100 ${isToolPanelOpen ? 'text-brand' : 'text-muted-foreground pointer-fine:enabled:hover:text-foreground'}`}
@@ -1315,12 +1543,12 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
                         <h2 className="m-0 animate-rise-sm text-[clamp(1.5rem,2.4vw,1.95rem)] leading-[1.2] font-[650] tracking-[-0.02em] text-balance text-foreground [animation-delay:40ms] [animation-duration:480ms] motion-reduce:animate-none">{t('chat.starterTitle')}</h2>
                         <p className="m-0 animate-rise-sm text-[length:var(--font-size-body-sm)] leading-[1.65] text-pretty text-muted-foreground [animation-delay:80ms] [animation-duration:480ms] motion-reduce:animate-none">{t('chat.starterHint')}</p>
                         </>) : (<>
-                        <SetupChecklist />
+                        <SetupChecklist onStartSetup={onStartSetup} />
                         <p className="m-0 mt-5 text-[0.8rem] text-faint">{t('setup.examplesLocked')}</p>
                         </>)}
                         {/* On the sample database its own introduction and questions replace the general starters, which are written for the user's data. */}
                         {setupDone && usingSample ? (
-                            <SampleDatabaseIntro onPick={(question) => { setInputValue(question); textareaRef.current?.focus(); }} />
+                            <SampleDatabaseIntro onPick={(question) => composerRef.current?.setDraft(question, { focus: true })} />
                         ) : (
                         <div className={`grid grid-cols-2 gap-2.5 max-[720px]:grid-cols-1 ${setupDone ? 'mt-[22px]' : 'opacity-50'}`}>
                             {STARTER_PROMPTS.map((kind, index) => (
@@ -1332,8 +1560,7 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
                                     disabled={!setupDone}
                                     onClick={() => {
                                         // Examples are generic; the user adapts one to their own data before sending.
-                                        setInputValue(t(`chat.starter.${kind}.prompt`));
-                                        textareaRef.current?.focus();
+                                        composerRef.current?.setDraft(t(`chat.starter.${kind}.prompt`), { focus: true });
                                     }}
                                 >
                                     <span className="inline-flex items-baseline gap-2 text-[0.75rem] font-semibold text-muted-foreground">
@@ -1370,7 +1597,7 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
                         </div>
                     ) : (() => {
                         const prevItem = index > 0 ? chatItems[index - 1] : undefined;
-                        const retryPrompt = prevItem?.kind === 'user' ? prevItem.message.content : undefined;
+                        const retryUserMessage = prevItem?.kind === 'user' && prevItem.message.content ? prevItem.message : undefined;
                         return (
                             <AgentTurn
                                 key={item.key}
@@ -1380,10 +1607,10 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
                                 startedAt={item.startedAt}
                                 currentSessionId={currentSession.id}
                                 connectionNotice={index === chatItems.length - 1 ? turnNotice : ''}
-                                toolLabel={(tool) => getToolHintLabel(tool, t, language)}
-                                skillLabel={(skill) => getSkillHintLabel(skill as SkillActivation, t)}
+                                toolLabel={toolLabel}
+                                skillLabel={skillLabel}
                                 onOpenToolPanel={onOpenToolPanel}
-                                onRetry={retryPrompt && !isStreaming && !mainComposerLocked ? () => void handleSend(retryPrompt, { attachments: prevItem?.kind === 'user' ? prevItem.message.attachments ?? [] : [] }) : undefined}
+                                onRetry={retryUserMessage && !isStreaming && !mainComposerLocked ? getRetryHandler(item.key, retryUserMessage) : undefined}
                             />
                         );
                     })()
@@ -1421,7 +1648,7 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
                                         })}
                                     </div>
                                 )}
-                                <div className="mt-2.5 flex items-end gap-2 rounded-[var(--radius-md)] border border-border bg-[var(--frame-surface)] py-1.5 pr-1.5 pl-3 transition-[border-color,box-shadow] focus-within:border-[rgba(194,65,12,0.36)] focus-within:shadow-[var(--shadow-ring)] motion-reduce:transition-none">
+                                <div className="mt-2.5 flex items-end gap-2 rounded-md border border-border bg-[var(--frame-surface)] py-1.5 pr-1.5 pl-3 transition-[border-color,box-shadow] focus-within:border-brand/36 focus-within:shadow-[var(--shadow-ring)] motion-reduce:transition-none">
                                     <textarea
                                         ref={clarificationInputRef}
                                         className="max-h-40 min-h-9 flex-1 resize-none border-0 bg-transparent py-[7px] text-[length:var(--font-size-body-sm)] leading-normal text-foreground outline-none [field-sizing:content] placeholder:text-muted-foreground"
@@ -1443,6 +1670,11 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
                                         <Send size={16} aria-hidden="true" />
                                     </button>
                                 </div>
+                                {clarificationError && (
+                                    <div className="mt-2 text-[0.8rem] text-destructive" role="alert">
+                                        {clarificationError}
+                                    </div>
+                                )}
                             </div>
                         </div>
                     </div>
@@ -1478,10 +1710,10 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
                                 <span>{file}</span>
                                 <button
                                     type="button"
-                                    className="grid size-[18px] shrink-0 cursor-pointer place-items-center rounded-[5px] border-0 bg-transparent text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                                    className="grid size-[18px] shrink-0 cursor-pointer place-items-center rounded-sm border-0 bg-transparent text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
                                     onClick={() => setAttachedFiles(attachedFiles.filter((item) => item !== file))}
-                                    aria-label={t('chat.removeAttachment').replace('{name}', file)}
-                                    title={t('chat.removeAttachment').replace('{name}', file)}
+                                    aria-label={t('chat.removeAttachment').replace('{name}', () => file)}
+                                    title={t('chat.removeAttachment').replace('{name}', () => file)}
                                 >
                                     <X size={12} />
                                 </button>
@@ -1491,61 +1723,25 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
                 )}
                 <div className="mb-2 flex items-center justify-between gap-4 text-[0.75rem] text-muted-foreground max-[480px]:flex-col max-[480px]:items-start max-[480px]:gap-1">
                     {uploadError
-                        ? <span className="text-destructive" role="alert">{t('chat.uploadFailed')}</span>
-                        : <span>{isStreaming ? t('chat.steerHint') : null}</span>}
-                    {runReason && <span>{t('chat.status') || '状态'}：{runReason === 'completed' ? t('tools.statusDone') : runReason === 'stopped' ? t('chat.stopped') || '已停止' : runReason === 'interrupted' || runReason === 'rejected' ? t('chat.interrupted') : t('tools.statusError')}</span>}
+                        ? <span className="text-destructive" role="alert">{uploadError}</span>
+                        : actionError
+                            ? <span className="text-destructive" role="alert">{actionError}</span>
+                            : <span>{isStreaming ? t('chat.steerHint') : null}</span>}
+                    {runReason && <span>{t('chat.status')}{t('common.colon')}{runReason === 'completed' ? t('tools.statusDone') : runReason === 'stopped' ? t('chat.stopped') : runReason === 'interrupted' || runReason === 'rejected' ? t('chat.interrupted') : t('tools.statusError')}</span>}
                 </div>
-                <div className="relative flex min-h-14 items-end gap-2 rounded-[20px] border border-border bg-background px-3 py-2 shadow-none transition-[border-color,box-shadow,transform] focus-within:border-[rgba(194,65,12,0.36)] focus-within:shadow-[var(--shadow-ring)] motion-reduce:transition-none">
-                    <input
-                        ref={fileInputRef}
-                        type="file"
-                        multiple
-                        hidden
-                        onChange={handleUploadChange}
-                    />
-                    <button
-                        type="button"
-                        className="inline-flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-xl border-0 bg-transparent text-muted-foreground transition-[background-color,color,box-shadow,transform] disabled:cursor-not-allowed disabled:opacity-58 enabled:active:scale-[0.97] motion-reduce:transition-none motion-reduce:enabled:active:scale-100 pointer-fine:enabled:hover:bg-[rgba(120,53,15,0.07)] pointer-fine:enabled:hover:text-foreground"
-                        onClick={handleUploadClick}
-                        disabled={isUploading || isStreaming || mainComposerLocked}
-                        title={t('chat.uploadTooltip')}
-                        aria-label={t('chat.uploadTooltip')}
-                    >
-                        {isUploading ? <Loader2 size={18} className="animate-spin" /> : <Paperclip size={18} />}
-                    </button>
-                    <textarea
-                        ref={textareaRef}
-                        className="max-h-40 min-h-10 flex-1 resize-none overflow-y-auto border-0 bg-transparent px-1 py-2 text-[15px] leading-normal wrap-anywhere whitespace-pre-wrap text-foreground outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:opacity-60"
-                        placeholder={mainComposerLocked ? t('chat.clarificationLockedPlaceholder') : isStreaming ? (t('chat.steerPlaceholder') || '执行中补充说明...') : t('chat.placeholder')}
-                        value={inputValue}
-                        onChange={(e) => setInputValue(e.target.value)}
-                        onKeyDown={handleKeyDown}
-                        onPaste={(event) => {
-                            // Only a pure file paste becomes an upload. Spreadsheet copies carry text plus a
-                            // bitmap and must paste as text; while uploads are blocked, let the paste through.
-                            const clipboard = event.clipboardData;
-                            if (!clipboard?.files?.length || clipboard.getData('text/plain')) return;
-                            if (isUploading || isStreaming || Boolean(pendingClarification)) return;
-                            event.preventDefault();
-                            void uploadFiles(Array.from(clipboard.files));
-                        }}
-                        disabled={mainComposerLocked}
-                        rows={1}
-                    />
-                    <button
-                        type="button"
-                        className={sendButton(showStopButton ? 'stop' : !mainComposerLocked && inputValue.trim() ? 'ready' : 'idle')}
-                        onClick={() => void handlePrimaryAction()}
-                        disabled={isUploading || (mainComposerLocked ? !isStreaming : (!isStreaming && !inputValue.trim()))}
-                        title={showStopButton ? t('chat.stop') : t('chat.send')}
-                        aria-label={showStopButton ? t('chat.stop') : t('chat.send')}
-                    >
-                        {showStopButton ? <Square size={18} /> : <Send size={18} />}
-                    </button>
-                </div>
+                <ChatComposer
+                    ref={composerRef}
+                    isStreaming={isStreaming}
+                    isUploading={isUploading}
+                    clarificationLocked={Boolean(pendingClarification)}
+                    setupLocked={setupLocked}
+                    onSend={handleComposerSend}
+                    onStop={handleComposerStop}
+                    onUploadFiles={handleComposerUpload}
+                />
             </div>
             {isDraggingOver && (
-                <div className="pointer-events-none absolute inset-3 z-30 flex flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-brand bg-brand-soft/90 text-brand backdrop-blur-[2px]">
+                <div className="pointer-events-none absolute inset-3 z-30 flex flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-brand bg-brand-soft/90 text-brand backdrop-blur-[2px]">
                     <Upload size={26} aria-hidden="true" />
                     <span className="text-[0.95rem] font-semibold">{t('chat.dropFilesHint')}</span>
                 </div>
@@ -1554,22 +1750,22 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
     );
 };
 
-/** The send / stop button: grey while empty, ink when there is something to send, red while a run can be stopped. */
-function sendButton(state: 'idle' | 'ready' | 'stop', size = 'size-9 rounded-xl'): string {
-    const tone = state === 'ready'
-        ? 'bg-foreground text-white shadow-[0_12px_26px_-16px_rgba(28,25,23,0.8)] pointer-fine:enabled:hover:-translate-y-px pointer-fine:enabled:hover:bg-foreground'
-        : state === 'stop'
-            ? 'bg-destructive-soft text-destructive pointer-fine:enabled:hover:bg-destructive-border'
-            : 'bg-muted text-border-strong';
-    return `inline-flex ${size} shrink-0 cursor-pointer items-center justify-center border-0 transition-[background-color,color,box-shadow,transform] disabled:cursor-not-allowed disabled:opacity-58 enabled:active:scale-[0.97] motion-reduce:transition-none motion-reduce:enabled:active:scale-100 ${tone}`;
-}
-
 const ChatArea: React.FC<ChatAreaProps> = (props) => {
-    const { currentTask, currentSession, createSession, createTask } = useSession();
+    const { currentTask, currentSession, initialSessionState, createSession, createTask, loadError, retryLoad } = useSession();
     const { t } = useLanguage();
 
     if (currentTask && currentSession) {
-        return <ActiveChatArea {...props} activeTask={currentTask} activeSession={currentSession} />;
+        const matchedInitialState = initialSessionState?.sessionId === currentSession.id
+            ? initialSessionState.state
+            : null;
+        return (
+            <ActiveChatArea
+                {...props}
+                activeTask={currentTask}
+                activeSession={currentSession}
+                initialSessionState={matchedInitialState}
+            />
+        );
     }
 
     return (
@@ -1589,13 +1785,21 @@ const ChatArea: React.FC<ChatAreaProps> = (props) => {
                     )}
                 </div>
             </header>
-            <div className="mt-[88px] flex w-[min(520px,100%)] flex-col items-center gap-3.5 self-center rounded-3xl border border-[rgba(120,53,15,0.1)] bg-white/58 px-[26px] py-[22px] text-center text-muted-foreground shadow-[inset_0_1px_0_rgba(255,255,255,0.72)]">
-                <div>{currentTask ? t('session.emptyPrompt') : t('task.emptyPrompt')}</div>
-                <button type="button" className="inline-flex cursor-pointer items-center gap-[7px] rounded-md [font:inherit] border border-[rgba(120,53,15,0.14)] bg-white px-[13px] py-2 text-body hover:border-[rgba(120,53,15,0.28)] hover:text-foreground" onClick={() => (currentTask ? createSession(currentTask.id) : createTask())}>
-                    <Plus size={14} />
-                    <span>{currentTask ? t('session.create') : t('task.startAsking')}</span>
-                </button>
-            </div>
+            {loadError ? (
+                <div role="alert" className="mt-[88px] flex w-[min(520px,100%)] flex-col items-center gap-3.5 self-center rounded-xl border border-destructive/20 bg-white/80 px-[26px] py-[22px] text-center text-foreground shadow-[var(--shadow-inset-highlight)]">
+                    <div className="font-semibold text-destructive">{t('session.loadFailed')}</div>
+                    <div className="text-sm text-muted-foreground">{loadError}</div>
+                    <Button type="button" variant="outline" onClick={retryLoad}>{t('common.retry')}</Button>
+                </div>
+            ) : (
+                <div className="mt-[88px] flex w-[min(520px,100%)] flex-col items-center gap-3.5 self-center rounded-xl border border-warm-tint-border-subtle bg-white/58 px-[26px] py-[22px] text-center text-muted-foreground shadow-[var(--shadow-inset-highlight)]">
+                    <div>{currentTask ? t('session.emptyPrompt') : t('task.emptyPrompt')}</div>
+                    <Button type="button" variant="outline" onClick={() => void (currentTask ? createSession(currentTask.id) : createTask())}>
+                        <Plus size={14} />
+                        <span>{currentTask ? t('session.create') : t('task.startAsking')}</span>
+                    </Button>
+                </div>
+            )}
         </main>
     );
 };
