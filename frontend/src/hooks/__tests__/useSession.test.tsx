@@ -9,6 +9,7 @@ const runtime = vi.hoisted(() => ({
     createTaskWithIdViaRuntime: vi.fn(),
     deleteSessionViaRuntime: vi.fn(),
     deleteTaskViaRuntime: vi.fn(),
+    getSessionStateViaRuntime: vi.fn(),
     getTranscriptViaRuntime: vi.fn(),
     listSessionsViaRuntime: vi.fn(),
     listTasksViaRuntime: vi.fn(),
@@ -49,6 +50,12 @@ beforeEach(() => {
     runtime.listSessionsViaRuntime.mockResolvedValue([
         { id: 'session-1', taskId: 'task-1', name: 'New session' },
     ]);
+    runtime.getSessionStateViaRuntime.mockResolvedValue({
+        messages: [],
+        inProgressRun: null,
+        pendingClarification: null,
+        eventSequence: 0,
+    });
     runtime.getTranscriptViaRuntime.mockResolvedValue([]);
     runtime.createTaskWithIdViaRuntime.mockResolvedValue({ id: 'task-runtime', name: 'New task' });
     runtime.createSessionViaRuntime.mockResolvedValue({ id: 'session-runtime', taskId: 'task-runtime', name: 'New session', createdAt: 1 });
@@ -322,7 +329,7 @@ describe('SessionProvider error handling and rollback', () => {
         const { result } = renderHook(() => useSession(), { wrapper });
         await waitFor(() => expect(result.current.currentSession?.id).toBe('session-1'));
 
-        runtime.getTranscriptViaRuntime.mockRejectedValueOnce(new Error('session access denied'));
+        runtime.getSessionStateViaRuntime.mockRejectedValueOnce(new Error('session access denied'));
 
         await act(async () => {
             await result.current.switchSession('session-2');
@@ -585,5 +592,91 @@ describe('SessionProvider error handling and rollback', () => {
 
         await waitFor(() => expect(result.current.sessions.map((session) => session.id)).toEqual(['session-a', 'session-b']));
         expect(result.current.currentSession?.id).toBe('session-a');
+    });
+});
+
+describe('SessionProvider initialSessionState and LRU cache', () => {
+    it('exposes initialSessionState on initial load and uncached switches, and clears it on cached switches', async () => {
+        runtime.listSessionsViaRuntime.mockResolvedValue([
+            { id: 'session-a', taskId: 'task-1', name: 'Session A' },
+            { id: 'session-b', taskId: 'task-1', name: 'Session B' },
+        ]);
+        runtime.getSessionStateViaRuntime.mockImplementation(async (sessionId: string) => ({
+            messages: [{ id: `u-${sessionId}`, role: 'user', content: `hello ${sessionId}` }],
+            inProgressRun: sessionId === 'session-b' ? { runId: 'run-b', startedAt: 10 } : null,
+            pendingClarification: null,
+            eventSequence: sessionId === 'session-b' ? 12 : 3,
+            eventInstance: 'inst-1',
+        }));
+
+        const { result } = renderHook(() => useSession(), { wrapper });
+        await waitFor(() => expect(result.current.currentSession?.id).toBe('session-a'));
+        expect(runtime.getSessionStateViaRuntime).toHaveBeenCalledTimes(1);
+        expect(result.current.initialSessionState).toMatchObject({
+            sessionId: 'session-a',
+            state: { inProgressRun: null, eventSequence: 3, eventInstance: 'inst-1' },
+        });
+
+        // Uncached switch to session-b fetches full state once and exposes it.
+        act(() => result.current.switchSession('session-b'));
+        await waitFor(() => expect(result.current.currentSession?.id).toBe('session-b'));
+        expect(runtime.getSessionStateViaRuntime).toHaveBeenCalledTimes(2);
+        expect(result.current.initialSessionState).toMatchObject({
+            sessionId: 'session-b',
+            state: { inProgressRun: { runId: 'run-b', startedAt: 10 }, eventSequence: 12, eventInstance: 'inst-1' },
+        });
+
+        // Cached switch back to session-a does not refetch and clears initialSessionState.
+        act(() => result.current.switchSession('session-a'));
+        await waitFor(() => expect(result.current.currentSession?.id).toBe('session-a'));
+        expect(runtime.getSessionStateViaRuntime).toHaveBeenCalledTimes(2);
+        expect(result.current.initialSessionState).toBeNull();
+        expect(result.current.currentTranscript[0]?.content).toBe('hello session-a');
+    });
+
+    it('evicts the least recently used inactive session past the LRU limit and reloads it on revisit', async () => {
+        runtime.listSessionsViaRuntime.mockResolvedValue([
+            { id: 'session-1', taskId: 'task-1', name: 'S1' },
+            { id: 'session-2', taskId: 'task-1', name: 'S2' },
+            { id: 'session-3', taskId: 'task-1', name: 'S3' },
+            { id: 'session-4', taskId: 'task-1', name: 'S4' },
+        ]);
+        runtime.getSessionStateViaRuntime.mockImplementation(async (sessionId: string) => ({
+            messages: [{ id: `u-${sessionId}`, role: 'user', content: `msg-${sessionId}` }],
+            inProgressRun: null,
+            pendingClarification: null,
+            eventSequence: 1,
+        }));
+
+        const smallCacheWrapper = ({ children }: { children: ReactNode }) => (
+            <LanguageProvider>
+                <SessionProvider transcriptCacheLimit={2}>{children}</SessionProvider>
+            </LanguageProvider>
+        );
+
+        const { result } = renderHook(() => useSession(), { wrapper: smallCacheWrapper });
+        await waitFor(() => expect(result.current.currentSession?.id).toBe('session-1'));
+        expect(runtime.getSessionStateViaRuntime).toHaveBeenCalledTimes(1);
+
+        // Cache: [session-1, session-2]
+        act(() => result.current.switchSession('session-2'));
+        await waitFor(() => expect(result.current.currentSession?.id).toBe('session-2'));
+        expect(runtime.getSessionStateViaRuntime).toHaveBeenCalledTimes(2);
+
+        // Cache: [session-2, session-3] -> session-1 evicted
+        act(() => result.current.switchSession('session-3'));
+        await waitFor(() => expect(result.current.currentSession?.id).toBe('session-3'));
+        expect(runtime.getSessionStateViaRuntime).toHaveBeenCalledTimes(3);
+
+        // Revisiting cached session-2 does not refetch and promotes session-2
+        act(() => result.current.switchSession('session-2'));
+        await waitFor(() => expect(result.current.currentSession?.id).toBe('session-2'));
+        expect(runtime.getSessionStateViaRuntime).toHaveBeenCalledTimes(3);
+
+        // Revisiting evicted session-1 reloads cleanly from runtime
+        act(() => result.current.switchSession('session-1'));
+        await waitFor(() => expect(result.current.currentSession?.id).toBe('session-1'));
+        expect(runtime.getSessionStateViaRuntime).toHaveBeenCalledTimes(4);
+        expect(result.current.currentTranscript[0]?.content).toBe('msg-session-1');
     });
 });

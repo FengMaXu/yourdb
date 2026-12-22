@@ -34,6 +34,7 @@ const McpServersStatusCommandSchema = Type.Object({ type: Type.Literal("mcp.serv
 const McpServerTestCommandSchema = Type.Object({ type: Type.Literal("mcp.server.test"), name: Type.String({ minLength: 1 }) });
 const McpServerRestartCommandSchema = Type.Object({ type: Type.Literal("mcp.server.restart"), name: Type.String({ minLength: 1 }) });
 const SessionTranscriptCommandSchema = Type.Object({ type: Type.Literal("session.transcript"), sessionId: Type.String({ minLength: 1 }) });
+const SessionStateCommandSchema = Type.Object({ type: Type.Literal("session.state"), sessionId: Type.String({ minLength: 1 }) });
 const SessionPrepareCommandSchema = Type.Object({ type: Type.Literal("session.prepare"), sessionId: Type.String({ minLength: 1 }) });
 const McpConfigGetCommandSchema = Type.Object({ type: Type.Literal("mcp.config.get") });
 const McpConfigSaveCommandSchema = Type.Object({ type: Type.Literal("mcp.config.save"), config: Type.Unknown() });
@@ -57,7 +58,7 @@ const ChannelBindCodeCommandSchema = Type.Object({ type: Type.Literal("channel.b
 const ChannelAccessListCommandSchema = Type.Object({ type: Type.Literal("channel.access.list") });
 const ChannelAccessDecideCommandSchema = Type.Object({ type: Type.Literal("channel.access.decide"), requestId: Type.String({ minLength: 1 }), decision: Type.Union([Type.Literal("allow"), Type.Literal("deny")]) });
 const ChannelAccessRevokeCommandSchema = Type.Object({ type: Type.Literal("channel.access.revoke"), actor: ChannelActorSchema });
-export const DataAgentCommandSchema = Type.Union([ChannelListCommandSchema, ChannelProvisionCommandSchema, ChannelDisconnectCommandSchema, ChannelConfigureCommandSchema, ChannelBindCodeCommandSchema, ChannelAccessListCommandSchema, ChannelAccessDecideCommandSchema, ChannelAccessRevokeCommandSchema, RuntimeProbeCommandSchema, AgentPromptCommandSchema, AgentSteerCommandSchema, AgentFollowUpCommandSchema, AgentStopCommandSchema, WorkspaceListCommandSchema, WorkspaceReadCommandSchema, WorkspaceWriteCommandSchema, WorkspaceDeleteCommandSchema, RunPythonCommandSchema, KnowledgeSearchCommandSchema, KnowledgeReadCommandSchema, ClarificationAnswerCommandSchema, KnowledgeListCommandSchema, KnowledgeSaveCommandSchema, ConfigGetCommandSchema, ConfigSaveCommandSchema, PythonRuntimeTestCommandSchema, DbTestCommandSchema, DbSampleCommandSchema, LlmTestCommandSchema, McpServersStatusCommandSchema, McpServerTestCommandSchema, McpServerRestartCommandSchema, SessionPrepareCommandSchema, SessionTranscriptCommandSchema, McpConfigGetCommandSchema, McpConfigSaveCommandSchema, SkillsListCommandSchema, DashboardRefreshCommandSchema, TaskCreateCommandSchema, TaskListCommandSchema, TaskRenameCommandSchema, TaskDeleteCommandSchema, SessionCreateCommandSchema, SessionListCommandSchema, SessionRenameCommandSchema, SessionDeleteCommandSchema]);
+export const DataAgentCommandSchema = Type.Union([ChannelListCommandSchema, ChannelProvisionCommandSchema, ChannelDisconnectCommandSchema, ChannelConfigureCommandSchema, ChannelBindCodeCommandSchema, ChannelAccessListCommandSchema, ChannelAccessDecideCommandSchema, ChannelAccessRevokeCommandSchema, RuntimeProbeCommandSchema, AgentPromptCommandSchema, AgentSteerCommandSchema, AgentFollowUpCommandSchema, AgentStopCommandSchema, WorkspaceListCommandSchema, WorkspaceReadCommandSchema, WorkspaceWriteCommandSchema, WorkspaceDeleteCommandSchema, RunPythonCommandSchema, KnowledgeSearchCommandSchema, KnowledgeReadCommandSchema, ClarificationAnswerCommandSchema, KnowledgeListCommandSchema, KnowledgeSaveCommandSchema, ConfigGetCommandSchema, ConfigSaveCommandSchema, PythonRuntimeTestCommandSchema, DbTestCommandSchema, DbSampleCommandSchema, LlmTestCommandSchema, McpServersStatusCommandSchema, McpServerTestCommandSchema, McpServerRestartCommandSchema, SessionPrepareCommandSchema, SessionTranscriptCommandSchema, SessionStateCommandSchema, McpConfigGetCommandSchema, McpConfigSaveCommandSchema, SkillsListCommandSchema, DashboardRefreshCommandSchema, TaskCreateCommandSchema, TaskListCommandSchema, TaskRenameCommandSchema, TaskDeleteCommandSchema, SessionCreateCommandSchema, SessionListCommandSchema, SessionRenameCommandSchema, SessionDeleteCommandSchema]);
 export type DataAgentCommand = Static<typeof DataAgentCommandSchema>;
 export const DataAgentCommandEnvelopeSchema = Type.Object({ protocolVersion: Type.Literal(ProtocolVersion), requestId: Type.String({ minLength: 1 }), sessionId: Type.Optional(Type.String({ minLength: 1 })), command: DataAgentCommandSchema });
 export type DataAgentCommandEnvelope = Static<typeof DataAgentCommandEnvelopeSchema>;
@@ -108,6 +109,17 @@ const SessionTranscriptResponseSchema = Type.Object({ type: Type.Literal("sessio
   /** The server instance that issued eventSequence: sequences restart with the process. */
   eventInstance: Type.Optional(Type.String()),
 });
+const SessionStateResponseSchema = Type.Object({
+  type: Type.Literal("session.state.result"),
+  /** The Session's run still in progress when the snapshot was taken; its runId matches event envelopes. */
+  inProgressRun: Type.Optional(Type.Union([Type.Object({ runId: Type.String(), startedAt: Type.Number() }), Type.Null()])),
+  /** The clarification the Session is waiting on, if any. */
+  pendingClarification: Type.Optional(Type.Union([Type.Object({ clarificationId: Type.String(), question: Type.String(), options: Type.Array(Type.String()) }), Type.Null()])),
+  /** Last event sequence emitted before the snapshot; a client resumes the event stream after it. */
+  eventSequence: Type.Optional(Type.Integer({ minimum: 0 })),
+  /** The server instance that issued eventSequence: sequences restart with the process. */
+  eventInstance: Type.Optional(Type.String()),
+});
 const ConfigGetResponseSchema = Type.Object({ type: Type.Literal("config.get.result"), config: Type.Unknown() });
 const ConfigSaveResponseSchema = Type.Object({ type: Type.Literal("config.save.result"), saved: Type.Boolean() });
 const SimpleTestResponseSchema = Type.Object({ type: Type.Literal("test.result"), success: Type.Boolean(), message: Type.String(), details: Type.Optional(Type.Unknown()) });
@@ -126,7 +138,7 @@ const ListResponseSchema = Type.Object({ type: Type.Literal("list.result"), enti
 const ChannelListResponseSchema = Type.Object({ type: Type.Literal("channel.list.result"), channels: Type.Array(ChannelStatusSchema) });
 const ChannelBindCodeResponseSchema = Type.Object({ type: Type.Literal("channel.bind_code.result"), code: Type.String({ pattern: "^[0-9]{6}$" }), expiresAt: Type.Integer() });
 const ChannelAccessResponseSchema = Type.Object({ type: Type.Literal("channel.access.result"), access: ChannelAccessSchema });
-export const DataAgentResponseSchema = Type.Union([ChannelListResponseSchema, ChannelBindCodeResponseSchema, ChannelAccessResponseSchema, RuntimeProbeResponseSchema, AgentPromptResponseSchema, KnowledgeSearchResponseSchema, KnowledgeReadResponseSchema, KnowledgeListResponseSchema, KnowledgeSaveResponseSchema, McpConfigResponseSchema, SkillsListResponseSchema, SessionTranscriptResponseSchema, ConfigGetResponseSchema, ConfigSaveResponseSchema, SimpleTestResponseSchema, McpServersStatusResponseSchema, McpServerTestResponseSchema, McpServerRestartResponseSchema, DashboardRefreshResponseSchema, PythonResponseSchema, WorkspaceResponseSchema, MutationResponseSchema, ListResponseSchema]);
+export const DataAgentResponseSchema = Type.Union([ChannelListResponseSchema, ChannelBindCodeResponseSchema, ChannelAccessResponseSchema, RuntimeProbeResponseSchema, AgentPromptResponseSchema, KnowledgeSearchResponseSchema, KnowledgeReadResponseSchema, KnowledgeListResponseSchema, KnowledgeSaveResponseSchema, McpConfigResponseSchema, SkillsListResponseSchema, SessionTranscriptResponseSchema, SessionStateResponseSchema, ConfigGetResponseSchema, ConfigSaveResponseSchema, SimpleTestResponseSchema, McpServersStatusResponseSchema, McpServerTestResponseSchema, McpServerRestartResponseSchema, DashboardRefreshResponseSchema, PythonResponseSchema, WorkspaceResponseSchema, MutationResponseSchema, ListResponseSchema]);
 export type DataAgentResponse = Static<typeof DataAgentResponseSchema>;
 export const DataAgentResponseEnvelopeSchema = Type.Object({ protocolVersion: Type.Literal(ProtocolVersion), requestId: Type.String({ minLength: 1 }), response: DataAgentResponseSchema });
 export type DataAgentResponseEnvelope = Static<typeof DataAgentResponseEnvelopeSchema>;
