@@ -32,7 +32,7 @@ export default defineConfig([
     },
   },
   {
-    // Colours come from the theme tokens (src/styles/theme.css, DESIGN.md), never a raw hex.
+    // Colours and radii come from the theme tokens (src/styles/theme.css, DESIGN.md).
     files: ['src/**/*.{ts,tsx}'],
     ignores: ['src/**/*.test.{ts,tsx}', 'src/**/__tests__/**', 'src/components/dev/**'],
     rules: {
@@ -44,6 +44,30 @@ export default defineConfig([
         {
           selector: 'TemplateElement[value.raw=/#[0-9a-fA-F]{3,8}(?![0-9a-zA-Z-])/]',
           message: 'Use a theme token (text-body, bg-success-soft, var(--brand), …) instead of a raw hex colour. See DESIGN.md.',
+        },
+        {
+          selector: 'Literal[value=/rgba\\(\\s*(?!28\\s*,\\s*25\\s*,\\s*23\\s*,)/i]',
+          message: 'Use a theme token instead of a raw rgba() colour (only warm-ink rgba(28,25,23,…) shadows are allowed). See DESIGN.md.',
+        },
+        {
+          selector: 'TemplateElement[value.raw=/rgba\\(\\s*(?!28\\s*,\\s*25\\s*,\\s*23\\s*,)/i]',
+          message: 'Use a theme token instead of a raw rgba() colour (only warm-ink rgba(28,25,23,…) shadows are allowed). See DESIGN.md.',
+        },
+        {
+          selector: 'Literal[value=/(?:bg|border|text|fill|stroke|ring|outline)-\\[[^\\]]*rgba\\(/i]',
+          message: 'Use a theme token instead of a raw rgba() colour utility. See DESIGN.md.',
+        },
+        {
+          selector: 'TemplateElement[value.raw=/(?:bg|border|text|fill|stroke|ring|outline)-\\[[^\\]]*rgba\\(/i]',
+          message: 'Use a theme token instead of a raw rgba() colour utility. See DESIGN.md.',
+        },
+        {
+          selector: 'Literal[value=/\\brounded(?:-[trblse]{1,2})?-(?:(?:2xl|3xl|4xl)\\b|\\[\\d+(?:\\.\\d+)?px\\])/]',
+          message: 'Use a documented radius scale utility (rounded-sm through rounded-xl, rounded-full, or var(--bubble-radius)). See DESIGN.md.',
+        },
+        {
+          selector: 'TemplateElement[value.raw=/\\brounded(?:-[trblse]{1,2})?-(?:(?:2xl|3xl|4xl)\\b|\\[\\d+(?:\\.\\d+)?px\\])/]',
+          message: 'Use a documented radius scale utility (rounded-sm through rounded-xl, rounded-full, or var(--bubble-radius)). See DESIGN.md.',
         },
       ],
     },

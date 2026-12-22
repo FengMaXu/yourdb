@@ -12,7 +12,9 @@ import {
 import { getMcpConfigViaRuntime, getMcpServersViaRuntime, listSkillsViaRuntime, restartMcpServerViaRuntime, saveMcpConfigViaRuntime, testMcpServerViaRuntime } from '../api/runtime-client';
 import { useLanguage } from '../context/LanguageContext';
 import McpSettings from './plugins/McpSettings';
-import { McpButton, McpIconTile, McpStatus, REDUCED_MOTION } from './plugins/parts';
+import { McpIconTile, McpStatus, REDUCED_MOTION } from './plugins/parts';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { cn } from '@/lib/utils';
 
@@ -37,7 +39,7 @@ function PaneTabs({ label, value, onChange, items }: { label: string; value: str
                     <TabsTrigger
                         key={item.value}
                         value={item.value}
-                        className="h-auto flex-none rounded-none border-0 px-0 pt-0 pb-3 text-[0.9rem] font-medium text-muted-foreground hover:text-foreground focus-visible:rounded-sm focus-visible:ring-0 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-brand data-active:font-semibold data-active:text-foreground group-data-horizontal/tabs:after:-bottom-px group-data-horizontal/tabs:after:rounded-t-[2px]"
+                        className="h-auto flex-none rounded-none border-0 px-0 pt-0 pb-3 text-[0.9rem] font-medium text-muted-foreground hover:text-foreground focus-visible:rounded-sm focus-visible:ring-0 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-brand data-active:font-semibold data-active:text-foreground group-data-horizontal/tabs:after:-bottom-px group-data-horizontal/tabs:after:rounded-t-full"
                     >
                         {item.label}
                     </TabsTrigger>
@@ -430,20 +432,20 @@ const PluginsPanel: React.FC<PluginsPanelProps> = ({ tab, onOpenDatabaseSettings
                                             <div className="col-start-2 flex gap-2 min-[761px]:col-start-auto">
                                                 {isHostManaged(server) ? (
                                                     statusesLoaded && !server.connected && onOpenDatabaseSettings && (
-                                                        <McpButton onClick={onOpenDatabaseSettings}>
+                                                        <Button type="button" variant="outline" onClick={onOpenDatabaseSettings}>
                                                             {t('plugins.configureDatabase')}
-                                                        </McpButton>
+                                                        </Button>
                                                     )
                                                 ) : (
                                                     <>
                                                         {server.enabled && (
-                                                            <McpButton onClick={() => void handleRestartMCPServer(server.name)} disabled={isRestarting || isToggling} busy={isRestarting}>
+                                                            <Button type="button" variant="outline" onClick={() => void handleRestartMCPServer(server.name)} disabled={isRestarting || isToggling} busy={isRestarting}>
                                                                 {t('plugins.reconnect')}
-                                                            </McpButton>
+                                                            </Button>
                                                         )}
-                                                        <McpButton onClick={() => void handleToggleMCPEnabled(server.name, !server.enabled)} disabled={isToggling || isRestarting} busy={isToggling}>
+                                                        <Button type="button" variant="outline" onClick={() => void handleToggleMCPEnabled(server.name, !server.enabled)} disabled={isToggling || isRestarting} busy={isToggling}>
                                                             {server.enabled ? t('plugins.disable') : t('plugins.enable')}
-                                                        </McpButton>
+                                                        </Button>
                                                     </>
                                                 )}
                                             </div>
@@ -483,7 +485,7 @@ const PluginsPanel: React.FC<PluginsPanelProps> = ({ tab, onOpenDatabaseSettings
                         <div className="mb-6 flex flex-wrap items-start justify-between gap-3 min-[721px]:flex-nowrap min-[721px]:items-center min-[721px]:gap-4">
                             <div className="relative w-[min(320px,100%)] [&_input]:pl-9 [&_svg]:pointer-events-none [&_svg]:absolute [&_svg]:top-1/2 [&_svg]:left-3 [&_svg]:-translate-y-1/2 [&_svg]:text-faint">
                                 <Search className="size-[15px]" aria-hidden="true" />
-                                <input className={UI.input} type="search" placeholder={t('plugins.searchSkill') || "搜索 Skill"} value={skillQuery} onChange={e => setSkillQuery(e.target.value)} aria-label={t('plugins.searchSkill') || '搜索 Skill'} />
+                                <Input type="search" placeholder={t('plugins.searchSkill') || "搜索 Skill"} value={skillQuery} onChange={e => setSkillQuery(e.target.value)} aria-label={t('plugins.searchSkill') || '搜索 Skill'} />
                             </div>
                             <RevealButton label={t('plugins.refresh')} onClick={loadSkills}>
                                 <RefreshCw className="size-[17px]" aria-hidden="true" />

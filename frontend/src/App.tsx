@@ -17,6 +17,7 @@ import { PreviewProvider } from './context/PreviewContext';
 import { getConfigViaRuntime } from './api/runtime-client';
 import LoginView from './components/LoginView';
 import GlobalPreviewModal from './components/common/GlobalPreviewModal';
+import { Button } from '@/components/ui/button';
 import { Toaster } from '@/components/ui/sonner';
 import { cn } from '@/lib/utils';
 import { SkipLink } from './components/SkipLink';
@@ -236,7 +237,7 @@ const AppShell: React.FC<AppShellProps> = ({ startupState, onRetryStartup, model
     return (
       <div className={APP_LOADING} role="alert">
         <p>{t('app.startupError')}</p>
-        <button type="button" onClick={onRetryStartup}>{t('app.retry')}</button>
+        <Button type="button" variant="outline" onClick={onRetryStartup}>{t('app.retry')}</Button>
       </div>
     );
   }
@@ -249,7 +250,7 @@ const AppShell: React.FC<AppShellProps> = ({ startupState, onRetryStartup, model
         <SetupBanner isChatView={activeView.kind === 'chat'} hidden={activeView.kind === 'settings'} />
 
         {/* The framed workspace: inset on a wide window, edge to edge on a phone. */}
-        <div className="relative m-3.5 flex min-h-0 flex-1 overflow-hidden rounded-[20px] border border-border bg-[var(--frame-surface)] p-0 shadow-[0_1px_2px_rgba(28,25,23,0.04),0_24px_48px_-32px_rgba(28,25,23,0.18)] max-[1100px]:m-2 max-[720px]:m-0 max-[720px]:rounded-none max-[720px]:border-0">
+        <div className="relative m-3.5 flex min-h-0 flex-1 overflow-hidden rounded-xl border border-border bg-[var(--frame-surface)] p-0 shadow-[0_1px_2px_rgba(28,25,23,0.04),0_24px_48px_-32px_rgba(28,25,23,0.18)] max-[1100px]:m-2 max-[720px]:m-0 max-[720px]:rounded-none max-[720px]:border-0">
           {isNarrow && isSidebarOpen && (
             <div
               className="fixed inset-0 z-20 bg-black/20"
@@ -306,9 +307,9 @@ const AppShell: React.FC<AppShellProps> = ({ startupState, onRetryStartup, model
                 <div
                   className={cn(
                     'group/resize absolute top-[18px] right-0 z-[12] flex h-[calc(100%-36px)] w-4 cursor-ew-resize items-center justify-center focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand',
-                    'after:h-14 after:w-[3px] after:rounded-full after:bg-[rgba(120,53,15,0.18)] after:opacity-0 after:transition-[opacity,background-color,transform] motion-reduce:after:transition-none',
-                    'hover:after:scale-y-[1.08] hover:after:bg-[rgba(194,65,12,0.42)] hover:after:opacity-100',
-                    isResizingChat && 'after:scale-y-[1.08] after:bg-[rgba(194,65,12,0.42)] after:opacity-100',
+                    'after:h-14 after:w-[3px] after:rounded-full after:bg-resize-handle after:opacity-0 after:transition-[opacity,background-color,transform] motion-reduce:after:transition-none',
+                    'hover:after:scale-y-[1.08] hover:after:bg-resize-handle-active hover:after:opacity-100',
+                    isResizingChat && 'after:scale-y-[1.08] after:bg-resize-handle-active after:opacity-100',
                   )}
                   role="separator"
                   aria-orientation="vertical"
