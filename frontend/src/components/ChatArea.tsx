@@ -1258,8 +1258,7 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
     };
 
     return (
-        <main
-            id="main-content"
+        <section
             className="relative flex h-full min-w-0 flex-auto flex-col overflow-hidden bg-transparent"
             aria-labelledby="chat-page-title"
             onDragEnter={handleDragEnter}
@@ -1550,7 +1549,7 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
                     <span className="text-[0.95rem] font-semibold">{t('chat.dropFilesHint')}</span>
                 </div>
             )}
-        </main>
+        </section>
     );
 };
 
@@ -1573,7 +1572,7 @@ const ChatArea: React.FC<ChatAreaProps> = (props) => {
     }
 
     return (
-        <main id="main-content" className="relative flex h-full min-w-0 flex-auto flex-col overflow-hidden bg-transparent" aria-labelledby="chat-page-title">
+        <section className="relative flex h-full min-w-0 flex-auto flex-col overflow-hidden bg-transparent" aria-labelledby="chat-page-title">
             <header className="flex h-14 items-center justify-between gap-3 border-b border-border bg-[var(--frame-surface)] px-6 text-[0.85rem] font-medium text-body max-[720px]:pr-3 max-[720px]:pl-11">
                 <h1 id="chat-page-title" className="sr-only">{t('chat.pageTitle')}</h1>
                 <div className="flex min-w-0 flex-auto items-center gap-2 overflow-hidden max-[480px]:gap-[5px]">
@@ -1596,7 +1595,7 @@ const ChatArea: React.FC<ChatAreaProps> = (props) => {
                     <span>{currentTask ? t('session.create') : t('task.startAsking')}</span>
                 </button>
             </div>
-        </main>
+        </section>
     );
 };
 

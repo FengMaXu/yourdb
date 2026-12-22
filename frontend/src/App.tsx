@@ -291,59 +291,65 @@ const AppShell: React.FC<AppShellProps> = ({ startupState, onRetryStartup, model
             />
           </div>
 
-          {/* The chat stays mounted behind settings pages so a running turn keeps streaming. */}
-          <div
-            ref={chatPanelShellRef}
-            className="relative flex h-auto w-auto min-w-0 flex-auto items-stretch overflow-hidden rounded-none border-0 bg-[var(--frame-surface)] [&[hidden]]:hidden"
-            hidden={activeView.kind !== 'chat'}
+          <main
+            id="main-content"
+            tabIndex={-1}
+            className="flex min-h-0 min-w-0 flex-auto overflow-hidden focus:outline-none"
           >
+            {/* The chat stays mounted behind settings pages so a running turn keeps streaming. */}
             <div
-              ref={chatMainPaneRef}
-              className="relative flex min-h-0 min-w-[560px] flex-auto overflow-hidden max-[1100px]:min-w-0"
-              style={isToolPanelOpen && chatPaneWidth ? { flex: `0 0 ${chatPaneWidth}px`, width: chatPaneWidth } : undefined}
+              ref={chatPanelShellRef}
+              className="relative flex h-auto w-auto min-w-0 flex-auto items-stretch overflow-hidden rounded-none border-0 bg-[var(--frame-surface)] [&[hidden]]:hidden"
+              hidden={activeView.kind !== 'chat'}
             >
-              {isToolPanelOpen && (
-                <div
-                  className={cn(
-                    'group/resize absolute top-[18px] right-0 z-[12] flex h-[calc(100%-36px)] w-4 cursor-ew-resize items-center justify-center focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand',
-                    'after:h-14 after:w-[3px] after:rounded-full after:bg-[rgba(120,53,15,0.18)] after:opacity-0 after:transition-[opacity,background-color,transform] motion-reduce:after:transition-none',
-                    'hover:after:scale-y-[1.08] hover:after:bg-[rgba(194,65,12,0.42)] hover:after:opacity-100',
-                    isResizingChat && 'after:scale-y-[1.08] after:bg-[rgba(194,65,12,0.42)] after:opacity-100',
-                  )}
-                  role="separator"
-                  aria-orientation="vertical"
-                  aria-valuemin={CHAT_PANEL_MIN_WIDTH}
-                  aria-valuemax={typeof window !== 'undefined' ? getMaxChatPaneWidth() : CHAT_PANEL_MIN_WIDTH}
-                  aria-valuenow={Math.round(chatPaneWidth ?? CHAT_PANEL_MIN_WIDTH)}
-                  aria-label={t('chat.resizeWidth')}
-                  title={t('chat.resizeWidth')}
-                  tabIndex={0}
-                  onMouseDown={handleChatResizeStart}
-                  onKeyDown={handleChatResizeKeyDown}
+              <div
+                ref={chatMainPaneRef}
+                className="relative flex min-h-0 min-w-[560px] flex-auto overflow-hidden max-[1100px]:min-w-0"
+                style={isToolPanelOpen && chatPaneWidth ? { flex: `0 0 ${chatPaneWidth}px`, width: chatPaneWidth } : undefined}
+              >
+                {isToolPanelOpen && (
+                  <div
+                    className={cn(
+                      'group/resize absolute top-[18px] right-0 z-[12] flex h-[calc(100%-36px)] w-4 cursor-ew-resize items-center justify-center focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand',
+                      'after:h-14 after:w-[3px] after:rounded-full after:bg-[rgba(120,53,15,0.18)] after:opacity-0 after:transition-[opacity,background-color,transform] motion-reduce:after:transition-none',
+                      'hover:after:scale-y-[1.08] hover:after:bg-[rgba(194,65,12,0.42)] hover:after:opacity-100',
+                      isResizingChat && 'after:scale-y-[1.08] after:bg-[rgba(194,65,12,0.42)] after:opacity-100',
+                    )}
+                    role="separator"
+                    aria-orientation="vertical"
+                    aria-valuemin={CHAT_PANEL_MIN_WIDTH}
+                    aria-valuemax={typeof window !== 'undefined' ? getMaxChatPaneWidth() : CHAT_PANEL_MIN_WIDTH}
+                    aria-valuenow={Math.round(chatPaneWidth ?? CHAT_PANEL_MIN_WIDTH)}
+                    aria-label={t('chat.resizeWidth')}
+                    title={t('chat.resizeWidth')}
+                    tabIndex={0}
+                    onMouseDown={handleChatResizeStart}
+                    onKeyDown={handleChatResizeKeyDown}
+                  />
+                )}
+
+                <ChatArea
+                  onUpdateTools={handleUpdateTools}
+                  onOpenToolPanel={openToolPanel}
+                  onToggleToolPanel={toggleToolPanel}
+                  isToolPanelOpen={isToolPanelOpen}
+                  hasTools={tools.length > 0}
+                  onModelNotConfigured={onModelMissing}
                 />
-              )}
+              </div>
 
-              <ChatArea
-                onUpdateTools={handleUpdateTools}
-                onOpenToolPanel={openToolPanel}
-                onToggleToolPanel={toggleToolPanel}
-                isToolPanelOpen={isToolPanelOpen}
-                hasTools={tools.length > 0}
-                onModelNotConfigured={onModelMissing}
-              />
+              {isToolPanelOpen && <ToolPanel tools={tools} focusTarget={toolFocusTarget} onClose={closeToolPanel} />}
             </div>
+            {isResizingChat && <div className="fixed inset-0 z-[3000] cursor-ew-resize select-none" aria-hidden="true" />}
 
-            {isToolPanelOpen && <ToolPanel tools={tools} focusTarget={toolFocusTarget} onClose={closeToolPanel} />}
-          </div>
-          {isResizingChat && <div className="fixed inset-0 z-[3000] cursor-ew-resize select-none" aria-hidden="true" />}
-
-          {activeView.kind !== 'chat' && (
-            <div className="flex min-w-0 flex-auto overflow-hidden bg-[var(--frame-surface)]">
-              {activeView.kind === 'plugins'
-                ? <PluginsPanel tab={activeView.tab} onOpenDatabaseSettings={() => setActiveView({ kind: 'settings', section: 'database' })} />
-                : <SettingsPanel section={activeView.section} />}
-            </div>
-          )}
+            {activeView.kind !== 'chat' && (
+              <div className="flex min-w-0 flex-auto overflow-hidden bg-[var(--frame-surface)]">
+                {activeView.kind === 'plugins'
+                  ? <PluginsPanel tab={activeView.tab} onOpenDatabaseSettings={() => setActiveView({ kind: 'settings', section: 'database' })} />
+                  : <SettingsPanel section={activeView.section} />}
+              </div>
+            )}
+          </main>
         </div>
       </div>
     </SessionProvider>
