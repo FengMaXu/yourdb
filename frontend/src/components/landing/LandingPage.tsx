@@ -153,7 +153,7 @@ const WorkbenchDemo: React.FC = () => {
     return (
         <figure className="m-0 rounded-[20px] bg-[var(--frame-backdrop)] p-1.5 shadow-[0_30px_80px_-40px_rgba(28,25,23,0.45)] sm:p-2.5">
             <figcaption className="sr-only">{t('landing.hero.demoLabel')}</figcaption>
-            <div className="grid overflow-hidden rounded-xl bg-white ring-1 ring-foreground/5 md:grid-cols-[184px_minmax(0,1fr)]" aria-hidden="true">
+            <div className="grid overflow-hidden rounded-xl bg-white ring-1 ring-foreground/5 md:grid-cols-[184px_minmax(0,1fr)]" aria-hidden="true" inert>
                 <aside className="hidden flex-col gap-1 border-r border-border bg-paper px-3 py-4 md:flex">
                     <span className="mb-4 px-2 text-[1.35rem] leading-none text-foreground"><BrandWordmark /></span>
                     {rail.map(({ label, icon: Icon, active }) => (
@@ -269,8 +269,8 @@ const Personas: React.FC = () => {
     return (
         <Section id="who">
             <SectionHead id="who" />
-            <div className="mt-12 overflow-hidden rounded-xl border border-border bg-white">
-                <Table className="min-w-[560px]">
+            <div className="mt-12 rounded-xl border border-border bg-white">
+                <Table className="min-w-[560px]" containerLabel={t('landing.who.tableLabel')}>
                     <TableHeader className="bg-paper">
                         <TableRow>
                             <TableHead className="w-[22%] px-5 font-mono text-xs font-normal text-muted-foreground">{t('landing.who.col.role')}</TableHead>
