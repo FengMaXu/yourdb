@@ -284,4 +284,19 @@ describe('ChatArea clarification', () => {
         fireEvent.keyDown(input, { key: 'Enter' });
         await waitFor(() => expect(answerClarificationViaRuntime).toHaveBeenCalledWith('c-1', '当月', 'session-1'));
     });
+
+    it('announces incoming clarification via polite role=status and keeps interactive controls outside alert/assertive regions', async () => {
+        renderChat();
+        const radiogroup = await screen.findByRole('radiogroup', { name: '候选回答' });
+        const input = screen.getByRole('textbox', { name: '输入你的回答...' });
+        const submit = screen.getByRole('button', { name: '提交' });
+
+        for (const control of [radiogroup, input, submit]) {
+            expect(control.closest('[role="alert"]')).toBeNull();
+            expect(control.closest('[aria-live="assertive"]')).toBeNull();
+        }
+
+        const statuses = screen.getAllByRole('status');
+        expect(statuses.some((node) => node.textContent?.includes('需要你的澄清') && node.textContent?.includes('按哪个口径统计？'))).toBe(true);
+    });
 });

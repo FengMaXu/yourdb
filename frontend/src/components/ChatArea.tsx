@@ -1389,8 +1389,12 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
                     })()
                 ))}
 
+                <div role="status" aria-live="polite" aria-atomic="true" className="sr-only">
+                    {pendingClarification ? `${t('chat.clarificationTitle')}：${pendingClarification.question}` : ''}
+                </div>
+
                 {pendingClarification && (
-                    <div className={AGENT_ROW} role="alert" aria-live="assertive">
+                    <div className={AGENT_ROW}>
                         <div className={agentIcon(false)}>
                             <AgentOrbitIcon size={32} animated={false} className={AGENT_ICON_SVG} />
                         </div>

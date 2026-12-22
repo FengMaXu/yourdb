@@ -11,7 +11,7 @@ import {
 } from '../api/client';
 import { getMcpConfigViaRuntime, getMcpServersViaRuntime, listSkillsViaRuntime, restartMcpServerViaRuntime, saveMcpConfigViaRuntime, testMcpServerViaRuntime } from '../api/runtime-client';
 import { useLanguage } from '../context/LanguageContext';
-import McpSettings from './plugins/McpSettings';
+import McpSettings, { type McpFieldErrors } from './plugins/McpSettings';
 import { McpButton, McpIconTile, McpStatus, REDUCED_MOTION } from './plugins/parts';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { cn } from '@/lib/utils';
@@ -83,6 +83,7 @@ const PluginsPanel: React.FC<PluginsPanelProps> = ({ tab, onOpenDatabaseSettings
     const [statusesLoaded, setStatusesLoaded] = useState(false);
     const [mcpTestResult, setMcpTestResult] = useState<MCPTestResult | null>(null);
     const [mcpError, setMcpError] = useState<string | null>(null);
+    const [mcpFieldErrors, setMcpFieldErrors] = useState<Record<number, McpFieldErrors>>({});
     const [pendingToggleServer, setPendingToggleServer] = useState<string | null>(null);
     const [pendingRestartServer, setPendingRestartServer] = useState<string | null>(null);
     
@@ -124,6 +125,7 @@ const PluginsPanel: React.FC<PluginsPanelProps> = ({ tab, onOpenDatabaseSettings
             // Host-managed servers are listed with their status but configured elsewhere, so they are not editable here.
             const configRes: MCPConfig = { servers: listed.filter((server) => !server.host_managed) };
             setMcpError(null);
+            setMcpFieldErrors({});
             setMcpConfig(configRes);
             // Keep the last known statuses until fresh ones arrive, so a reload does not flash servers as down.
             setMcpServers((prev) => listed.map((server) => {
@@ -158,6 +160,27 @@ const PluginsPanel: React.FC<PluginsPanelProps> = ({ tab, onOpenDatabaseSettings
             ...prev,
             servers: prev.servers.map((server, i) => i === index ? { ...server, [field]: value } : server),
         }));
+        if (field === 'args_input' || field === 'env_input' || field === 'headers_input' || field === 'transport') {
+            setMcpFieldErrors(prev => {
+                const current = prev[index];
+                if (!current) return prev;
+                if (field === 'transport') {
+                    const next = { ...prev };
+                    delete next[index];
+                    return next;
+                }
+                if (!(field in current)) return prev;
+                const nextServerErrors = { ...current };
+                delete nextServerErrors[field];
+                const next = { ...prev };
+                if (Object.keys(nextServerErrors).length === 0) {
+                    delete next[index];
+                } else {
+                    next[index] = nextServerErrors;
+                }
+                return next;
+            });
+        }
     };
 
     const addMcpServer = () => {
@@ -171,6 +194,15 @@ const PluginsPanel: React.FC<PluginsPanelProps> = ({ tab, onOpenDatabaseSettings
             ...prev,
             servers: prev.servers.filter((_, i) => i !== index),
         }));
+        setMcpFieldErrors(prev => {
+            const next: Record<number, McpFieldErrors> = {};
+            for (const [key, errs] of Object.entries(prev)) {
+                const idx = Number(key);
+                if (idx < index) next[idx] = errs;
+                else if (idx > index) next[idx - 1] = errs;
+            }
+            return next;
+        });
         setSelectedMcpServer(prev => {
             if (prev === null) return null;
             if (prev === index) return null;
@@ -179,52 +211,92 @@ const PluginsPanel: React.FC<PluginsPanelProps> = ({ tab, onOpenDatabaseSettings
         });
     };
 
+    const parseJsonObject = (raw: string): Record<string, string> => {
+        const parsed = JSON.parse(raw);
+        if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+            throw new SyntaxError('Expected JSON object');
+        }
+        return parsed as Record<string, string>;
+    };
+
     const parseMcpArgs = (server: MCPServerConfig): string[] => {
         if (!server.args_input?.trim()) {
             return server.args || [];
         }
         const parsed = JSON.parse(server.args_input);
         if (!Array.isArray(parsed) || parsed.some(value => typeof value !== 'string')) {
-            throw new Error('MCP 参数必须是字符串数组，例如 ["mcp", "stdio"]');
+            throw new SyntaxError('MCP 参数必须是字符串数组，例如 ["mcp", "stdio"]');
         }
         return parsed;
     };
 
-    const buildMcpServerPayload = (server: MCPServerConfig): MCPServerRequest => {
-        if (server.preset) {
-            // A secret left blank keeps the saved one.
-            const field_values: Record<string, string | string[]> = { ...(server.field_values || {}) };
-            for (const [key, value] of Object.entries(server.field_inputs || {})) {
-                if (value.trim()) field_values[key] = value;
+    const buildMcpPayload = (config: MCPConfig): { servers: MCPServerRequest[] } => {
+        const allFieldErrors: Record<number, McpFieldErrors> = {};
+        const servers: MCPServerRequest[] = [];
+
+        config.servers.forEach((server, index) => {
+            if (server.preset) {
+                // A secret left blank keeps the saved one.
+                const field_values: Record<string, string | string[]> = { ...(server.field_values || {}) };
+                for (const [key, value] of Object.entries(server.field_inputs || {})) {
+                    if (value.trim()) field_values[key] = value;
+                }
+                servers.push({ name: server.name, enabled: server.enabled, transport: server.transport, field_values } as MCPServerRequest);
+                return;
             }
-            return { name: server.name, enabled: server.enabled, transport: server.transport, field_values } as MCPServerRequest;
-        }
-        const payload: MCPServerRequest = {
-            name: server.name,
-            transport: server.transport,
-            enabled: server.enabled,
-            command: server.command || '',
-            script: server.script || '',
-            args: parseMcpArgs(server),
-            url: server.url || '',
-            description: server.description || '',
-            tool_prefix: server.tool_prefix || '',
-            server_type: server.server_type || 'service',
-            tags: server.tags || [],
-        };
 
-        if (server.env_input?.trim()) {
-            payload.env = JSON.parse(server.env_input);
+            const serverErrors: McpFieldErrors = {};
+            let args: string[] = server.args || [];
+            try {
+                args = parseMcpArgs(server);
+            } catch {
+                serverErrors.args_input = t('plugins.invalidArgsJson');
+            }
+
+            const payload: MCPServerRequest = {
+                name: server.name,
+                transport: server.transport,
+                enabled: server.enabled,
+                command: server.command || '',
+                script: server.script || '',
+                args,
+                url: server.url || '',
+                description: server.description || '',
+                tool_prefix: server.tool_prefix || '',
+                server_type: server.server_type || 'service',
+                tags: server.tags || [],
+            };
+
+            if (server.env_input?.trim()) {
+                try {
+                    payload.env = parseJsonObject(server.env_input);
+                } catch {
+                    serverErrors.env_input = t('plugins.invalidEnvJson');
+                }
+            }
+            if (server.headers_input?.trim()) {
+                try {
+                    payload.headers = parseJsonObject(server.headers_input);
+                } catch {
+                    serverErrors.headers_input = t('plugins.invalidHeadersJson');
+                }
+            }
+
+            if (Object.keys(serverErrors).length > 0) {
+                allFieldErrors[index] = serverErrors;
+            } else {
+                servers.push(payload);
+            }
+        });
+
+        if (Object.keys(allFieldErrors).length > 0) {
+            const err = new SyntaxError(t('plugins.invalidJson')) as SyntaxError & { fieldErrors?: Record<number, McpFieldErrors> };
+            err.fieldErrors = allFieldErrors;
+            throw err;
         }
-        if (server.headers_input?.trim()) {
-            payload.headers = JSON.parse(server.headers_input);
-        }
-        return payload;
+
+        return { servers };
     };
-
-    const buildMcpPayload = (config: MCPConfig) => ({
-        servers: config.servers.map(buildMcpServerPayload),
-    });
     const persistMcpConfig = async (config: MCPConfig) => {
         await saveMcpConfigViaRuntime(buildMcpPayload(config) as never);
     };
@@ -238,6 +310,7 @@ const PluginsPanel: React.FC<PluginsPanelProps> = ({ tab, onOpenDatabaseSettings
         };
 
         setMcpError(null);
+        setMcpFieldErrors({});
         setPendingToggleServer(serverName);
         setMcpConfig(nextConfig);
         try {
@@ -245,6 +318,8 @@ const PluginsPanel: React.FC<PluginsPanelProps> = ({ tab, onOpenDatabaseSettings
             await loadMCPData({ silent: true });
         } catch (e: unknown) {
             console.error('Failed to update MCP status:', e);
+            const fieldErrors = (e as { fieldErrors?: Record<number, McpFieldErrors> })?.fieldErrors;
+            if (fieldErrors) setMcpFieldErrors(fieldErrors);
             setMcpError(e instanceof SyntaxError ? t('plugins.invalidJson') : t('plugins.updateFailed'));
             await loadMCPData();
         } finally {
@@ -281,11 +356,14 @@ const PluginsPanel: React.FC<PluginsPanelProps> = ({ tab, onOpenDatabaseSettings
     const handleSaveMCP = async () => {
         setIsSavingMCP(true);
         setMcpError(null);
+        setMcpFieldErrors({});
         try {
             await persistMcpConfig(mcpConfig);
             void loadMCPData({ silent: true });
         } catch (e: unknown) {
             console.error('Failed to save MCP configuration:', e);
+            const fieldErrors = (e as { fieldErrors?: Record<number, McpFieldErrors> })?.fieldErrors;
+            if (fieldErrors) setMcpFieldErrors(fieldErrors);
             setMcpError(e instanceof SyntaxError ? t('plugins.invalidJson') : t('plugins.saveFailed'));
         } finally {
             setIsSavingMCP(false);
@@ -471,6 +549,7 @@ const PluginsPanel: React.FC<PluginsPanelProps> = ({ tab, onOpenDatabaseSettings
                                 saving={isSavingMCP}
                                 testing={isTestingMCP}
                                 testResult={mcpTestResult}
+                                fieldErrors={selectedMcpServer !== null ? mcpFieldErrors[selectedMcpServer] : undefined}
                                 t={t}
                             />
                         )}

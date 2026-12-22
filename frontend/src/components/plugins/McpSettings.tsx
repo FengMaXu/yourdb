@@ -1,12 +1,13 @@
-import React, { useState } from 'react';
+import React, { useId, useState } from 'react';
 import { Check, ChevronRight, ExternalLink, Plus, PlugZap, Server, Terminal } from 'lucide-react';
 import type { MCPPreset, MCPPresetField, MCPServerConfig } from '../../api/client';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
-import { Input } from '@/components/ui/input';
+import { FormField } from '@/components/ui/form-field';
 import { Switch } from '@/components/ui/switch';
-import { Textarea } from '@/components/ui/textarea';
 import { cn } from '@/lib/utils';
 import { MCP_CODE, MCP_INPUT, McpBadge, McpButton, McpDot, McpIconTile, McpStatus, REDUCED_MOTION } from './parts';
+
+export type McpFieldErrors = Partial<Record<'args_input' | 'env_input' | 'headers_input', string>>;
 
 export interface McpStatusMeta {
     label: string;
@@ -30,6 +31,7 @@ interface McpSettingsProps {
     saving: boolean;
     testing: boolean;
     testResult: { success: boolean; message: string } | null;
+    fieldErrors?: McpFieldErrors;
     t: (key: string) => string;
 }
 
@@ -122,7 +124,7 @@ const McpSettings: React.FC<McpSettingsProps> = (props) => {
     );
 };
 
-const Editor: React.FC<McpSettingsProps & { server: MCPServerConfig; index: number }> = ({ server, index, statusOf, onField, onRemove, onSave, onTest, saving, testing, testResult, t, onPresetValue }) => {
+const Editor: React.FC<McpSettingsProps & { server: MCPServerConfig; index: number }> = ({ server, index, statusOf, onField, onRemove, onSave, onTest, saving, testing, testResult, fieldErrors, t, onPresetValue }) => {
     const status = statusOf(server);
     const Icon = server.preset ? PlugZap : server.transport === 'stdio' ? Terminal : Server;
     const switchId = `mcp-enabled-${index}`;
@@ -151,7 +153,7 @@ const Editor: React.FC<McpSettingsProps & { server: MCPServerConfig; index: numb
             <div className="flex flex-1 animate-rise-sm flex-col gap-7 overflow-y-auto px-4 pt-6 pb-8 [animation-duration:320ms] min-[761px]:px-7 [&>*]:max-w-[680px]">
                 {server.preset
                     ? <PresetForm preset={server.preset} server={server} index={index} onPresetValue={onPresetValue} t={t} />
-                    : <CustomForm server={server} index={index} onField={onField} onRemove={onRemove} t={t} />}
+                    : <CustomForm server={server} index={index} onField={onField} onRemove={onRemove} fieldErrors={fieldErrors} t={t} />}
             </div>
 
             <footer className="mt-auto flex flex-wrap items-center gap-2.5 border-t border-border bg-paper px-4 py-3.5 min-[761px]:flex-nowrap min-[761px]:px-7">
@@ -183,42 +185,50 @@ const TextField: React.FC<{ presetId: string; field: MCPPresetField; server: MCP
     const id = `mcp-preset-${presetId}-${field.key}`;
     const secret = field.kind === 'secret';
     const value = secret ? (server.field_inputs?.[field.key] ?? '') : String(server.field_values?.[field.key] ?? '');
+    const labelAside = (
+        <>
+            {secret && field.configured && <Configured>{t('plugins.secretConfigured')}</Configured>}
+            {field.link && (
+                <a
+                    className={cn('group/link ml-auto inline-flex items-center gap-1 rounded-sm text-[0.8rem] font-medium whitespace-nowrap text-brand no-underline hover:underline hover:underline-offset-[3px] focus-visible:outline-offset-2', BRAND_FOCUS)}
+                    href={field.link.url}
+                    target="_blank"
+                    rel="noreferrer"
+                >
+                    {field.link.label}<ExternalLink className="size-3 transition-transform group-hover/link:translate-x-px group-hover/link:-translate-y-px" aria-hidden="true" />
+                </a>
+            )}
+        </>
+    );
     return (
-        <div className={FIELD}>
-            <div className={FIELD_HEAD}>
-                <label htmlFor={id} className="cursor-pointer whitespace-nowrap">{field.label}{field.required && <Required />}</label>
-                {secret && field.configured && <Configured>{t('plugins.secretConfigured')}</Configured>}
-                {field.link && (
-                    <a
-                        className={cn('group/link ml-auto inline-flex items-center gap-1 rounded-sm text-[0.8rem] font-medium whitespace-nowrap text-brand no-underline hover:underline hover:underline-offset-[3px] focus-visible:outline-offset-2', BRAND_FOCUS)}
-                        href={field.link.url}
-                        target="_blank"
-                        rel="noreferrer"
-                    >
-                        {field.link.label}<ExternalLink className="size-3 transition-transform group-hover/link:translate-x-px group-hover/link:-translate-y-px" aria-hidden="true" />
-                    </a>
-                )}
-            </div>
-            <Input
-                id={id}
-                className={MCP_INPUT}
-                type={secret ? 'password' : 'text'}
-                autoComplete="off"
-                spellCheck={false}
-                value={value}
-                onChange={(e) => onPresetValue(index, field.key, e.target.value, secret)}
-                placeholder={secret && field.configured ? t('plugins.secretKeep') : (field.placeholder || '')}
-            />
-            {field.help && <p className={HELP}>{field.help}</p>}
-        </div>
+        <FormField
+            id={id}
+            label={field.label}
+            labelAside={labelAside}
+            required={field.required}
+            help={field.help}
+            controlClassName={MCP_INPUT}
+            type={secret ? 'password' : 'text'}
+            autoComplete="off"
+            spellCheck={false}
+            value={value}
+            onChange={(e) => onPresetValue(index, field.key, e.target.value, secret)}
+            placeholder={secret && field.configured ? t('plugins.secretKeep') : (field.placeholder || '')}
+        />
     );
 };
 
 const ChoiceField: React.FC<{ field: MCPPresetField; server: MCPServerConfig; index: number; onPresetValue: McpSettingsProps['onPresetValue'] }> = ({ field, server, index, onPresetValue }) => {
+    const generatedId = useId();
+    const helpId = field.help ? `${generatedId}-help` : undefined;
     const saved = server.field_values?.[field.key];
     const chosen = Array.isArray(saved) ? saved : (field.defaultValue || []);
     return (
-        <fieldset className={FIELD}>
+        <fieldset
+            className={FIELD}
+            aria-required={field.required ? 'true' : undefined}
+            aria-describedby={helpId}
+        >
             <legend className={cn(FIELD_HEAD, 'mb-2')}>
                 <span>{field.label}{field.required && <Required />}</span>
                 {field.choices && <span className="ml-auto text-xs font-medium text-muted-foreground tabular-nums">{field.choices.filter((choice) => chosen.includes(choice.value)).length} / {field.choices.length}</span>}
@@ -255,36 +265,40 @@ const ChoiceField: React.FC<{ field: MCPPresetField; server: MCPServerConfig; in
                     );
                 })}
             </div>
-            {field.help && <p className={cn(HELP, 'mt-2')}>{field.help}</p>}
+            {field.help && <p id={helpId} className={cn(HELP, 'mt-2')}>{field.help}</p>}
         </fieldset>
     );
 };
 
-const CustomForm: React.FC<{ server: MCPServerConfig; index: number; onField: McpSettingsProps['onField']; onRemove: McpSettingsProps['onRemove']; t: McpSettingsProps['t'] }> = ({ server, index, onField, onRemove, t }) => {
+const CustomForm: React.FC<{ server: MCPServerConfig; index: number; onField: McpSettingsProps['onField']; onRemove: McpSettingsProps['onRemove']; fieldErrors?: McpFieldErrors; t: McpSettingsProps['t'] }> = ({ server, index, onField, onRemove, fieldErrors, t }) => {
     const [advancedOpen, setAdvancedOpen] = useState(false);
     const stdio = server.transport === 'stdio';
     const text = (id: string, label: string, field: keyof MCPServerConfig, placeholder: string, required = false) => (
-        <div className={FIELD}>
-            <div className={FIELD_HEAD}><label htmlFor={id} className="cursor-pointer whitespace-nowrap">{label}{required && <Required />}</label></div>
-            <Input id={id} className={MCP_INPUT} value={String(server[field] ?? '')} onChange={(e) => onField(index, field, e.target.value)} placeholder={placeholder} spellCheck={false} />
-        </div>
+        <FormField
+            id={id}
+            label={label}
+            required={required}
+            controlClassName={MCP_INPUT}
+            value={String(server[field] ?? '')}
+            onChange={(e) => onField(index, field, e.target.value)}
+            placeholder={placeholder}
+            spellCheck={false}
+        />
     );
     const mapping = (id: string, label: string, field: 'env_input' | 'headers_input', summary: MCPServerConfig['env'], placeholder: string) => (
-        <div className={FIELD}>
-            <div className={FIELD_HEAD}>
-                <label htmlFor={id} className="cursor-pointer whitespace-nowrap">{label}</label>
-                {summary?.configured && <Configured>{t('plugins.configured').replace('{count}', String(summary.count))}</Configured>}
-            </div>
-            <Textarea
-                id={id}
-                className={cn(MCP_INPUT, MCP_CODE, 'h-auto min-h-[76px] resize-y py-2.5 leading-[1.55]')}
-                rows={3}
-                value={server[field] ?? ''}
-                onChange={(e) => onField(index, field, e.target.value)}
-                placeholder={placeholder}
-                spellCheck={false}
-            />
-        </div>
+        <FormField
+            id={id}
+            label={label}
+            multiline
+            labelAside={summary?.configured ? <Configured>{t('plugins.configured').replace('{count}', String(summary.count))}</Configured> : undefined}
+            error={fieldErrors?.[field]}
+            controlClassName={cn(MCP_INPUT, MCP_CODE, 'h-auto min-h-[76px] resize-y py-2.5 leading-[1.55]')}
+            rows={3}
+            value={server[field] ?? ''}
+            onChange={(e) => onField(index, field, e.target.value)}
+            placeholder={placeholder}
+            spellCheck={false}
+        />
     );
     return (
         <>
@@ -322,17 +336,16 @@ const CustomForm: React.FC<{ server: MCPServerConfig; index: number; onField: Mc
                             {text('mcp-server-command', t('plugins.command'), 'command', 'npx / python')}
                             {text('mcp-server-script', t('plugins.scriptArgs'), 'script', 'server.py')}
                         </div>
-                        <div className={FIELD}>
-                            <div className={FIELD_HEAD}><label htmlFor="mcp-server-args" className="cursor-pointer whitespace-nowrap">{t('plugins.arguments')}</label></div>
-                            <Input
-                                id="mcp-server-args"
-                                className={cn(MCP_INPUT, MCP_CODE)}
-                                value={server.args_input ?? JSON.stringify(server.args || [])}
-                                onChange={(e) => onField(index, 'args_input', e.target.value)}
-                                placeholder='["-y", "some-mcp-server"]'
-                                spellCheck={false}
-                            />
-                        </div>
+                        <FormField
+                            id="mcp-server-args"
+                            label={t('plugins.arguments')}
+                            error={fieldErrors?.args_input}
+                            controlClassName={cn(MCP_INPUT, MCP_CODE)}
+                            value={server.args_input ?? JSON.stringify(server.args || [])}
+                            onChange={(e) => onField(index, 'args_input', e.target.value)}
+                            placeholder='["-y", "some-mcp-server"]'
+                            spellCheck={false}
+                        />
                         {mapping('mcp-server-env', t('plugins.environment'), 'env_input', server.env, '{"API_KEY": "..."}')}
                     </>
                 ) : (

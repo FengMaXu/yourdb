@@ -589,11 +589,17 @@ const SettingsPanel: React.FC<SettingsPanelProps> = ({ section }) => {
                                                     {providerConfigs[modelProvider]?.enabled ? t('settings.providerEnabled') : t('settings.providerDisabled')}
                                                 </span>
                                             </h3>
-                                            {saveFeedback && providerConfigs[modelProvider]?.enabled && (
-                                                <span role="status" aria-live="polite" className={cn('mt-1.5 block text-[0.8rem]', saveFeedback.startsWith('✗') ? 'text-destructive' : 'text-success')}>
-                                                    {saveFeedback}
-                                                </span>
-                                            )}
+                                            <span
+                                                role="status"
+                                                aria-live="polite"
+                                                className={cn(
+                                                    'block text-[0.8rem]',
+                                                    saveFeedback ? 'mt-1.5' : 'sr-only',
+                                                    saveFeedback?.startsWith('✗') ? 'text-destructive' : 'text-success',
+                                                )}
+                                            >
+                                                {saveFeedback ?? ''}
+                                            </span>
                                         </div>
                                         <button
                                             type="button"

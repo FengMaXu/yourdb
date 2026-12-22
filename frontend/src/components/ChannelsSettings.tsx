@@ -101,7 +101,12 @@ const QrLink: React.FC<{ channel: ChannelStatusView; url: string; expiresAt: num
     const seconds = Math.max(0, Math.round((expiresAt - now) / 1000));
     return (
         <div className="flex items-center gap-6 rounded-xl bg-paper p-4 max-[720px]:flex-col max-[720px]:items-start [&_img]:flex-none [&_img]:rounded-lg [&_img]:bg-white [&_img]:shadow-[0_0_0_1px_var(--border),0_8px_24px_-16px_rgba(28,25,23,0.3)]">
-            {image ? <img src={image} width={168} height={168} alt={`用${platform.name}扫码接入`} /> : <Loader2 size={24} className="animate-spin" />}
+            {image ? <img src={image} width={168} height={168} alt={`用${platform.name}扫码接入`} /> : (
+                <span role="status" aria-live="polite" className="inline-flex items-center text-muted-foreground">
+                    <Loader2 size={24} className="animate-spin" aria-hidden="true" />
+                    <span className="sr-only">正在生成{platform.name}二维码…</span>
+                </span>
+            )}
             <div className="grid gap-1 text-[0.875rem] leading-[1.7] text-body-strong [&_a]:text-brand">
                 <div>{platform.scan}</div>
                 {channel.id === 'feishu' && <div>也可以 <a href={url} target="_blank" rel="noreferrer">在本机飞书中打开</a>。</div>}
@@ -191,7 +196,12 @@ const AccessList: React.FC<{ channelId: string; access: ChannelAccessView | unde
                 <button type="button" className={UI.btn} onClick={() => { void apply(listChannelAccessViaRuntime); }}>刷新</button>
             </Row>
             <div className="grid gap-4 border-t border-border px-5 py-4">
-                {!access ? <Loader2 size={20} className="animate-spin" /> : (
+                {!access ? (
+                    <div role="status" aria-live="polite" className="inline-flex items-center text-muted-foreground">
+                        <Loader2 size={20} className="animate-spin" aria-hidden="true" />
+                        <span className="sr-only">正在加载授权名单…</span>
+                    </div>
+                ) : (
                     <>
                         <div>
                             <h4 className={UI.subhead}>待处理的申请</h4>
@@ -312,7 +322,12 @@ const Picker: React.FC<{ channels: ChannelStatusView[]; busy: string | undefined
                             <span className="mt-0.5 block text-[0.82rem] leading-[1.6] text-muted-foreground">{platform.pitch}</span>
                         </span>
                         <span className="flex-none text-[0.82rem] font-semibold text-brand">
-                            {busy === channel.id ? <Loader2 size={16} className="animate-spin" /> : exists ? <span className="text-muted-foreground">已添加</span> : '扫码接入'}
+                            {busy === channel.id ? (
+                                <span role="status" aria-live="polite" className="inline-flex items-center">
+                                    <Loader2 size={16} className="animate-spin" aria-hidden="true" />
+                                    <span className="sr-only">正在接入{platform.name}…</span>
+                                </span>
+                            ) : exists ? <span className="text-muted-foreground">已添加</span> : '扫码接入'}
                         </span>
                     </button>
                 );
@@ -371,7 +386,12 @@ const BotDetail: React.FC<{
                         {channel.state === 'failed' && <span className={UI.pill} data-tone="error">连接失败</span>}
                         {channel.provisionable && (
                             <button type="button" className={UI.btn} disabled={busy} onClick={onRescan}>
-                                {busy ? <Loader2 size={15} className="animate-spin" /> : <QrCode size={15} aria-hidden="true" />}
+                                {busy ? (
+                                    <span role="status" aria-live="polite" className="inline-flex items-center">
+                                        <Loader2 size={15} className="animate-spin" aria-hidden="true" />
+                                        <span className="sr-only">正在重新获取二维码…</span>
+                                    </span>
+                                ) : <QrCode size={15} aria-hidden="true" />}
                                 重新扫码
                             </button>
                         )}
@@ -488,7 +508,14 @@ const ChannelsSettings: React.FC = () => {
     if (unavailable) {
         return <p className={cn(UI.lead, 'mx-auto w-full max-w-[640px]')}>当前运行方式没有启用消息渠道，或暂时无法读取渠道状态。</p>;
     }
-    if (!channels) return <Loader2 size={20} className="mx-auto animate-spin" />;
+    if (!channels) {
+        return (
+            <div role="status" aria-live="polite" className="mx-auto flex items-center justify-center text-muted-foreground">
+                <Loader2 size={20} className="animate-spin" aria-hidden="true" />
+                <span className="sr-only">正在加载消息渠道…</span>
+            </div>
+        );
+    }
 
     const bots = channels.filter(isBot);
     const current = selected === 'new' ? undefined : bots.find((bot) => bot.id === selected) ?? bots[0];

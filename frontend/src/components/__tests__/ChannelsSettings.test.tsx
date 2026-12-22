@@ -127,4 +127,56 @@ describe('ChannelsSettings', () => {
         render(<ChannelsSettings />);
         expect(await screen.findByText(/没有启用消息渠道/)).toBeInTheDocument();
     });
+
+    it('exposes polite role=status announcements for all five loading spinners', async () => {
+        // 1. Initial channel list loading
+        let resolveChannels!: (value: unknown) => void;
+        api.listChannelsViaRuntime.mockReturnValueOnce(new Promise((resolve) => { resolveChannels = resolve; }));
+        // 2. Access list loading
+        let resolveAccess!: (value: unknown) => void;
+        api.listChannelAccessViaRuntime.mockReturnValueOnce(new Promise((resolve) => { resolveAccess = resolve; }));
+
+        render(<ChannelsSettings />);
+        expect(screen.getByRole('status')).toHaveTextContent('正在加载消息渠道…');
+
+        // Resolve channels with a connected bot -> AccessList spinner shows
+        await act(async () => {
+            resolveChannels([{ ...feishu, state: 'connected', settings: on }, { ...weixin, state: 'unconfigured' }]);
+        });
+        expect(screen.getByRole('status')).toHaveTextContent('正在加载授权名单…');
+
+        await act(async () => {
+            resolveAccess({ members: [], requests: [] });
+        });
+
+        // 3. BotDetail rescan spinner while busy
+        let resolveRescan!: (value: unknown) => void;
+        api.provisionChannelViaRuntime.mockReturnValueOnce(new Promise((resolve) => { resolveRescan = resolve; }));
+        fireEvent.click(screen.getByRole('button', { name: '重新扫码' }));
+        expect(screen.getByRole('status')).toHaveTextContent('正在重新获取二维码…');
+
+        // 4. QrLink spinner before QR image finishes generating
+        const QRCode = (await import('qrcode')).default;
+        let resolveQr!: (value: string) => void;
+        vi.mocked(QRCode.toDataURL).mockReturnValueOnce(new Promise((resolve) => { resolveQr = resolve; }) as never);
+        await act(async () => {
+            resolveRescan([{ ...feishu, state: 'provisioning', provisioning: { url: 'https://accounts.feishu.cn/qr', expiresAt: Date.now() + 600_000 } }, { ...weixin, state: 'unconfigured' }]);
+        });
+        expect(screen.getByRole('status')).toHaveTextContent('正在生成飞书二维码…');
+        await act(async () => { resolveQr('data:image/png;base64,abc'); });
+    });
+
+    it('exposes polite role=status announcement for Picker spinner while provisioning', async () => {
+        api.listChannelsViaRuntime.mockResolvedValueOnce([{ ...feishu, state: 'unconfigured' }, { ...weixin, state: 'unconfigured' }]);
+        let resolvePick!: (value: unknown) => void;
+        api.provisionChannelViaRuntime.mockReturnValueOnce(new Promise((resolve) => { resolvePick = resolve; }));
+
+        render(<ChannelsSettings />);
+        fireEvent.click(await screen.findByRole('button', { name: /微信.*扫码接入/ }));
+        expect(screen.getByRole('status')).toHaveTextContent('正在接入微信…');
+
+        await act(async () => {
+            resolvePick([{ ...feishu, state: 'unconfigured' }, { ...weixin, state: 'connected', settings: on }]);
+        });
+    });
 });

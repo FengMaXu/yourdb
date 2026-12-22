@@ -250,33 +250,50 @@ function AgentTurn<A extends TurnAgentMessage>({ agents, turnKey, running, start
                     />
                 )}
 
-                {lastAgent?.retryNotice && (
-                    <div className="mt-1 inline-flex items-center gap-2 text-[0.88rem] leading-[1.5] text-body"><span>{lastAgent.retryNotice}</span></div>
-                )}
-                {connectionNotice && (
-                    <div className="mt-1 inline-flex items-center gap-2 text-[0.88rem] leading-[1.5] text-body"><span>{connectionNotice}</span></div>
-                )}
-                {result === undefined && !running && !hasProcess && lastAgent?.statusNotice && (
-                    <div className="mt-1 inline-flex items-center gap-2 text-[0.88rem] leading-[1.5] text-body"><span>{lastAgent.statusNotice}</span></div>
-                )}
+                <div
+                    role="status"
+                    aria-live="polite"
+                    className={lastAgent?.retryNotice ? 'mt-1 inline-flex items-center gap-2 text-[0.88rem] leading-[1.5] text-body' : 'sr-only'}
+                >
+                    {lastAgent?.retryNotice ? <span>{lastAgent.retryNotice}</span> : null}
+                </div>
+                <div
+                    role="status"
+                    aria-live="polite"
+                    className={connectionNotice ? 'mt-1 inline-flex items-center gap-2 text-[0.88rem] leading-[1.5] text-body' : 'sr-only'}
+                >
+                    {connectionNotice ? <span>{connectionNotice}</span> : null}
+                </div>
+                <div
+                    role="status"
+                    aria-live="polite"
+                    className={result === undefined && !running && !hasProcess && lastAgent?.statusNotice ? 'mt-1 inline-flex items-center gap-2 text-[0.88rem] leading-[1.5] text-body' : 'sr-only'}
+                >
+                    {result === undefined && !running && !hasProcess && lastAgent?.statusNotice ? <span>{lastAgent.statusNotice}</span> : null}
+                </div>
 
                 {!running && (resultText || failed || lastAgent?.terminalReason === 'error' || Boolean(connectionNotice)) && (
                     <div className="mt-2 flex flex-wrap items-center gap-1.5">
                         {resultText && (
-                            <button
-                                type="button"
-                                onClick={() => {
-                                    void navigator.clipboard.writeText(resultText).then(() => {
-                                        setCopiedAnswer(true);
-                                        setTimeout(() => setCopiedAnswer(false), 2000);
-                                    });
-                                }}
-                                className={TURN_ACTION}
-                                aria-label={copiedAnswer ? t('chat.copiedAnswer') : t('chat.copyAnswer')}
-                            >
-                                {copiedAnswer ? <Check size={13} className="text-success" aria-hidden="true" /> : <Copy size={13} aria-hidden="true" />}
-                                <span>{copiedAnswer ? t('chat.copiedAnswer') : t('chat.copyAnswer')}</span>
-                            </button>
+                            <>
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        void navigator.clipboard.writeText(resultText).then(() => {
+                                            setCopiedAnswer(true);
+                                            setTimeout(() => setCopiedAnswer(false), 2000);
+                                        });
+                                    }}
+                                    className={TURN_ACTION}
+                                    aria-label={copiedAnswer ? t('chat.copiedAnswer') : t('chat.copyAnswer')}
+                                >
+                                    {copiedAnswer ? <Check size={13} className="text-success" aria-hidden="true" /> : <Copy size={13} aria-hidden="true" />}
+                                    <span>{copiedAnswer ? t('chat.copiedAnswer') : t('chat.copyAnswer')}</span>
+                                </button>
+                                <span role="status" aria-live="polite" className="sr-only">
+                                    {copiedAnswer ? t('chat.copiedAnswer') : ''}
+                                </span>
+                            </>
                         )}
                         {onRetry && (lastAgent?.terminalReason === 'error' || Boolean(connectionNotice) || (failed && !resultText)) && (
                             <button

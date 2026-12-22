@@ -1,5 +1,5 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
 import ToolPanel, { type ToolData } from '../ToolPanel';
 import { LanguageProvider } from '../../context/LanguageContext';
 
@@ -163,5 +163,32 @@ describe('ToolPanel Basis & Audit Drawer', () => {
         fireEvent.click(screen.getByRole('tab', { name: /调用链路/ }));
         expect(screen.getByRole('button', { name: /subagent/ })).toBeInTheDocument();
         expect(screen.getByRole('button', { name: /publish_query_result/ })).toBeInTheDocument();
+    });
+
+    it('updates copy button aria-label and announces copy confirmation via role=status', async () => {
+        const writeText = vi.fn().mockResolvedValue(undefined);
+        Object.defineProperty(navigator, 'clipboard', {
+            value: { writeText },
+            configurable: true,
+        });
+
+        render(
+            <LanguageProvider>
+                <ToolPanel tools={realSessionTools} />
+            </LanguageProvider>,
+        );
+
+        fireEvent.click(screen.getByRole('tab', { name: /调用链路/ }));
+        const copyButtons = screen.getAllByRole('button', { name: '复制' });
+        expect(copyButtons.length).toBeGreaterThan(0);
+
+        fireEvent.click(copyButtons[0]!);
+        expect(writeText).toHaveBeenCalledTimes(1);
+
+        await waitFor(() => {
+            expect(screen.getByRole('button', { name: '已复制' })).toBeInTheDocument();
+        });
+        const statuses = screen.getAllByRole('status');
+        expect(statuses.some((node) => node.textContent === '已复制')).toBe(true);
     });
 });
