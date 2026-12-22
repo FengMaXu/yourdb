@@ -84,6 +84,7 @@ interface ChatAreaProps {
     onUpdateTools?: (tools: ToolData[]) => void;
     onOpenToolPanel?: (target?: Omit<ToolPanelFocusTarget, 'seq'>) => void;
     onToggleToolPanel?: () => void;
+    toolPanelToggleRef?: React.Ref<HTMLButtonElement>;
     isToolPanelOpen?: boolean;
     hasTools?: boolean;
     /** Called when the runtime refuses a turn because no model is configured. */
@@ -384,6 +385,7 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
     onUpdateTools,
     onOpenToolPanel,
     onToggleToolPanel,
+    toolPanelToggleRef,
     isToolPanelOpen = false,
     hasTools = false,
     onModelNotConfigured,
@@ -1286,6 +1288,7 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
 
                 <div className="flex shrink-0 items-center gap-1">
                     <button
+                        ref={toolPanelToggleRef}
                         type="button"
                         className={`group/details inline-flex h-[34px] shrink-0 cursor-pointer items-center gap-0 rounded-none border-0 bg-transparent px-2 whitespace-nowrap transition-[background-color,border-color,color,transform] focus-visible:rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:cursor-not-allowed disabled:opacity-45 enabled:active:scale-[0.97] motion-reduce:transition-none motion-reduce:enabled:active:scale-100 ${isToolPanelOpen ? 'text-brand' : 'text-muted-foreground pointer-fine:enabled:hover:text-foreground'}`}
                         onClick={onToggleToolPanel}
