@@ -104,11 +104,14 @@ const PluginsPanel: React.FC<PluginsPanelProps> = ({ tab, onOpenDatabaseSettings
         void loadSkills();
     }, []);
 
+    const allowCustomStdio = mcpConfig.policy?.allowCustomStdio !== false;
+    const allowedStdioCommands = mcpConfig.policy?.allowedStdioCommands;
+
     const emptyMcpServer = (): MCPServerConfig => ({
         name: '',
-        transport: 'stdio',
+        transport: allowCustomStdio ? 'stdio' : 'http',
         enabled: true,
-        command: 'python',
+        command: allowCustomStdio ? (allowedStdioCommands?.[0] ?? 'python') : '',
         script: '',
         args: [],
         args_input: '',
@@ -123,27 +126,45 @@ const PluginsPanel: React.FC<PluginsPanelProps> = ({ tab, onOpenDatabaseSettings
         headers_input: '',
     });
 
+    const formatMcpError = (error: unknown, fallbackKey: string): string => {
+        if (error instanceof SyntaxError) return t('plugins.invalidJson');
+        if (error instanceof McpArgsValidationError) return error.message;
+        if (error instanceof Error && error.message.includes('MCP_CONFIG_INVALID:')) {
+            return error.message.replace(/^.*MCP_CONFIG_INVALID:\s*/, '');
+        }
+        return t(fallbackKey);
+    };
+
     const loadMCPData = async ({ silent = false }: { silent?: boolean } = {}) => {
         if (!silent) {
             setIsLoadingMCP(true);
         }
         try {
-            const listed = (await getMcpConfigViaRuntime() as unknown as MCPConfig).servers;
+            const fetched = (await getMcpConfigViaRuntime()) as unknown as MCPConfig;
+            const listed = fetched.servers ?? [];
             // Host-managed servers are listed with their status but configured elsewhere, so they are not editable here.
-            const configRes: MCPConfig = { servers: listed.filter((server) => !server.host_managed) };
+            const configRes: MCPConfig = { servers: listed.filter((server) => !server.host_managed), ...(fetched.policy ? { policy: fetched.policy } : {}) };
             setMcpError(null);
             setStatusError(null);
             setMcpConfig(configRes);
             // Keep the last known statuses until fresh ones arrive, so a reload does not flash servers as down.
             setMcpServers((prev) => listed.map((server) => {
                 const known = prev.find((item) => item.name === server.name);
-                return known ? { ...server, connected: known.connected, tool_count: known.tool_count } : server;
+                return known ? { ...server, connected: known.connected, tool_count: known.tool_count, ...(known.status ? { status: known.status } : {}), ...(known.error ? { error: known.error } : {}) } : server;
             }));
             // Reading statuses connects the enabled plugins, which can take a while; show them when they arrive.
             void getMcpServersViaRuntime().then((statuses) => {
                 setMcpServers(listed.map((server) => {
                     const status = statuses.find((item) => item.name === server.name);
-                    return status ? { ...server, connected: status.connected, tool_count: status.toolCount, host_managed: status.hostManaged } : server;
+                    return status
+                        ? {
+                            ...server,
+                            connected: status.connected,
+                            tool_count: status.toolCount,
+                            host_managed: status.hostManaged,
+                            ...(status.error ? { status: 'error' as const, error: status.error.replace(/^(?:MCP_CONFIG_INVALID|MCP_PLUGIN_INCOMPLETE):\s*/, '') } : {}),
+                        }
+                        : server;
                 }));
                 setStatusesLoaded(true);
                 setStatusError(null);
@@ -259,13 +280,7 @@ const PluginsPanel: React.FC<PluginsPanelProps> = ({ tab, onOpenDatabaseSettings
             await loadMCPData({ silent: true });
         } catch (e: unknown) {
             console.error('Failed to update MCP status:', e);
-            setMcpError(
-                e instanceof SyntaxError
-                    ? t('plugins.invalidJson')
-                    : e instanceof McpArgsValidationError
-                        ? e.message
-                        : t('plugins.updateFailed')
-            );
+            setMcpError(formatMcpError(e, 'plugins.updateFailed'));
             await loadMCPData();
         } finally {
             setPendingToggleServer(null);
@@ -306,13 +321,7 @@ const PluginsPanel: React.FC<PluginsPanelProps> = ({ tab, onOpenDatabaseSettings
             void loadMCPData({ silent: true });
         } catch (e: unknown) {
             console.error('Failed to save MCP configuration:', e);
-            setMcpError(
-                e instanceof SyntaxError
-                    ? t('plugins.invalidJson')
-                    : e instanceof McpArgsValidationError
-                        ? e.message
-                        : t('plugins.saveFailed')
-            );
+            setMcpError(formatMcpError(e, 'plugins.saveFailed'));
         } finally {
             setIsSavingMCP(false);
         }
@@ -456,6 +465,9 @@ const PluginsPanel: React.FC<PluginsPanelProps> = ({ tab, onOpenDatabaseSettings
                                                     )}
                                                 </div>
                                                 <p className="m-0 text-[0.85rem] leading-relaxed text-muted-foreground">{server.description || t('plugins.noDesc')}</p>
+                                                {server.error && (
+                                                    <p role="alert" className="mt-1.5 mb-0 text-xs leading-relaxed text-destructive">{server.error}</p>
+                                                )}
                                             </div>
                                             <div className="col-start-2 flex gap-2 min-[761px]:col-start-auto">
                                                 {isHostManaged(server) ? (
@@ -501,6 +513,8 @@ const PluginsPanel: React.FC<PluginsPanelProps> = ({ tab, onOpenDatabaseSettings
                                 saving={isSavingMCP}
                                 testing={isTestingMCP}
                                 testResult={mcpTestResult}
+                                allowCustomStdio={allowCustomStdio}
+                                allowedStdioCommands={allowedStdioCommands}
                                 t={t}
                             />
                         )}

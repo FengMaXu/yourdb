@@ -112,4 +112,136 @@ describe("entity identity in Answering", () => {
     const receipt = await answering.publish({ candidateId: execution.artifact.candidateId, format: "auto", requestId: "publish" }, business("publish"));
     expect(receipt.disclosure?.summary).toContain("来源表的行与实体不一一对应");
   });
+
+  it("runs 3 uncached table checks and calendar coverage concurrently in 2 query waves", async () => {
+    const queryDelayMs = 40;
+    let inFlight = 0;
+    let maxInFlight = 0;
+    let totalQueries = 0;
+
+    const answering = new InMemoryAnswering({
+      store: new InMemoryAnsweringStore(),
+      resultStore: new InMemoryResultStore(),
+      sqlExecutor: {
+        run: async (sql) => {
+          totalQueries += 1;
+          inFlight += 1;
+          maxInFlight = Math.max(maxInFlight, inFlight);
+          try {
+            await new Promise((resolve) => setTimeout(resolve, queryDelayMs));
+            if (sql.startsWith("SELECT DISTINCT SUBSTR")) {
+              return { columns: ["p"], rows: [["2020-01"], ["2020-02"]], truncated: false };
+            }
+            if (sql.includes("DISTINCT user_id FROM orders")) {
+              return { columns: ["n"], rows: [[50]], truncated: false };
+            }
+            return { columns: ["n"], rows: [[100]], truncated: false };
+          } finally {
+            inFlight -= 1;
+          }
+        },
+      },
+    });
+
+    const multiTableSpec = {
+      ...spec,
+      "population.source": { tables: ["orders", "customers", "payments"] },
+      "population.time": { expression: "2020-01-01 through 2020-12-31", boundary: "inclusive" },
+      "population.timeField": "orders.txn_date",
+      grouping: [{ key: "month", grain: "month" }],
+      output: { rowMode: "grouped" },
+    };
+
+    const startedAt = performance.now();
+    const view = await answering.set({ requestMessageId: "message", requestId: "parallel", fields: multiTableSpec }, business("parallel"));
+    const elapsedMs = performance.now() - startedAt;
+
+    expect(totalQueries).toBe(10);
+    expect(maxInFlight).toBeGreaterThan(1);
+    expect(maxInFlight).toBeLessThanOrEqual(7);
+    // 10 sequential queries at 40ms each would take >= 400ms; 2 parallel waves take ~80ms.
+    expect(elapsedMs).toBeLessThan(queryDelayMs * 4.5);
+    expect(view.entityIdentity?.observations.map((item) => item.table)).toEqual(["orders", "customers", "payments"]);
+    expect(view.entityIdentity).toMatchObject({
+      status: "finding",
+      findings: [{ code: "key_not_unique", table: "orders" }],
+    });
+    expect(view.calendarCoverage).toMatchObject({ status: "finding", observed: 2 });
+  });
+
+  it("preserves target order and per-query limitations when tables finish out of order", async () => {
+    const delays: Record<string, number> = {
+      orders: 45,
+      big_events: 25,
+      payments: 5,
+    };
+    const answering = new InMemoryAnswering({
+      store: new InMemoryAnsweringStore(),
+      resultStore: new InMemoryResultStore(),
+      entityIdentity: { maxRows: 500 },
+      sqlExecutor: {
+        run: async (sql) => {
+          const table = Object.keys(delays).find((name) => sql.includes(name)) ?? "orders";
+          await new Promise((resolve) => setTimeout(resolve, delays[table]));
+          if (sql === "SELECT COUNT(*) AS n FROM orders") return { columns: ["n"], rows: [[100]], truncated: false };
+          if (sql === "SELECT COUNT(*) AS n FROM (SELECT DISTINCT * FROM orders) AS d") throw new Error("distinct rows timeout");
+          if (sql === "SELECT COUNT(*) AS n FROM (SELECT DISTINCT user_id FROM orders) AS d") return { columns: ["n"], rows: [[40]], truncated: false };
+          if (sql === "SELECT COUNT(*) AS n FROM big_events") return { columns: ["n"], rows: [[900]], truncated: false };
+          if (sql === "SELECT COUNT(*) AS n FROM payments") return { columns: ["n"], rows: [[50]], truncated: false };
+          if (sql === "SELECT COUNT(*) AS n FROM (SELECT DISTINCT * FROM payments) AS d") return { columns: ["n"], rows: [[45]], truncated: false };
+          if (sql === "SELECT COUNT(*) AS n FROM (SELECT DISTINCT user_id FROM payments) AS d") throw new Error("no such column: user_id");
+          throw new Error(`unexpected SQL: ${sql}`);
+        },
+      },
+    });
+
+    const view = await answering.set(
+      {
+        requestMessageId: "message",
+        requestId: "order",
+        fields: { ...spec, "population.source": { tables: ["orders", "big_events", "payments"] } },
+      },
+      business("order"),
+    );
+
+    expect(view.entityIdentity?.observations).toEqual([
+      { table: "orders", keyColumns: ["user_id"], rows: 100, distinctKeys: 40, limitation: "distinct rows could not be counted" },
+      { table: "big_events", keyColumns: ["user_id"], rows: 900, limitation: "more than 500 rows; distinct counts skipped" },
+      { table: "payments", keyColumns: ["user_id"], rows: 50, distinctRows: 45 },
+    ]);
+    expect(view.entityIdentity?.findings.map((item) => ({ code: item.code, table: item.table }))).toEqual([
+      { code: "key_not_unique", table: "orders" },
+      { code: "duplicate_rows", table: "payments" },
+    ]);
+    expect(view.entityIdentity?.limitations).toEqual([
+      "orders: distinct rows could not be counted",
+      "big_events: more than 500 rows; distinct counts skipped",
+    ]);
+  });
+
+  it("propagates AbortSignal cancellations instead of returning partial limitation reports", async () => {
+    const controller = new AbortController();
+    const answering = new InMemoryAnswering({
+      store: new InMemoryAnsweringStore(),
+      resultStore: new InMemoryResultStore(),
+      sqlExecutor: {
+        run: async (_sql, _limit, options) => {
+          controller.abort(new Error("cancelled by caller"));
+          if (options?.signal?.aborted) throw options.signal.reason ?? new Error("aborted");
+          return { columns: ["n"], rows: [[10]], truncated: false };
+        },
+      },
+    });
+
+    await expect(
+      answering.set(
+        {
+          requestMessageId: "message",
+          requestId: "aborted",
+          fields: { ...spec, "population.source": { tables: ["orders", "customers", "payments"] } },
+        },
+        { ...business("aborted"), signal: controller.signal },
+      ),
+    ).rejects.toThrow("cancelled by caller");
+  });
 });

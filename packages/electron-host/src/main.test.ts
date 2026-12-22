@@ -108,6 +108,27 @@ describe("resolveRuntimePaths", () => {
       const context = { protocolVersion: 1, requestId: "desktop-test", command: { type: "llm.test", profile: {} } };
       const tested = await command?.({}, context) as { response?: { type?: string; success?: boolean } };
       expect(tested.response).toMatchObject({ type: "test.result", success: false });
+      const mcpConfig = await command?.({}, { protocolVersion: 1, requestId: "desktop-mcp-get", command: { type: "mcp.config.get" } }) as {
+        response?: { type?: string; config?: { policy?: { allowCustomStdio?: boolean } } };
+      };
+      expect(mcpConfig.response).toMatchObject({
+        type: "mcp.config.result",
+        config: { policy: { allowCustomStdio: true } },
+      });
+      const sqliteDenied = await command?.({}, {
+        protocolVersion: 1,
+        requestId: "desktop-sqlite-denied",
+        command: { type: "db.test", connection: { driver: "sqlite", database: path.join(root, "metadata", "app.db") } },
+      }) as { response?: { type?: string; success?: boolean; message?: string } };
+      expect(sqliteDenied.response).toMatchObject({ type: "test.result", success: false });
+      expect(sqliteDenied.response?.message).toContain("SQLITE_DATABASE_PATH_FORBIDDEN");
+      const metadataDenied = await command?.({}, {
+        protocolVersion: 1,
+        requestId: "desktop-outbound-denied",
+        command: { type: "db.test", connection: { driver: "postgres", host: "169.254.169.254", port: 5432 } },
+      }) as { response?: { type?: string; success?: boolean; message?: string } };
+      expect(metadataDenied.response).toMatchObject({ type: "test.result", success: false });
+      expect(metadataDenied.response?.message).toContain("OUTBOUND_TARGET_FORBIDDEN");
       await command?.({}, { protocolVersion: 1, requestId: "workspace-test", command: { type: "workspace.write", path: "upload.txt", content: "desktop" } });
       expect(await readFile(path.join(root, "workspace", "upload.txt"), "utf8")).toBe("desktop");
       const protocolResponse = await protocolHandler?.({ url: "data-agent://workspace/workspace/files/preview?path=upload.txt" });

@@ -9,6 +9,8 @@ import { ChannelRegistry, type ChannelConfigStore, type ChannelRegistryOptions }
 import { MetadataChannelStore } from "../channels/store.js";
 import { DataAgentRuntime } from "../protocol.js";
 import { DataAgentRuntimeError } from "../errors.js";
+import { validatePythonExecutable } from "../python-executable-policy.js";
+import { resolveIsolatedPythonRunner, type IsolatedPythonRunner } from "../python-job.js";
 import { resolveDefaultSqlitePolicy, type SqlitePathPolicy } from "../sqlite-path-policy.js";
 import { WorkspaceStore } from "../workspace.js";
 import type { DataAgentModelProfile, SessionQueryExecutor } from "./session-runtime.js";
@@ -31,6 +33,8 @@ export interface DataAgentApplicationOptions {
   readonly builtinKnowledgeRoots?: readonly string[];
   readonly pythonExecutable?: string | (() => string | undefined);
   readonly bundledPythonExecutable?: string;
+  /** Optional OS-level isolation runner for Python jobs (required for Python execution on Web Host). */
+  readonly isolatedPythonRunner?: IsolatedPythonRunner;
   readonly queryExecutor?: SessionQueryExecutor | (() => SessionQueryExecutor | Promise<SessionQueryExecutor>);
   /** Confinement policy for SQLite database connections (defaults to allowlisting samples/databases on web and always denying metadata). */
   readonly sqlitePolicy?: SqlitePathPolicy;
@@ -98,12 +102,24 @@ export class DataAgentApplication implements ApplicationCommandHost {
     const pythonSettings = savedSettings && typeof savedSettings === "object" && !Array.isArray(savedSettings)
       ? (savedSettings as Record<string, unknown>).python_runtime
       : undefined;
-    const configuredPython = pythonSettings && typeof pythonSettings === "object" && !Array.isArray(pythonSettings)
+    const rawConfiguredPython = options.host === "electron"
+      && pythonSettings && typeof pythonSettings === "object" && !Array.isArray(pythonSettings)
       && (pythonSettings as Record<string, unknown>).mode === "external"
       && typeof (pythonSettings as Record<string, unknown>).executable === "string"
       ? String((pythonSettings as Record<string, unknown>).executable).trim()
       : undefined;
-    const initialPythonExecutable = configuredPython || (typeof options.pythonExecutable === "function" ? options.pythonExecutable() : options.pythonExecutable);
+    let configuredPython: string | undefined;
+    if (rawConfiguredPython) {
+      try {
+        configuredPython = await validatePythonExecutable(rawConfiguredPython, { deniedRoots: [workspace.root] });
+      } catch (error) {
+        console.warn(`[data-agent] Ignoring invalid persisted python_runtime.executable: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    }
+    const defaultPythonExecutable = typeof options.pythonExecutable === "function" ? options.pythonExecutable() : options.pythonExecutable;
+    const initialPythonExecutable = configuredPython || defaultPythonExecutable || options.bundledPythonExecutable;
+    const isolatedPythonRunner = options.isolatedPythonRunner ?? (options.host === "web" ? resolveIsolatedPythonRunner() : undefined);
+    const allowSessionPython = options.host === "electron" || Boolean(isolatedPythonRunner && initialPythonExecutable);
     let application!: DataAgentApplication;
     const subagentPolicy = options.enableSubagents;
     const sessions = new DataAgentSessionApplication({
@@ -111,7 +127,9 @@ export class DataAgentApplication implements ApplicationCommandHost {
       workspace,
       knowledge,
       knowledgeRoot,
-      pythonExecutable: () => application.pythonExecutablePath,
+      ...(allowSessionPython ? { pythonExecutable: () => application.pythonExecutablePath } : {}),
+      ...(isolatedPythonRunner ? { isolatedPythonRunner } : {}),
+      ...(options.host === "web" ? { requireIsolatedPython: true } : {}),
       queryExecutor: async () => {
         const port = application.queryExecutorPort;
         if (!port) throw new Error("QUERY_EXECUTOR_NOT_CONFIGURED");
@@ -147,6 +165,7 @@ export class DataAgentApplication implements ApplicationCommandHost {
       knowledgeRoot,
       ...(initialPythonExecutable ? { pythonExecutable: initialPythonExecutable } : {}),
       ...(options.bundledPythonExecutable ? { bundledPythonExecutable: options.bundledPythonExecutable } : {}),
+      ...(isolatedPythonRunner ? { isolatedPythonRunner } : {}),
       ...(options.skillRoots ? { skillRoots: [...options.skillRoots] } : {}),
       ...(options.projectRoot ? { projectRoot: options.projectRoot } : {}),
       ...(options.packagedRoot ? { packagedRoot: options.packagedRoot } : {}),

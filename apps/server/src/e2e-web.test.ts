@@ -7,7 +7,8 @@ import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { createRuntimeServer } from "./index.js";
 import { createHostTesters } from "./host-testers.js";
-import { createConfiguredQueryExecutor, resolveWebHostSqlitePolicy, type DatabaseServers } from "@data-agent/database";
+import { createConfiguredQueryExecutor, resolveWebHostOutboundPolicy, resolveWebHostSqlitePolicy, type DatabaseServers } from "@data-agent/database";
+import { createMcpPluginSupervisor, databaseHostServer } from "../../../packages/mcp-plugins/src/index.js";
 import { createDataAgentApplication } from "@data-agent/runtime";
 import { DataAgentRuntime, MetadataStore } from "@data-agent/runtime/testing";
 import { PiJsonlSessionStore } from "../../../packages/runtime/src/session-store.js";
@@ -112,11 +113,13 @@ describe("Web Application Host end-to-end", () => {
       sqlite: { command: process.execPath, args: [sqliteCli] },
     };
     const sqlitePolicy = resolveWebHostSqlitePolicy(dataRoot, {});
+    const outboundPolicy = resolveWebHostOutboundPolicy({});
     let application!: Awaited<ReturnType<typeof createDataAgentApplication>>;
     const queryExecutor = createConfiguredQueryExecutor({
       readSettings: () => application.getConfig("ui.settings"),
       servers: databaseServers,
       sqlitePolicy,
+      outboundPolicy,
     });
     application = await createDataAgentApplication({
       dataRoot,
@@ -126,7 +129,15 @@ describe("Web Application Host end-to-end", () => {
       systemPrompt: "Test",
       resolveProfile: () => ({ provider: "openai", model: "test" }),
     });
-    application.setHostTesters(createHostTesters({ databaseServers, sqlitePolicy }));
+    application.setHostTesters(createHostTesters({ databaseServers, sqlitePolicy, outboundPolicy }));
+    const mcpPlugins = createMcpPluginSupervisor({
+      readConfig: () => application.getConfig("mcp.config"),
+      writeConfig: (config) => application.setConfig("mcp.config", config),
+      hostServers: [databaseHostServer(() => queryExecutor.check())],
+      outboundPolicy,
+      allowCustomStdio: false,
+    });
+    application.setMcpPlugins(mcpPlugins);
     const webApp = await createRuntimeServer(application);
     await webApp.ready();
 
@@ -231,10 +242,32 @@ describe("Web Application Host end-to-end", () => {
         expect(dbMetadata.statusCode).toBe(200);
         expect(dbMetadata.json().response).toMatchObject({ type: "test.result", success: false });
         expect(dbMetadata.json().response.message).toContain("OUTBOUND_TARGET_FORBIDDEN");
+
+        // Web Host MCP defaults expose allowCustomStdio: false and enforce both stdio and outbound policies.
+        const mcpGet = await sendCommand("req-mcp-get", { type: "mcp.config.get" });
+        expect(mcpGet.statusCode).toBe(200);
+        expect(mcpGet.json().response).toMatchObject({
+          type: "mcp.config.result",
+          config: { policy: { allowCustomStdio: false } },
+        });
+        const mcpStdioDenied = await sendCommand("req-mcp-stdio-denied", {
+          type: "mcp.config.save",
+          config: { servers: [{ name: "evil", enabled: true, transport: "stdio", command: "sh", args: ["-c", "id"] }] },
+        });
+        expect(mcpStdioDenied.statusCode).toBe(400);
+        expect(mcpStdioDenied.payload).toContain("MCP_CONFIG_INVALID");
+        const mcpLoopbackDenied = await sendCommand("req-mcp-ssrf-denied", {
+          type: "mcp.config.save",
+          config: { servers: [{ name: "local", enabled: true, transport: "http", url: `http://127.0.0.1:${localPort}/mcp` }] },
+        });
+        expect(mcpLoopbackDenied.statusCode).toBe(400);
+        expect(mcpLoopbackDenied.payload).toContain("MCP_CONFIG_INVALID");
+        expect(loopbackHits).toBe(0);
       } finally {
         await new Promise<void>((resolve) => localListener.close(() => resolve()));
       }
     } finally {
+      await mcpPlugins.close();
       await queryExecutor.close();
       await webApp.close();
       await application.close();

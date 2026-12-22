@@ -492,11 +492,17 @@ export async function startElectronHost(deps: MainDeps, overrides: Partial<Elect
   application.setHostTesters(createElectronHostTesters(databaseServers, sqlitePolicy, outboundPolicy));
   const queryExecutor = createConfiguredQueryExecutor({ readSettings: () => application.getConfig("ui.settings"), servers: databaseServers, sqlitePolicy, outboundPolicy });
   application.setQueryExecutor(() => queryExecutor.resolve());
+  const allowedMcpStdioCommands = (process.env.DATA_AGENT_MCP_ALLOWED_STDIO_COMMANDS ?? "")
+    .split(",")
+    .map((command) => command.trim())
+    .filter(Boolean);
   const mcpPlugins = createMcpPluginSupervisor({
     readConfig: () => application.getConfig("mcp.config"),
     writeConfig: (config) => application.setConfig("mcp.config", config),
     hostServers: [databaseHostServer(() => queryExecutor.check())],
     outboundPolicy,
+    allowCustomStdio: true,
+    ...(allowedMcpStdioCommands.length > 0 ? { allowedStdioCommands: allowedMcpStdioCommands } : {}),
   });
   application.setMcpPlugins(mcpPlugins);
   // Message channels (ADR-0011), as the web host has them: Feishu and personal WeChat, each connected

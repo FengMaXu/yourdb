@@ -492,11 +492,42 @@ export async function createPgReferenceServer(options: PgReferenceServerOptions)
   );
   async function readSchema() {
     const tables = await pool.query("SELECT table_name AS \"table\" FROM information_schema.tables WHERE table_schema='public'");
+    const tableRows = tables.rows as Array<{ table: string }>;
+    if (tableRows.length === 0) {
+      return { content: [{ type: "text" as const, text: JSON.stringify({ schema: [], contractVersion: DATABASE_MCP_CONTRACT_VERSION }) }] };
+    }
+
+    const columnsResult = await pool.query(
+      "SELECT table_name AS \"table\", column_name AS name, data_type AS \"dataType\" FROM information_schema.columns WHERE table_schema='public' ORDER BY table_name, ordinal_position",
+    );
+    const constraintsResult = await pool.query(
+      `SELECT src_tbl.relname AS "table", con.conname AS "constraintName", CASE con.contype WHEN 'p' THEN 'PRIMARY KEY' WHEN 'u' THEN 'UNIQUE' WHEN 'f' THEN 'FOREIGN KEY' END AS "constraintType", src_att.attname AS "columnName", ref_tbl.relname AS "referencedTable", ref_att.attname AS "referencedColumn", k.ord::int AS "ordinalPosition" FROM pg_catalog.pg_constraint con JOIN pg_catalog.pg_class src_tbl ON src_tbl.oid = con.conrelid JOIN pg_catalog.pg_namespace src_ns ON src_ns.oid = src_tbl.relnamespace JOIN LATERAL unnest(con.conkey, con.confkey) WITH ORDINALITY AS k(attnum, ref_attnum, ord) ON true JOIN pg_catalog.pg_attribute src_att ON src_att.attrelid = con.conrelid AND src_att.attnum = k.attnum LEFT JOIN pg_catalog.pg_class ref_tbl ON ref_tbl.oid = con.confrelid AND con.contype = 'f' LEFT JOIN pg_catalog.pg_attribute ref_att ON ref_att.attrelid = con.confrelid AND con.contype = 'f' AND ref_att.attnum = k.ref_attnum WHERE src_ns.nspname = 'public' AND con.contype IN ('p', 'u', 'f') ORDER BY src_tbl.relname, con.conname, k.ord`,
+    );
+
+    const columnsByTable = new Map<string, Array<{ name: string; dataType: string }>>();
+    for (const row of columnsResult.rows as Array<{ table: string; name: string; dataType: string }>) {
+      let list = columnsByTable.get(row.table);
+      if (!list) {
+        list = [];
+        columnsByTable.set(row.table, list);
+      }
+      list.push({ name: row.name, dataType: row.dataType });
+    }
+
+    type ConstraintRow = { table: string; constraintName?: string; constraintType?: string; columnName?: string; referencedTable?: string; referencedColumn?: string };
+    const constraintsByTable = new Map<string, ConstraintRow[]>();
+    for (const row of constraintsResult.rows as ConstraintRow[]) {
+      let list = constraintsByTable.get(row.table);
+      if (!list) {
+        list = [];
+        constraintsByTable.set(row.table, list);
+      }
+      list.push(row);
+    }
+
     const schema = [];
-    for (const t of tables.rows as any[]) {
-      const columns = await pool.query("SELECT column_name AS name, data_type AS \"dataType\" FROM information_schema.columns WHERE table_schema='public' AND table_name=$1 ORDER BY ordinal_position", [t.table]);
-      const constraints = await pool.query("SELECT tc.constraint_name AS \"constraintName\", tc.constraint_type AS \"constraintType\", kcu.column_name AS \"columnName\", ccu.table_name AS \"referencedTable\", ccu.column_name AS \"referencedColumn\", kcu.ordinal_position AS \"ordinalPosition\" FROM information_schema.table_constraints tc JOIN information_schema.key_column_usage kcu ON tc.constraint_schema=kcu.constraint_schema AND tc.table_schema=kcu.table_schema AND tc.table_name=kcu.table_name AND tc.constraint_name=kcu.constraint_name LEFT JOIN information_schema.constraint_column_usage ccu ON tc.constraint_schema=ccu.constraint_schema AND tc.constraint_name=ccu.constraint_name WHERE tc.constraint_schema='public' AND tc.table_name=$1 ORDER BY kcu.constraint_name, kcu.ordinal_position", [t.table]);
-      const rows = constraints.rows as Array<{ constraintName?: string; constraintType?: string; columnName?: string; referencedTable?: string; referencedColumn?: string }>;
+    for (const t of tableRows) {
+      const rows = constraintsByTable.get(t.table) ?? [];
       const primaryKey = rows.filter((row) => row.constraintType === "PRIMARY KEY" && row.columnName).map((row) => row.columnName!);
       const uniqueGroups = new Map<string, string[]>();
       for (const row of rows) if (row.constraintType === "UNIQUE" && row.constraintName && row.columnName) uniqueGroups.set(row.constraintName, [...(uniqueGroups.get(row.constraintName) ?? []), row.columnName]);
@@ -507,7 +538,7 @@ export async function createPgReferenceServer(options: PgReferenceServerOptions)
         existing.references.columns.push(row.referencedColumn);
         foreignGroups.set(row.constraintName, existing);
       }
-      schema.push({ table: t.table, columns: columns.rows, ...(primaryKey.length ? { primaryKey } : {}), ...(uniqueGroups.size ? { uniqueKeys: [...uniqueGroups.values()] } : {}), ...(foreignGroups.size ? { foreignKeys: [...foreignGroups.values()] } : {}) });
+      schema.push({ table: t.table, columns: columnsByTable.get(t.table) ?? [], ...(primaryKey.length ? { primaryKey } : {}), ...(uniqueGroups.size ? { uniqueKeys: [...uniqueGroups.values()] } : {}), ...(foreignGroups.size ? { foreignKeys: [...foreignGroups.values()] } : {}) });
     }
     return { content: [{ type: "text" as const, text: JSON.stringify({ schema, contractVersion: DATABASE_MCP_CONTRACT_VERSION }) }] };
   }

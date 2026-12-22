@@ -76,3 +76,193 @@ describe("PostgreSQL Reference MCP Server contract", () => {
     await close();
   }, 30000);
 });
+
+describe("PostgreSQL get_schema batching", () => {
+  it("batches 12 tables with composite keys and foreign keys into 3 queries with accurate key ordering", async () => {
+    const batchDb = new PGlite();
+    const batchSocket = new PGLiteSocketServer({ db: batchDb, host: "127.0.0.1", port: 0 });
+    await batchSocket.start();
+    const port = Number(batchSocket.getServerConn().split(":")[1]);
+
+    await batchDb.exec(`
+      CREATE TABLE accounts (
+        tenant_id INT NOT NULL,
+        account_id INT NOT NULL,
+        email TEXT NOT NULL,
+        code TEXT NOT NULL,
+        display_name TEXT,
+        PRIMARY KEY (tenant_id, account_id),
+        CONSTRAINT uq_accounts_email UNIQUE (email),
+        CONSTRAINT uq_accounts_tenant_code UNIQUE (tenant_id, code)
+      );
+      CREATE TABLE orders (
+        order_id INT PRIMARY KEY,
+        tenant_id INT NOT NULL,
+        account_id INT NOT NULL,
+        external_ref TEXT NOT NULL,
+        CONSTRAINT uq_orders_ref UNIQUE (external_ref),
+        CONSTRAINT fk_orders_account FOREIGN KEY (tenant_id, account_id) REFERENCES accounts (tenant_id, account_id)
+      );
+      CREATE TABLE order_items (
+        order_id INT NOT NULL,
+        line_no INT NOT NULL,
+        sku TEXT NOT NULL,
+        qty INT NOT NULL,
+        PRIMARY KEY (order_id, line_no),
+        CONSTRAINT fk_items_order FOREIGN KEY (order_id) REFERENCES orders (order_id)
+      );
+      CREATE TABLE account_audits (
+        audit_id INT PRIMARY KEY,
+        acc_id INT NOT NULL,
+        ten_id INT NOT NULL,
+        CONSTRAINT fk_orders_account FOREIGN KEY (acc_id, ten_id) REFERENCES accounts (account_id, tenant_id)
+      );
+      CREATE TABLE notes (
+        body TEXT,
+        created_at TEXT
+      );
+    `);
+    for (let i = 1; i <= 7; i += 1) {
+      await batchDb.exec(`CREATE TABLE metric_${String(i).padStart(2, "0")} (id INT PRIMARY KEY, label TEXT, val NUMERIC);`);
+    }
+
+    const { Pool } = await import("pg");
+    const pool = new Pool({ host: "127.0.0.1", port, user: "postgres", database: "postgres", connectionTimeoutMillis: 5000 });
+    await pool.query("SELECT 1");
+
+    const { server, close } = await createPgReferenceServer({ pool });
+    const client = new Client({ name: "data-agent-test", version: "1.0.0" });
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
+
+    try {
+      const poolQuerySpy = vi.spyOn(pool, "query");
+      const result = await client.callTool({ name: "get_schema", arguments: {} });
+      const actualJson = (result.content as Array<{ text: string }>)[0]!.text;
+
+      expect(poolQuerySpy.mock.calls).toHaveLength(3);
+
+      const parsed = JSON.parse(actualJson) as {
+        contractVersion: number;
+        schema: Array<{
+          table: string;
+          columns: Array<{ name: string; dataType: string }>;
+          primaryKey?: string[];
+          uniqueKeys?: string[][];
+          foreignKeys?: Array<{ columns: string[]; references: { table: string; columns: string[] } }>;
+        }>;
+      };
+      expect(parsed.contractVersion).toBe(1);
+      expect(parsed.schema).toHaveLength(12);
+
+      const byTable = new Map(parsed.schema.map((entry) => [entry.table, entry]));
+
+      expect(byTable.get("accounts")).toEqual({
+        table: "accounts",
+        columns: [
+          { name: "tenant_id", dataType: "integer" },
+          { name: "account_id", dataType: "integer" },
+          { name: "email", dataType: "text" },
+          { name: "code", dataType: "text" },
+          { name: "display_name", dataType: "text" },
+        ],
+        primaryKey: ["tenant_id", "account_id"],
+        uniqueKeys: [["email"], ["tenant_id", "code"]],
+      });
+
+      expect(byTable.get("orders")).toEqual({
+        table: "orders",
+        columns: [
+          { name: "order_id", dataType: "integer" },
+          { name: "tenant_id", dataType: "integer" },
+          { name: "account_id", dataType: "integer" },
+          { name: "external_ref", dataType: "text" },
+        ],
+        primaryKey: ["order_id"],
+        uniqueKeys: [["external_ref"]],
+        foreignKeys: [
+          {
+            columns: ["tenant_id", "account_id"],
+            references: { table: "accounts", columns: ["tenant_id", "account_id"] },
+          },
+        ],
+      });
+
+      expect(byTable.get("order_items")).toEqual({
+        table: "order_items",
+        columns: [
+          { name: "order_id", dataType: "integer" },
+          { name: "line_no", dataType: "integer" },
+          { name: "sku", dataType: "text" },
+          { name: "qty", dataType: "integer" },
+        ],
+        primaryKey: ["order_id", "line_no"],
+        foreignKeys: [
+          {
+            columns: ["order_id"],
+            references: { table: "orders", columns: ["order_id"] },
+          },
+        ],
+      });
+
+      expect(byTable.get("account_audits")).toEqual({
+        table: "account_audits",
+        columns: [
+          { name: "audit_id", dataType: "integer" },
+          { name: "acc_id", dataType: "integer" },
+          { name: "ten_id", dataType: "integer" },
+        ],
+        primaryKey: ["audit_id"],
+        foreignKeys: [
+          {
+            columns: ["acc_id", "ten_id"],
+            references: { table: "accounts", columns: ["account_id", "tenant_id"] },
+          },
+        ],
+      });
+
+      expect(byTable.get("notes")).toEqual({
+        table: "notes",
+        columns: [
+          { name: "body", dataType: "text" },
+          { name: "created_at", dataType: "text" },
+        ],
+      });
+    } finally {
+      await client.close();
+      await close();
+      await batchSocket.stop();
+      await batchDb.close();
+    }
+  }, 30000);
+
+  it("returns an empty schema after 1 query when public has zero tables", async () => {
+    const emptyDb = new PGlite();
+    const emptySocket = new PGLiteSocketServer({ db: emptyDb, host: "127.0.0.1", port: 0 });
+    await emptySocket.start();
+    const port = Number(emptySocket.getServerConn().split(":")[1]);
+
+    const { Pool } = await import("pg");
+    const pool = new Pool({ host: "127.0.0.1", port, user: "postgres", database: "postgres", connectionTimeoutMillis: 5000 });
+    await pool.query("SELECT 1");
+
+    const { server, close } = await createPgReferenceServer({ pool });
+    const client = new Client({ name: "data-agent-test", version: "1.0.0" });
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
+
+    try {
+      const poolQuerySpy = vi.spyOn(pool, "query");
+      const result = await client.callTool({ name: "get_schema", arguments: {} });
+      const payload = JSON.parse((result.content as Array<{ text: string }>)[0]!.text);
+
+      expect(poolQuerySpy.mock.calls).toHaveLength(1);
+      expect(payload).toEqual({ schema: [], contractVersion: 1 });
+    } finally {
+      await client.close();
+      await close();
+      await emptySocket.stop();
+      await emptyDb.close();
+    }
+  }, 30000);
+});

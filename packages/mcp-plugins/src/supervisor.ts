@@ -10,7 +10,17 @@ import {
   validateOutboundUrl,
   type OutboundTargetPolicy,
 } from "@data-agent/database";
-import { configView, connectionsOf, mergeSavedConfig, missingFields, readStoredConfig, withPresets, type StoredMcpConfig } from "./config.js";
+import {
+  configView,
+  connectionsOf,
+  mergeSavedConfig,
+  missingFields,
+  readStoredConfig,
+  validateStdioConnectionSpec,
+  withPresets,
+  type McpTransportPolicy,
+  type StoredMcpConfig,
+} from "./config.js";
 import { DEFAULT_MCP_PRESETS, type McpConnectionSpec, type McpHostServer, type McpPreset } from "./presets.js";
 
 /** One tool of a connected plugin, under a name unique across plugins. */
@@ -29,6 +39,7 @@ export interface McpPluginStatus {
   readonly connected: boolean;
   readonly toolCount: number;
   readonly hostManaged: boolean;
+  readonly error?: string;
 }
 
 export interface McpPluginSupervisorOptions {
@@ -37,6 +48,13 @@ export interface McpPluginSupervisorOptions {
   readonly presets?: readonly McpPreset[];
   /** Servers the host runs, such as the database; always listed first and always on. */
   readonly hostServers?: readonly McpHostServer[];
+  /** Whether custom stdio plugins are allowed. Defaults to true when omitted. */
+  readonly allowCustomStdio?: boolean;
+  /** Optional allowlist of executable commands permitted for custom stdio plugins.
+   * Note: only restricts the executable name/path, not user-supplied script/args; for interpreter-based
+   * plugins on Web Host, register a host-provided fixed startup configuration via `presets` or `hostServers`.
+   */
+  readonly allowedStdioCommands?: readonly string[];
   readonly connectTimeoutMs?: number;
   readonly callTimeoutMs?: number;
   /** How long a failed connection waits before an ordinary reconcile tries it again; test and restart retry at once. */
@@ -53,6 +71,7 @@ interface Connection {
   /** `<plugin>/<connection id>`; it survives a change of key or headers, while the Connection object does not. */
   readonly id: string;
   readonly plugin: string;
+  readonly isPreset: boolean;
   readonly spec: McpConnectionSpec;
   readonly key: string;
   client?: Client;
@@ -65,10 +84,12 @@ interface Connection {
 const TOOL_NAME = /[^A-Za-z0-9_-]/g;
 const MAX_TOOL_NAME = 64;
 
-function defaultTransport(spec: McpConnectionSpec, outboundPolicy: OutboundTargetPolicy): Transport {
+export function defaultTransport(spec: McpConnectionSpec, policy?: McpTransportPolicy): Transport {
   if (spec.transport === "stdio") {
+    validateStdioConnectionSpec(spec, policy);
     return new StdioClientTransport({ command: spec.command, args: [...spec.args], env: { ...getDefaultEnvironment(), ...spec.env }, stderr: "ignore" });
   }
+  const outboundPolicy = policy?.outboundPolicy ?? resolveWebHostOutboundPolicy();
   const url = assertOutboundUrlSyntaxAndLiteralAllowed(spec.url, outboundPolicy);
   const requestInit = { headers: { ...spec.headers } };
   const validatedFetch = createValidatedFetch(outboundPolicy);
@@ -110,7 +131,11 @@ export function createMcpPluginSupervisor(options: McpPluginSupervisorOptions) {
   const maxResultChars = options.maxResultChars ?? 20_000;
   const retryAfterMs = options.retryAfterMs ?? 60_000;
   const outboundPolicy = options.outboundPolicy ?? resolveWebHostOutboundPolicy();
-  const createTransport = options.createTransport ?? ((spec: McpConnectionSpec) => defaultTransport(spec, outboundPolicy));
+  const policy: McpTransportPolicy = {
+    ...(options.allowCustomStdio !== undefined ? { allowCustomStdio: options.allowCustomStdio } : {}),
+    ...(options.allowedStdioCommands !== undefined ? { allowedStdioCommands: options.allowedStdioCommands } : {}),
+    outboundPolicy,
+  };
   const hostServers = options.hostServers ?? [];
   const connections = new Map<string, Connection>();
   const configErrors = new Map<string, string>();
@@ -133,7 +158,9 @@ export function createMcpPluginSupervisor(options: McpPluginSupervisorOptions) {
       if (connection.spec.transport !== "stdio") {
         await validateOutboundUrl(connection.spec.url, outboundPolicy);
       }
-      const transport = createTransport(connection.spec);
+      const transport = options.createTransport
+        ? options.createTransport(connection.spec)
+        : defaultTransport(connection.spec, connection.isPreset ? { outboundPolicy } : policy);
       await withTimeout(client.connect(transport), connectTimeoutMs, "连接");
       const listed = await withTimeout(client.listTools(), connectTimeoutMs, "读取工具列表");
       connection.client = client;
@@ -205,9 +232,10 @@ export function createMcpPluginSupervisor(options: McpPluginSupervisorOptions) {
     for (const server of config.servers) {
       if (!server.enabled) continue;
       try {
-        for (const spec of connectionsOf(server, presets, { outboundPolicy })) {
+        const isPreset = Boolean(server.preset && presets.some((item) => item.id === server.preset));
+        for (const spec of connectionsOf(server, presets, policy)) {
           const id = `${server.name}/${spec.id}`;
-          desired.set(id, { id, plugin: server.name, spec, key: JSON.stringify(spec), tools: [], closed: false });
+          desired.set(id, { id, plugin: server.name, isPreset, spec, key: JSON.stringify(spec), tools: [], closed: false });
         }
       } catch (error) {
         configErrors.set(server.name, message(error));
@@ -256,7 +284,13 @@ export function createMcpPluginSupervisor(options: McpPluginSupervisorOptions) {
     }
   };
 
-  const withHostServers = (view: { servers: unknown[] }) => ({ servers: [...hostServers.map(hostView), ...view.servers] });
+  const withHostServers = (view: { servers: unknown[] }) => ({
+    servers: [...hostServers.map(hostView), ...view.servers],
+    policy: {
+      allowCustomStdio: policy.allowCustomStdio !== false,
+      ...(policy.allowedStdioCommands !== undefined ? { allowedStdioCommands: [...policy.allowedStdioCommands] } : {}),
+    },
+  });
 
   const pluginConnections = (name: string) => [...connections.values()].filter((connection) => connection.plugin === name);
 
@@ -271,12 +305,12 @@ export function createMcpPluginSupervisor(options: McpPluginSupervisorOptions) {
         ? servers.find((server) => hostServers.some((host) => host.name === (server as { name?: unknown } | undefined)?.name)) as { name: string } | undefined
         : undefined;
       if (reserved) throw new Error(`MCP_CONFIG_INVALID: 名称 "${reserved.name}" 已被预装插件使用`);
-      const merged = mergeSavedConfig(readStoredConfig(await options.readConfig()), incoming, presets, { outboundPolicy });
+      const merged = mergeSavedConfig(readStoredConfig(await options.readConfig()), incoming, presets, policy);
       for (const server of merged.servers) {
         const preset = presets.find((item) => item.id === server.preset);
         if (preset) {
           if (server.enabled && missingFields(server, preset).length === 0) {
-            for (const spec of connectionsOf(server, presets, { outboundPolicy })) {
+            for (const spec of connectionsOf(server, presets, policy)) {
               if (spec.transport !== "stdio") {
                 try {
                   await validateOutboundUrl(spec.url, outboundPolicy);
@@ -309,12 +343,14 @@ export function createMcpPluginSupervisor(options: McpPluginSupervisorOptions) {
       }));
       return [...hostStatuses, ...withPresets(config, presets).map((server) => {
         const owned = pluginConnections(server.name);
+        const error = configErrors.get(server.name);
         return {
           name: server.name,
           enabled: server.enabled,
-          connected: server.enabled && owned.length > 0 && owned.every((connection) => Boolean(connection.client)),
+          connected: !error && server.enabled && owned.length > 0 && owned.every((connection) => Boolean(connection.client)),
           toolCount: owned.reduce((sum, connection) => sum + connection.tools.length, 0),
           hostManaged: false,
+          ...(error ? { error } : {}),
         };
       })];
     },
@@ -326,7 +362,7 @@ export function createMcpPluginSupervisor(options: McpPluginSupervisorOptions) {
       const server = config.servers.find((item) => item.name === name);
       if (!server?.enabled) return { ok: false, message: "插件未启用，请先启用后再测试" };
       const problem = configErrors.get(name);
-      if (problem) return { ok: false, message: problem.replace(/^MCP_PLUGIN_INCOMPLETE: /, "") };
+      if (problem) return { ok: false, message: problem.replace(/^(?:MCP_PLUGIN_INCOMPLETE|MCP_CONFIG_INVALID): /, "") };
       const owned = pluginConnections(name);
       const failed = owned.filter((connection) => !connection.client);
       if (failed.length > 0) return { ok: false, message: failed.map((connection) => `${connection.spec.id}: ${connection.error ?? "未连接"}`).join("；") };
