@@ -2,9 +2,10 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { MARKDOWN_DOCUMENT } from '../markdown-styles';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { AlertTriangle, ExternalLink, RotateCcw, X } from 'lucide-react';
+import { AlertTriangle, ExternalLink, Maximize2, Minimize2, Move, RotateCcw, X } from 'lucide-react';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { cn } from '@/lib/utils';
 import { NARROW_QUERY, useMediaQuery } from '../../hooks/useMediaQuery';
 import { useLanguage } from '../../context/LanguageContext';
@@ -43,6 +44,18 @@ const initialPreviewRect = (): PreviewRect => {
     const vp = viewportSize();
     const width = clamp(Math.round(vp.width * 0.78), MIN_MODAL_WIDTH, Math.max(MIN_MODAL_WIDTH, vp.width - 64));
     const height = clamp(Math.round(vp.height * 0.84), MIN_MODAL_HEIGHT, Math.max(MIN_MODAL_HEIGHT, vp.height - 64));
+    return {
+        left: Math.max(16, Math.round((vp.width - width) / 2)),
+        top: Math.max(16, Math.round((vp.height - height) / 2)),
+        width,
+        height,
+    };
+};
+
+const expandedPreviewRect = (): PreviewRect => {
+    const vp = viewportSize();
+    const width = Math.max(MIN_MODAL_WIDTH, vp.width - 32);
+    const height = Math.max(MIN_MODAL_HEIGHT, vp.height - 32);
     return {
         left: Math.max(16, Math.round((vp.width - width) / 2)),
         top: Math.max(16, Math.round((vp.height - height) / 2)),
@@ -107,6 +120,10 @@ function rewriteHtmlAssets(html: string, sourceUrl: string): string {
         '    event.stopPropagation();',
         '    document.getElementById(href.slice(1))?.scrollIntoView({ behavior: "smooth", block: "start" });',
         '});',
+        'document.addEventListener("keydown", (event) => {',
+        '    if (event.key !== "Escape" || event.defaultPrevented) return;',
+        '    window.parent?.postMessage({ type: "preview_escape" }, "*");',
+        '});',
     ].join("\n");
     document.body.appendChild(navigationGuard);
     return `<!doctype html>${document.documentElement.outerHTML}`;
@@ -139,6 +156,7 @@ interface PreviewBodyProps {
     iframeWidth: number;
     iframeHeight: number;
     iframeScale: number;
+    isInteracting: boolean;
     onRetry: () => void;
     onImageError: () => void;
     t: (key: string) => string;
@@ -160,6 +178,7 @@ const PreviewBody: React.FC<PreviewBodyProps> = ({
     iframeWidth,
     iframeHeight,
     iframeScale,
+    isInteracting,
     onRetry,
     onImageError,
     t,
@@ -225,7 +244,10 @@ const PreviewBody: React.FC<PreviewBodyProps> = ({
 
     if (isHtml) {
         return (
-            <div className="absolute top-0 left-0 origin-top-left" style={{ width: iframeWidth, height: iframeHeight, transform: `scale(${iframeScale})` }}>
+            <div
+                className={cn('absolute top-0 left-0 origin-top-left', isInteracting && 'pointer-events-none')}
+                style={{ width: iframeWidth, height: iframeHeight, transform: `scale(${iframeScale})` }}
+            >
                 <iframe ref={iframeRef} srcDoc={htmlContent} title={title || t('preview.title')} className="block border-0 bg-white" sandbox="allow-scripts allow-downloads allow-forms allow-popups" style={{ width: iframeWidth, height: iframeHeight }} />
             </div>
         );
@@ -251,7 +273,12 @@ const PreviewBody: React.FC<PreviewBodyProps> = ({
         const rows = parseCsv(fileContent);
         const headers = rows[0] || [];
         return (
-            <div className={cn(SHEET, 'overflow-auto')}>
+            <div
+                tabIndex={0}
+                role="region"
+                aria-label={t('preview.csvRegion')}
+                className={cn(SHEET, 'overflow-auto focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand')}
+            >
                 <table className={cn(CELLS, 'w-full min-w-[640px] border-collapse bg-white text-[13px]')}>
                     <thead><tr>{headers.map((header, index) => <th key={index}>{header || t('preview.csvColumn').replace('{number}', String(index + 1))}</th>)}</tr></thead>
                     <tbody>{rows.slice(1, 201).map((row, rowIndex) => <tr key={rowIndex}>{headers.map((_, columnIndex) => <td key={columnIndex}>{row[columnIndex] || ''}</td>)}</tr>)}</tbody>
@@ -262,7 +289,16 @@ const PreviewBody: React.FC<PreviewBodyProps> = ({
     }
 
     if (isText) {
-        return <pre className={cn(SHEET, 'm-0 overflow-auto font-mono text-[13px] leading-[1.65] break-words whitespace-pre-wrap text-foreground')}>{fileContent}</pre>;
+        return (
+            <pre
+                tabIndex={0}
+                role="region"
+                aria-label={t('preview.textRegion')}
+                className={cn(SHEET, 'm-0 overflow-auto font-mono text-[13px] leading-[1.65] break-words whitespace-pre-wrap text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand')}
+            >
+                {fileContent}
+            </pre>
+        );
     }
 
     return <div className={STATE} role="status">{t('preview.unsupported')}</div>;
@@ -272,7 +308,7 @@ const GlobalPreviewModal: React.FC = () => {
     const { isOpen, url, title, fileType, closePreview, emitPreviewMessage } = usePreview();
     const { t } = useLanguage();
     const iframeRef = useRef<HTMLIFrameElement>(null);
-    const bodyRef = useRef<HTMLDivElement>(null);
+    const [bodyElement, setBodyElement] = useState<HTMLDivElement | null>(null);
     const dragRef = useRef<{ mode: 'move' | 'resize'; startX: number; startY: number; rect: PreviewRect } | null>(null);
     const userAdjustedRef = useRef(false);
     const [rect, setRect] = useState<PreviewRect>(() => initialPreviewRect());
@@ -363,6 +399,10 @@ const GlobalPreviewModal: React.FC = () => {
                 void handleDashboardMessage(dashboardTarget, data, (message) => frame.postMessage(message, '*'), refreshDashboardViaRuntime);
                 return;
             }
+            if (data.type === 'preview_escape') {
+                closePreview();
+                return;
+            }
             if (SUPPORTED_MESSAGE_TYPES.has(data.type)) {
                 emitPreviewMessage(data);
             }
@@ -371,24 +411,23 @@ const GlobalPreviewModal: React.FC = () => {
         return () => {
             window.removeEventListener('message', handleMessage);
         };
-    }, [dashboardTarget, emitPreviewMessage, isOpen, url]);
-    useEffect(() => {
-        if (!isOpen) return undefined;
-        const handleKeyDown = (event: KeyboardEvent) => {
-            if (event.key === 'Escape') closePreview();
-        };
-        window.addEventListener('keydown', handleKeyDown);
-        return () => window.removeEventListener('keydown', handleKeyDown);
-    }, [closePreview, isOpen]);
+    }, [closePreview, dashboardTarget, emitPreviewMessage, isOpen, url]);
+
+    const dialogOpen = isOpen && Boolean(url);
 
     useEffect(() => {
-        if (!isOpen || !bodyRef.current) return undefined;
+        if (!dialogOpen || !bodyElement) {
+            setBodySize((current) => (current.width === 0 && current.height === 0 ? current : { width: 0, height: 0 }));
+            return undefined;
+        }
         const observer = new ResizeObserver(([entry]) => {
-            if (entry) setBodySize({ width: entry.contentRect.width, height: entry.contentRect.height });
+            if (!entry) return;
+            const { width, height } = entry.contentRect;
+            setBodySize((current) => (current.width === width && current.height === height ? current : { width, height }));
         });
-        observer.observe(bodyRef.current);
+        observer.observe(bodyElement);
         return () => observer.disconnect();
-    }, [isOpen]);
+    }, [bodyElement, dialogOpen]);
 
     useEffect(() => {
         if (!isOpen) return undefined;
@@ -421,20 +460,21 @@ const GlobalPreviewModal: React.FC = () => {
     const handlePointerMove = useCallback((event: PointerEvent) => {
         const dragState = dragRef.current;
         if (!dragState) return;
+        const vp = viewportSize();
         const deltaX = event.clientX - dragState.startX;
         const deltaY = event.clientY - dragState.startY;
         if (dragState.mode === 'move') {
             setRect({
                 ...dragState.rect,
-                left: clamp(dragState.rect.left + deltaX, 8, window.innerWidth - dragState.rect.width - 8),
-                top: clamp(dragState.rect.top + deltaY, 8, window.innerHeight - dragState.rect.height - 8),
+                left: clamp(dragState.rect.left + deltaX, 8, Math.max(8, vp.width - dragState.rect.width - 8)),
+                top: clamp(dragState.rect.top + deltaY, 8, Math.max(8, vp.height - dragState.rect.height - 8)),
             });
             return;
         }
         setRect({
             ...dragState.rect,
-            width: clamp(dragState.rect.width + deltaX, MIN_MODAL_WIDTH, window.innerWidth - dragState.rect.left - 8),
-            height: clamp(dragState.rect.height + deltaY, MIN_MODAL_HEIGHT, window.innerHeight - dragState.rect.top - 8),
+            width: clamp(dragState.rect.width + deltaX, MIN_MODAL_WIDTH, Math.max(MIN_MODAL_WIDTH, vp.width - dragState.rect.left - 8)),
+            height: clamp(dragState.rect.height + deltaY, MIN_MODAL_HEIGHT, Math.max(MIN_MODAL_HEIGHT, vp.height - dragState.rect.top - 8)),
         });
     }, []);
 
@@ -455,13 +495,62 @@ const GlobalPreviewModal: React.FC = () => {
         window.addEventListener('pointercancel', stopPointerInteraction, { once: true });
     };
 
-    const handleResizeKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    const handleCenterWindow = useCallback(() => {
+        userAdjustedRef.current = true;
+        const vp = viewportSize();
+        setRect((current) => ({
+            ...current,
+            left: Math.max(16, Math.round((vp.width - current.width) / 2)),
+            top: Math.max(16, Math.round((vp.height - current.height) / 2)),
+        }));
+    }, []);
+
+    const handleMoveKeyDown = (event: React.KeyboardEvent<HTMLButtonElement>) => {
+        if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home'].includes(event.key)) return;
+        event.preventDefault();
+        userAdjustedRef.current = true;
+        const vp = viewportSize();
+        setRect((current) => {
+            if (event.key === 'Home') {
+                return {
+                    ...current,
+                    left: Math.max(16, Math.round((vp.width - current.width) / 2)),
+                    top: Math.max(16, Math.round((vp.height - current.height) / 2)),
+                };
+            }
+            const step = event.shiftKey ? 100 : 40;
+            const maxLeft = Math.max(8, vp.width - current.width - 8);
+            const maxTop = Math.max(8, vp.height - current.height - 8);
+            const leftDelta = event.key === 'ArrowRight' ? step : event.key === 'ArrowLeft' ? -step : 0;
+            const topDelta = event.key === 'ArrowDown' ? step : event.key === 'ArrowUp' ? -step : 0;
+            return {
+                ...current,
+                left: clamp(current.left + leftDelta, 8, maxLeft),
+                top: clamp(current.top + topDelta, 8, maxTop),
+            };
+        });
+    };
+
+    const maxRect = expandedPreviewRect();
+    const isExpanded = Math.abs(rect.width - maxRect.width) <= 2 && Math.abs(rect.height - maxRect.height) <= 2;
+
+    const handleToggleExpand = useCallback(() => {
+        userAdjustedRef.current = true;
+        setRect((current) => {
+            const expanded = expandedPreviewRect();
+            const alreadyExpanded = Math.abs(current.width - expanded.width) <= 2 && Math.abs(current.height - expanded.height) <= 2;
+            return alreadyExpanded ? initialPreviewRect() : expanded;
+        });
+    }, []);
+
+    const handleResizeKeyDown = (event: React.KeyboardEvent<HTMLButtonElement>) => {
         if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return;
         event.preventDefault();
         userAdjustedRef.current = true;
+        const vp = viewportSize();
         setRect((current) => {
-            const maxWidth = Math.max(MIN_MODAL_WIDTH, window.innerWidth - current.left - 8);
-            const maxHeight = Math.max(MIN_MODAL_HEIGHT, window.innerHeight - current.top - 8);
+            const maxWidth = Math.max(MIN_MODAL_WIDTH, vp.width - current.left - 8);
+            const maxHeight = Math.max(MIN_MODAL_HEIGHT, vp.height - current.top - 8);
             if (event.key === 'Home') {
                 return { ...current, width: MIN_MODAL_WIDTH, height: MIN_MODAL_HEIGHT };
             }
@@ -492,19 +581,22 @@ const GlobalPreviewModal: React.FC = () => {
         setLoadError({ kind: 'image' });
     }, []);
 
-    if (!isOpen || !url) return null;
-
-    const ICON_BUTTON = 'inline-flex size-[34px] items-center justify-center rounded-lg border border-transparent bg-transparent text-body transition-[background-color,border-color,color,transform] hover:border-border hover:bg-white hover:text-foreground active:scale-[0.96]';
+    const ICON_BUTTON = 'inline-flex size-[34px] items-center justify-center rounded-lg border border-transparent bg-transparent text-body transition-[background-color,border-color,color,transform] hover:border-border hover:bg-white hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand active:scale-[0.96]';
 
     return (
-        <div className="pointer-events-none fixed inset-0 z-[2200] p-0 min-[721px]:p-6" role="dialog" aria-modal="false" aria-label={title || t('preview.title')}>
-            <div
-                className="pointer-events-auto fixed inset-0 bg-overlay-subtle backdrop-blur-[3px]"
-                aria-hidden="true"
-                onClick={closePreview}
-            />
-            <section
-                className="pointer-events-auto fixed inset-0 z-[1] flex h-screen w-screen animate-rise-sm [animation-duration:220ms] flex-col overflow-hidden rounded-none border border-border bg-white shadow-[0_34px_90px_-42px_rgba(28,25,23,0.78)] motion-reduce:animate-none min-[721px]:inset-auto min-[721px]:h-auto min-[721px]:min-h-[420px] min-[721px]:w-auto min-[721px]:rounded-xl"
+        <Dialog
+            open={dialogOpen}
+            onOpenChange={(open) => { if (!open) closePreview(); }}
+            modal={true}
+        >
+            <DialogContent
+                aria-modal="true"
+                showCloseButton={false}
+                overlayClassName="z-[2200] bg-overlay-subtle backdrop-blur-[3px] supports-backdrop-filter:backdrop-blur-[3px] motion-reduce:animate-none"
+                className={cn(
+                    'fixed z-[2201] flex max-w-none translate-x-0 translate-y-0 flex-col gap-0 overflow-hidden border border-border bg-white p-0 text-foreground shadow-[0_34px_90px_-42px_rgba(28,25,23,0.78)] ring-0 outline-none motion-reduce:animate-none sm:max-w-none',
+                    narrow ? 'inset-0 top-0 left-0 h-screen w-screen rounded-none' : 'top-0 left-0 min-h-[420px] rounded-xl',
+                )}
                 style={narrow ? undefined : { width: rect.width, height: rect.height, left: rect.left, top: rect.top }}
             >
                 <header
@@ -512,43 +604,81 @@ const GlobalPreviewModal: React.FC = () => {
                     onPointerDown={(event) => { if (!narrow) startPointerInteraction('move', event); }}
                 >
                     <div className="flex min-w-0 flex-col gap-1">
-                        <div className="max-w-[calc(100vw-172px)] truncate text-[0.98rem] font-extrabold text-foreground min-[721px]:max-w-[62vw]">{title || t('preview.title')}</div>
+                        <DialogTitle className="max-w-[calc(100vw-172px)] truncate text-[0.98rem] leading-snug font-extrabold text-foreground min-[721px]:max-w-[62vw]">
+                            {title || t('preview.title')}
+                        </DialogTitle>
                         <div className="text-[0.78rem] font-bold text-muted-foreground uppercase">{normalizedType || t('preview.file')}</div>
                     </div>
                     <div className="flex flex-none cursor-default items-center gap-1.5" onPointerDown={(event) => event.stopPropagation()}>
-                        <button type="button" className={ICON_BUTTON} onClick={handleOpenExternal} aria-label={t('preview.openExternal')} title={t('preview.openExternal')}><ExternalLink className="size-[18px]" /></button>
-                        <button type="button" className={ICON_BUTTON} onClick={closePreview} aria-label={t('preview.close')} title={t('preview.close')}><X className="size-[19px]" strokeWidth={2} /></button>
+                        {!narrow && (
+                            <>
+                                <button
+                                    type="button"
+                                    className={ICON_BUTTON}
+                                    onClick={handleCenterWindow}
+                                    onKeyDown={handleMoveKeyDown}
+                                    aria-label={t('preview.move')}
+                                    title={t('preview.move')}
+                                    aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown Home"
+                                >
+                                    <Move className="size-[17px]" aria-hidden="true" />
+                                </button>
+                                <button
+                                    type="button"
+                                    className={ICON_BUTTON}
+                                    onClick={handleToggleExpand}
+                                    aria-label={isExpanded ? t('preview.restoreSize') : t('preview.expand')}
+                                    title={isExpanded ? t('preview.restoreSize') : t('preview.expand')}
+                                    aria-pressed={isExpanded}
+                                >
+                                    {isExpanded ? <Minimize2 className="size-[17px]" aria-hidden="true" /> : <Maximize2 className="size-[17px]" aria-hidden="true" />}
+                                </button>
+                            </>
+                        )}
+                        <button type="button" className={ICON_BUTTON} onClick={handleOpenExternal} aria-label={t('preview.openExternal')} title={t('preview.openExternal')}><ExternalLink className="size-[18px]" aria-hidden="true" /></button>
+                        <button type="button" className={ICON_BUTTON} onClick={closePreview} aria-label={t('preview.close')} title={t('preview.close')}><X className="size-[19px]" strokeWidth={2} aria-hidden="true" /></button>
                     </div>
                 </header>
-                <div ref={bodyRef} className={cn('relative min-h-0 flex-1 overflow-auto bg-muted', isImage && !loadError && 'grid place-items-center p-6')}>
-                    <ErrorBoundary level="modal" resetKeys={[url, fileType, retryCount]} onReset={handleRetry}>
-                        <PreviewBody
-                            url={url}
-                            title={title}
-                            fileContent={fileContent}
-                            loading={loading}
-                            loadError={loadError}
-                            retryCount={retryCount}
-                            isImage={isImage}
-                            isHtml={isHtml}
-                            isMarkdown={isMarkdown}
-                            isCsv={isCsv}
-                            isText={isText}
-                            iframeRef={iframeRef}
-                            iframeWidth={iframeWidth}
-                            iframeHeight={iframeHeight}
-                            iframeScale={iframeScale}
-                            onRetry={handleRetry}
-                            onImageError={handleImageError}
-                            t={t}
-                        />
-                    </ErrorBoundary>
+                <div
+                    ref={setBodyElement}
+                    tabIndex={0}
+                    role="region"
+                    aria-label={t('preview.contentRegion')}
+                    className={cn(
+                        'relative min-h-0 flex-1 overflow-auto bg-muted focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand',
+                        isImage && !loadError && 'grid place-items-center p-6',
+                    )}
+                >
+                    {url && (
+                        <ErrorBoundary level="modal" resetKeys={[url, fileType, retryCount]} onReset={handleRetry}>
+                            <PreviewBody
+                                url={url}
+                                title={title}
+                                fileContent={fileContent}
+                                loading={loading}
+                                loadError={loadError}
+                                retryCount={retryCount}
+                                isImage={isImage}
+                                isHtml={isHtml}
+                                isMarkdown={isMarkdown}
+                                isCsv={isCsv}
+                                isText={isText}
+                                iframeRef={iframeRef}
+                                iframeWidth={iframeWidth}
+                                iframeHeight={iframeHeight}
+                                iframeScale={iframeScale}
+                                isInteracting={interaction !== null}
+                                onRetry={handleRetry}
+                                onImageError={handleImageError}
+                                t={t}
+                            />
+                        </ErrorBoundary>
+                    )}
                 </div>
                 {!narrow && (
-                    <div
-                        className="absolute right-0 bottom-0 size-[22px] cursor-nwse-resize touch-none after:absolute after:right-1.5 after:bottom-1.5 after:size-2.5 after:border-r-2 after:border-b-2 after:border-body/52 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
-                        role="button"
-                        tabIndex={0}
+                    <button
+                        type="button"
+                        className="absolute right-0 bottom-0 size-6 min-h-6 min-w-6 cursor-nwse-resize touch-none border-0 bg-transparent p-0 after:absolute after:right-1.5 after:bottom-1.5 after:size-2.5 after:border-r-2 after:border-b-2 after:border-body/52 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
                         aria-label={t('preview.resize')}
                         title={t('preview.resize')}
                         aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown Home End"
@@ -556,9 +686,9 @@ const GlobalPreviewModal: React.FC = () => {
                         onKeyDown={handleResizeKeyDown}
                     />
                 )}
-            </section>
-            {interaction && <div className={cn('pointer-events-auto fixed inset-0 z-10 select-none', interaction === 'move' ? 'cursor-grabbing' : 'cursor-nwse-resize')} aria-hidden="true" />}
-        </div>
+                {interaction && <div className={cn('pointer-events-auto fixed inset-0 z-[2202] select-none', interaction === 'move' ? 'cursor-grabbing' : 'cursor-nwse-resize')} aria-hidden="true" />}
+            </DialogContent>
+        </Dialog>
     );
 };
 

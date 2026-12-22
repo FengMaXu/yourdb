@@ -25,6 +25,7 @@ import type { ApplicationCommandHost, ApplicationEventFilter, EventReplay } from
 import type { TranscriptMessage } from "./facets/transcript.js";
 import { readBoundedFile } from "./bounded-read.js";
 import { ensureSampleDatabase } from "./sample-database.js";
+import { validateSqliteDatabasePath, type SqlitePathPolicy } from "./sqlite-path-policy.js";
 import type { McpPluginPort } from "./tools/mcp-plugins.js";
 import { asRecord } from "./primitives.js";
 
@@ -90,6 +91,8 @@ export class DataAgentRuntime implements ApplicationCommandHost {
   savedModelProfile?: (context: RequestContext) => Promise<Record<string, unknown>>;
   /** Where the demo database is created; without it `db.sample` is unavailable. */
   sampleDatabaseRoot?: string;
+  /** Confinement policy for SQLite database paths saved via `config.save`. */
+  sqlitePolicy?: SqlitePathPolicy;
   /** Host callback for capability controllers after config changes. */
   onConfigSaved?: (config: Record<string, unknown>, context: RequestContext) => void | Promise<void>;
   /** The host's MCP plugin supervisor; without one, plugin settings are only stored. */
@@ -280,7 +283,8 @@ export class DataAgentRuntime implements ApplicationCommandHost {
       try {
         const database = ensureSampleDatabase(this.sampleDatabaseRoot);
         await this.saveSettings({ driver: "sqlite", database }, context);
-        return { protocolVersion: ProtocolVersion, requestId: command.requestId, response: { type: "test.result", success: true, message: "已连接示例销售库", details: { database } } };
+        const details = context.host === "web" ? { database: path.basename(database) } : { database };
+        return { protocolVersion: ProtocolVersion, requestId: command.requestId, response: { type: "test.result", success: true, message: "已连接示例销售库", details } };
       } catch (error) {
         return { protocolVersion: ProtocolVersion, requestId: command.requestId, response: { type: "test.result", success: false, message: `示例库创建失败: ${error instanceof Error ? error.message : String(error)}` } };
       }
@@ -575,6 +579,13 @@ export class DataAgentRuntime implements ApplicationCommandHost {
     const next: Record<string, unknown> = { ...current, ...patch };
     if (context.host === "electron") {
       for (const field of DESKTOP_SECRET_CONFIG_FIELDS) delete next[field];
+    }
+    if (next.driver === "sqlite" && ("driver" in patch || "database" in patch) && this.sqlitePolicy) {
+      try {
+        next.database = validateSqliteDatabasePath(next.database, this.sqlitePolicy);
+      } catch (error) {
+        throw new DataAgentRuntimeError("INVALID_COMMAND", error instanceof Error ? error.message : String(error));
+      }
     }
     await this.metadata!.setConfig("ui.settings", next);
     const pythonConfig = asRecord(patch.python_runtime);

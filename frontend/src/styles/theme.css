@@ -32,7 +32,7 @@
   /* Text on paper, darkest to lightest: foreground, body-strong, body, muted-foreground, faint. */
   --body-strong: #44403c;
   --body: #57534e;
-  --faint: #a8a29e;
+  --faint: #6b6560;
   --border-strong: #d6d3d1;
   /* The off-white of rails, table heads and quiet panels. */
   --paper: #fafaf9;
@@ -55,6 +55,7 @@
   /* The ink panel: sign-in, the landing page's dark bands, code blocks. */
   --ink-panel: #1c1917;
   --ink-panel-foreground: #e7e5e4;
+  --ink-panel-muted: #a8a29e;
   --radius: 10px;
   --radius-card: 14px;
   --chart-1: #c2410c;
@@ -86,7 +87,7 @@
   --sidebar-width: 200px;
   --sidebar-rail-width: 64px;
   --thread-line: rgba(120, 53, 15, 0.14);
-  --thread-muted: #a8a29e;
+  --thread-muted: #6b6560;
   --tool-panel-width: 410px;
   --font-size-caption: 0.75rem;
   --font-size-body-sm: 0.875rem;
@@ -162,6 +163,7 @@
   --color-link-border: var(--link-border);
   --color-ink-panel: var(--ink-panel);
   --color-ink-panel-foreground: var(--ink-panel-foreground);
+  --color-ink-panel-muted: var(--ink-panel-muted);
   --color-overlay: var(--overlay);
   --color-overlay-subtle: var(--overlay-subtle);
   --color-warm-tint: var(--warm-tint);
