@@ -124,34 +124,45 @@ const EXPLORATION_DEFAULT_ROWS = 50;
 const EXPLORATION_MAX_ROWS = 200;
 
 const MAX_TYPE_LOOKUP_TABLES = 20;
+const TYPE_LOOKUP_BATCH_SIZE = 20;
+const TYPE_LOOKUP_BATCH_MAX_ROWS = 5_000;
+const SQLITE_TYPE_LOOKUP_CONCURRENCY = 4;
 
 function sqlString(value: string): string {
   return `'${value.replaceAll("'", "''")}'`;
 }
 
-/** Dialect catalog query returning (column name, declared type) rows for one table. */
-function columnTypeQuery(dialect: FanoutSchema["dialect"], table: string): string | undefined {
+/** Dialect catalog query returning (column name, declared type) rows for one SQLite table. */
+function sqliteColumnTypeQuery(table: string): string {
+  return `SELECT name, type FROM pragma_table_info(${sqlString(table)})`;
+}
+
+/** Batched dialect catalog query returning (table name, column name, declared type) rows. */
+function batchedColumnTypeQuery(dialect: FanoutSchema["dialect"], tables: readonly string[]): string | undefined {
   switch (dialect) {
-    case "sqlite":
-      return `SELECT name, type FROM pragma_table_info(${sqlString(table)})`;
     case "mysql":
-      return `SELECT column_name, column_type FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = ${sqlString(table)} ORDER BY ordinal_position`;
+      return `SELECT table_name, column_name, column_type FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name IN (${tables.map(sqlString).join(", ")}) ORDER BY table_name, ordinal_position`;
     case "postgres":
-      return `SELECT column_name, data_type FROM information_schema.columns WHERE table_name = ${sqlString(table)} AND table_schema NOT IN ('pg_catalog', 'information_schema') ORDER BY ordinal_position`;
+      return `SELECT table_name, column_name, data_type FROM information_schema.columns WHERE table_name IN (${tables.map(sqlString).join(", ")}) AND table_schema NOT IN ('pg_catalog', 'information_schema') ORDER BY table_name, ordinal_position`;
     case "snowflake":
-      return `SELECT column_name, data_type FROM information_schema.columns WHERE UPPER(table_name) = UPPER(${sqlString(table)}) ORDER BY ordinal_position`;
+      return `SELECT table_name, column_name, data_type FROM information_schema.columns WHERE UPPER(table_name) IN (${tables.map((table) => `UPPER(${sqlString(table)})`).join(", ")}) ORDER BY table_name, ordinal_position`;
     default:
       // BigQuery INFORMATION_SCHEMA must be qualified by a dataset the child does not know.
       return undefined;
   }
 }
 
+function supportsColumnTypeLookup(dialect: FanoutSchema["dialect"]): boolean {
+  return dialect === "sqlite" || dialect === "mysql" || dialect === "postgres" || dialect === "snowflake";
+}
+
 type SchemaTable = FanoutSchema["tables"][number];
 
 /**
  * Column names with declared types. Types reported by the executor are used
- * as-is; missing ones are looked up through the dialect catalog, bounded to a
- * few tables. A failed lookup keeps the names and records a note.
+ * as-is; missing ones are looked up through the dialect catalog, batched for
+ * information_schema dialects and bounded in parallel for SQLite. A failed
+ * lookup keeps the names and records a note.
  */
 async function withColumnTypes(
   sql: DelegationSqlExplorer,
@@ -160,39 +171,102 @@ async function withColumnTypes(
   idempotencyPrefix: string,
   signal?: AbortSignal,
 ): Promise<{ readonly tables: readonly unknown[]; readonly notes: readonly string[] }> {
-  const notes: string[] = [];
-  let lookups = 0;
-  const described = [];
-  for (const table of tables) {
-    let types: Readonly<Record<string, string>> | undefined = table.columnTypes;
-    const missing = table.columns.some((column) => !types?.[column]);
-    if (missing) {
-      const query = columnTypeQuery(dialect, table.name);
-      if (!query) {
-        notes.push(`${table.name}: column types are not available for dialect ${dialect}`);
-      } else if (lookups >= MAX_TYPE_LOOKUP_TABLES) {
-        notes.push(`${table.name}: column types omitted; narrow the request to fewer tables`);
-      } else {
-        lookups += 1;
+  const tableNotes = new Map<number, string>();
+  const lookedTypes = new Map<number, Record<string, string>>();
+  const lookupTargets: Array<{ readonly index: number; readonly table: SchemaTable }> = [];
+
+  for (let index = 0; index < tables.length; index += 1) {
+    const table = tables[index]!;
+    const missing = table.columns.some((column) => !table.columnTypes?.[column]);
+    if (!missing) continue;
+    if (!supportsColumnTypeLookup(dialect)) {
+      tableNotes.set(index, `${table.name}: column types are not available for dialect ${dialect}`);
+    } else if (lookupTargets.length >= MAX_TYPE_LOOKUP_TABLES) {
+      tableNotes.set(index, `${table.name}: column types omitted; narrow the request to fewer tables`);
+    } else {
+      lookupTargets.push({ index, table });
+    }
+  }
+
+  if (lookupTargets.length > 0) {
+    if (dialect === "sqlite") {
+      let cursor = 0;
+      const workerCount = Math.min(SQLITE_TYPE_LOOKUP_CONCURRENCY, lookupTargets.length);
+      const workers = Array.from({ length: workerCount }, async () => {
+        while (cursor < lookupTargets.length) {
+          if (signal?.aborted) throw new Error("QUERY_CANCELLED");
+          const target = lookupTargets[cursor]!;
+          cursor += 1;
+          try {
+            const result = await sql.run(
+              sqliteColumnTypeQuery(target.table.name),
+              1_000,
+              { idempotencyKey: `${idempotencyPrefix}:types:${target.table.name}`, ...(signal ? { signal } : {}) },
+            );
+            const looked = Object.fromEntries(
+              result.rows.flatMap((row) => typeof row[0] === "string" && typeof row[1] === "string" ? [[row[0], row[1]] as const] : []),
+            );
+            lookedTypes.set(target.index, looked);
+          } catch (error) {
+            if (signal?.aborted) throw error;
+            tableNotes.set(target.index, `${target.table.name}: column type lookup failed`);
+          }
+        }
+      });
+      await Promise.all(workers);
+    } else {
+      for (let start = 0, batchIndex = 0; start < lookupTargets.length; start += TYPE_LOOKUP_BATCH_SIZE, batchIndex += 1) {
+        const chunk = lookupTargets.slice(start, start + TYPE_LOOKUP_BATCH_SIZE);
+        const uniqueTableNames = [...new Set(chunk.map((item) => item.table.name))];
+        const query = batchedColumnTypeQuery(dialect, uniqueTableNames);
+        if (!query) continue;
+        const rowLimit = Math.min(uniqueTableNames.length * 1_000, TYPE_LOOKUP_BATCH_MAX_ROWS);
         try {
-          const result = await sql.run(query, 1_000, { idempotencyKey: `${idempotencyPrefix}:types:${table.name}`, ...(signal ? { signal } : {}) });
-          const looked = Object.fromEntries(result.rows.flatMap((row) => typeof row[0] === "string" && typeof row[1] === "string" ? [[row[0], row[1]] as const] : []));
-          types = { ...looked, ...(types ?? {}) };
+          const result = await sql.run(query, rowLimit, {
+            idempotencyKey: `${idempotencyPrefix}:types:batch:${batchIndex}`,
+            ...(signal ? { signal } : {}),
+          });
+          const byExactName = new Map<string, Record<string, string>>();
+          const byUpperName = new Map<string, Record<string, string>>();
+          for (const row of result.rows) {
+            if (typeof row[0] !== "string" || typeof row[1] !== "string" || typeof row[2] !== "string") continue;
+            const [tableName, columnName, columnType] = [row[0], row[1], row[2]];
+            const exact = byExactName.get(tableName) ?? {};
+            exact[columnName] = columnType;
+            byExactName.set(tableName, exact);
+            const upperKey = tableName.toUpperCase();
+            const upper = byUpperName.get(upperKey) ?? {};
+            upper[columnName] = columnType;
+            byUpperName.set(upperKey, upper);
+          }
+          for (const target of chunk) {
+            const matched = byExactName.get(target.table.name) ?? byUpperName.get(target.table.name.toUpperCase());
+            if (matched) lookedTypes.set(target.index, matched);
+          }
         } catch (error) {
           if (signal?.aborted) throw error;
-          notes.push(`${table.name}: column type lookup failed`);
+          for (const target of chunk) {
+            tableNotes.set(target.index, `${target.table.name}: column type lookup failed`);
+          }
         }
       }
     }
-    const columnTypes = types;
-    described.push({
+  }
+
+  const notes: string[] = [];
+  const described = tables.map((table, index) => {
+    const note = tableNotes.get(index);
+    if (note) notes.push(note);
+    const looked = lookedTypes.get(index);
+    const columnTypes = looked ? { ...looked, ...(table.columnTypes ?? {}) } : table.columnTypes;
+    return {
       name: table.name,
       columns: table.columns.map((column) => ({ name: column, ...(columnTypes?.[column] ? { type: columnTypes[column] } : {}) })),
       ...(table.primaryKey ? { primaryKey: table.primaryKey } : {}),
       ...(table.uniqueKeys ? { uniqueKeys: table.uniqueKeys } : {}),
       ...(table.foreignKeys ? { foreignKeys: table.foreignKeys } : {}),
-    });
-  }
+    };
+  });
   return { tables: described, notes };
 }
 

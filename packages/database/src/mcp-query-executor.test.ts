@@ -87,3 +87,81 @@ describe("MCP query executor connection lifecycle", () => {
     }
   }, 15_000);
 });
+
+const SCHEMA_SERVER = [
+  'import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";',
+  'import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";',
+  'const [payloadJson] = process.argv.slice(2);',
+  'const server = new McpServer({ name: "schema-fixture", version: "1.0.0" });',
+  'server.tool("get_schema", "schema", {}, async () => ({ content: [{ type: "text", text: payloadJson }] }));',
+  'await server.connect(new StdioServerTransport());',
+].join("\n");
+
+describe("MCP query executor getSchema columnTypes parsing", () => {
+  it("parses dataType, prefers non-empty type over dataType, and omits empty columnTypes", async () => {
+    const root = await mkdtemp(path.join(process.cwd(), ".tmp-mcp-schema-datatype-"));
+    const server = path.join(root, "server.mjs");
+    await writeFile(server, SCHEMA_SERVER, "utf8");
+    const payload = {
+      contractVersion: 1,
+      schema: [
+        {
+          table: "orders",
+          columns: [
+            { name: "order_id", dataType: " bigint " },
+            { name: "status", type: " varchar(32) ", dataType: "text" },
+            { name: "amount", type: "   ", dataType: "numeric" },
+            { name: "untyped", type: "", dataType: "  " },
+          ],
+          primaryKey: ["order_id"],
+        },
+        {
+          table: "names_only",
+          columns: [{ name: "a" }, { name: "b", dataType: "" }],
+        },
+        ...Array.from({ length: 23 }, (_, index) => ({
+          table: `metric_${index + 1}`,
+          columns: [
+            { name: "id", dataType: "integer" },
+            { name: "value", dataType: "double precision" },
+          ],
+        })),
+      ],
+    };
+    const executor = createMcpQueryExecutor({
+      command: process.execPath,
+      args: [server, JSON.stringify(payload)],
+      dialect: "postgres",
+      reconnectDelaysMs: [],
+    });
+    try {
+      const schema = await executor.getSchema();
+      expect(schema.dialect).toBe("postgres");
+      expect(schema.tables).toHaveLength(25);
+      expect(schema.tables[0]).toEqual({
+        name: "orders",
+        columns: ["order_id", "status", "amount", "untyped"],
+        columnTypes: {
+          order_id: "bigint",
+          status: "varchar(32)",
+          amount: "numeric",
+        },
+        primaryKey: ["order_id"],
+      });
+      expect(schema.tables[1]).toEqual({
+        name: "names_only",
+        columns: ["a", "b"],
+      });
+      expect(schema.tables[1]).not.toHaveProperty("columnTypes");
+      for (const table of schema.tables.slice(2)) {
+        expect(table.columnTypes).toEqual({
+          id: "integer",
+          value: "double precision",
+        });
+      }
+    } finally {
+      await executor.close();
+      await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    }
+  }, 15_000);
+});
