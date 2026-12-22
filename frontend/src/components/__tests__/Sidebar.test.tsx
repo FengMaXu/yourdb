@@ -153,4 +153,23 @@ describe('Sidebar simplified navigation', () => {
             expect(screen.getByRole('button', { name: '销售数据表结构' })).toBeInTheDocument();
         });
     });
+
+    it('applies an inset focus-visible outline without outline-none on the knowledge editor textarea', async () => {
+        runtimeApi.readKnowledgeViaRuntime.mockResolvedValue('# Sales Schema\n\nInitial content');
+
+        render(<SidebarHarness />);
+
+        fireEvent.click(screen.getByRole('button', { name: '知识库' }));
+        fireEvent.click(await screen.findByRole('button', { name: '销售数据表结构' }));
+        fireEvent.click(await screen.findByRole('button', { name: '编辑文件' }));
+
+        const textarea = await screen.findByRole('textbox', { name: /销售数据表结构/ });
+        expect(textarea).not.toHaveClass('outline-none');
+        expect(textarea).not.toHaveClass('focus-visible:outline-none');
+        expect(textarea).toHaveClass(
+            'focus-visible:outline-2',
+            'focus-visible:-outline-offset-2',
+            'focus-visible:outline-brand',
+        );
+    });
 });

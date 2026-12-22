@@ -114,4 +114,20 @@ describe('SettingsPanel simplified model overview and Advanced grouping', () => 
 
         expect(api.getMcpConfigViaRuntime).toHaveBeenCalledTimes(1);
     });
+
+    it('keeps a visible focus-visible outline on the read-only bundled Python executable input', async () => {
+        render(<SettingsPanel section="advanced" onOpenDatabaseSettings={vi.fn()} />);
+
+        fireEvent.click(screen.getByRole('tab', { name: '环境' }));
+        const input = await screen.findByLabelText('Python 可执行文件');
+
+        expect(input).toHaveAttribute('id', 'settings-python-executable');
+        expect(input).toHaveAttribute('readonly');
+        expect(input).toHaveClass(
+            'read-only:focus-visible:outline-2',
+            'read-only:focus-visible:outline-solid',
+            'read-only:focus-visible:outline-offset-2',
+            'read-only:focus-visible:outline-brand',
+        );
+    });
 });
