@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { DataAgentRuntime } from "@data-agent/runtime/testing";
 import { createRuntimeServer } from "./index.js";
 import { WorkspaceStore } from "@data-agent/runtime/testing";
@@ -16,6 +16,54 @@ import { join } from "node:path";
     const loggedIn = await app.inject({ method: "POST", url: "/auth/login", payload: { username: "alice", password: "secret" } });
     expect(loggedIn.statusCode).toBe(200);
     expect(loggedIn.json().token).toEqual(expect.any(String));
+    await app.close();
+  });
+
+  it("issues a valid bearer token on POST /auth/register while hashing the password once", async () => {
+    const runtime = new DataAgentRuntime();
+    const hashSpy = vi.spyOn(
+      runtime.authService as unknown as { hash: (password: string, salt: Buffer) => Promise<Buffer> },
+      "hash",
+    );
+    const app = await createRuntimeServer(runtime);
+
+    const registered = await app.inject({
+      method: "POST",
+      url: "/auth/register",
+      payload: { username: "alice", password: "secret", display_name: "Alice Admin" },
+    });
+    expect(registered.statusCode).toBe(200);
+    const payload = registered.json() as {
+      token: string;
+      expires_at: number;
+      user: { id: string; username: string; display_name: string };
+    };
+    expect(payload).toEqual({
+      token: expect.any(String),
+      expires_at: 0,
+      user: { id: expect.any(String), username: "alice", display_name: "Alice Admin" },
+    });
+    expect(hashSpy).toHaveBeenCalledTimes(1);
+
+    const status = await app.inject({
+      method: "GET",
+      url: "/auth/status",
+      headers: { authorization: `Bearer ${payload.token}` },
+    });
+    expect(status.statusCode).toBe(200);
+    expect(status.json()).toEqual({
+      authenticated: true,
+      user: payload.user,
+      registration_open: false,
+    });
+
+    const probe = await app.inject({
+      method: "POST",
+      url: "/api/runtime/command",
+      headers: { authorization: `Bearer ${payload.token}` },
+      payload: { protocolVersion: 1, requestId: "req-auth", command: { type: "runtime.probe" } },
+    });
+    expect(probe.statusCode).toBe(200);
     await app.close();
   });
 
