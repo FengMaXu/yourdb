@@ -78,4 +78,40 @@ describe('SettingsPanel simplified model overview and Advanced grouping', () => 
         fireEvent.click(mcpTab);
         expect(await screen.findByText('暂无 MCP 服务器配置')).toBeInTheDocument();
     });
+
+    it('preserves unsaved MCP server drafts across Advanced tab switches (MCP -> Skills -> MCP and MCP -> Environment -> MCP)', async () => {
+        render(<SettingsPanel section="advanced" onOpenDatabaseSettings={vi.fn()} />);
+
+        const mcpTab = screen.getByRole('tab', { name: 'MCP' });
+        const envTab = screen.getByRole('tab', { name: '环境' });
+        const skillsTab = screen.getByRole('tab', { name: 'Skills' });
+
+        // Wait for initial MCP load, then add a new server draft and type a name.
+        expect(await screen.findByText('暂无 MCP 服务器配置')).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: '添加' }));
+
+        const nameInput = await screen.findByPlaceholderText('my-server');
+        fireEvent.change(nameInput, { target: { value: 'draft-analytics-mcp' } });
+        expect(nameInput).toHaveValue('draft-analytics-mcp');
+
+        // Round-trip: MCP -> Skills -> MCP retains the unsaved server draft without refetching.
+        fireEvent.click(skillsTab);
+        expect(await screen.findByText('sql-analysis')).toBeInTheDocument();
+
+        fireEvent.click(mcpTab);
+        const retainedAfterSkills = await screen.findByPlaceholderText('my-server');
+        expect(retainedAfterSkills).toHaveValue('draft-analytics-mcp');
+        expect(retainedAfterSkills).toBeVisible();
+
+        // Round-trip: MCP -> Environment -> MCP also retains the unsaved server draft.
+        fireEvent.click(envTab);
+        expect(await screen.findByText('Python 环境')).toBeInTheDocument();
+
+        fireEvent.click(mcpTab);
+        const retainedAfterEnv = await screen.findByPlaceholderText('my-server');
+        expect(retainedAfterEnv).toHaveValue('draft-analytics-mcp');
+        expect(retainedAfterEnv).toBeVisible();
+
+        expect(api.getMcpConfigViaRuntime).toHaveBeenCalledTimes(1);
+    });
 });

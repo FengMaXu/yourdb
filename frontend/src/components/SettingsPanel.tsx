@@ -801,9 +801,20 @@ const SettingsPanel: React.FC<SettingsPanelProps> = ({ section, onOpenDatabaseSe
                             </TabsList>
                         </Tabs>
 
-                        {advancedTab === 'mcp' && (
-                            <PluginsPanel tab="MCP" embedded onOpenDatabaseSettings={onOpenDatabaseSettings} />
-                        )}
+                        {/* Keep a single PluginsPanel instance mounted while in Advanced settings so unsaved MCP drafts and Skills filters survive tab switches. */}
+                        <div
+                            className={cn(
+                                'min-h-0 flex-1 flex-col',
+                                advancedTab === 'environment' ? 'hidden' : 'flex',
+                            )}
+                            hidden={advancedTab === 'environment'}
+                        >
+                            <PluginsPanel
+                                tab={advancedTab === 'skills' ? 'Skills' : 'MCP'}
+                                embedded
+                                onOpenDatabaseSettings={onOpenDatabaseSettings}
+                            />
+                        </div>
 
                         {advancedTab === 'environment' && (
                             <div className={cn(UI.stack, UI.enter, 'w-full max-w-[640px] pt-1')}>
@@ -840,10 +851,6 @@ const SettingsPanel: React.FC<SettingsPanelProps> = ({ section, onOpenDatabaseSe
                                     </div>
                                 </section>
                             </div>
-                        )}
-
-                        {advancedTab === 'skills' && (
-                            <PluginsPanel tab="Skills" embedded />
                         )}
                     </div>
                 )}
