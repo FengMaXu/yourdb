@@ -444,6 +444,8 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
     const prevSetupDoneRef = useRef(setupDone);
     const initialSessionStateRef = useRef<RuntimeSessionState | null>(initialSessionState);
     initialSessionStateRef.current = initialSessionState;
+    const appliedInitialStateRef = useRef<RuntimeSessionState | null>(null);
+    const applyServerSessionStateRef = useRef<(sessionId: string, state: RuntimeSessionState, replaceMessages: boolean) => void>(() => undefined);
 
     // Focus the composer as soon as onboarding finishes and unlocks the chat input.
     useEffect(() => {
@@ -528,6 +530,8 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
      * shown either way. Nothing happens once `superseded` says the view moved on or a stream is
      * already followed.
      */
+    applyServerSessionStateRef.current = applyServerSessionState;
+
     const resumeServerRun = (sessionId: string, superseded: () => boolean) => {
         void getSessionRunStateViaRuntime(sessionId).then(async (runState) => {
             if (superseded() || currentSessionIdRef.current !== sessionId || streamHandleRef.current) return;
@@ -568,12 +572,21 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
         let superseded = false;
         const initial = initialSessionStateRef.current;
         if (initial) {
+            appliedInitialStateRef.current = initial;
             applyServerSessionState(sessionId, initial, false);
         } else {
+            appliedInitialStateRef.current = null;
             resumeServerRun(sessionId, () => superseded);
         }
         return () => { superseded = true; };
     }, [currentSession.id, replaceWithSnapshot]);
+
+    useEffect(() => {
+        if (!initialSessionState || appliedInitialStateRef.current === initialSessionState) return;
+        if (currentSessionIdRef.current !== currentSession.id || streamHandleRef.current) return;
+        appliedInitialStateRef.current = initialSessionState;
+        applyServerSessionStateRef.current(currentSession.id, initialSessionState, true);
+    }, [currentSession.id, initialSessionState]);
 
     // A run this view did not follow (a phone through a message channel, another window) began or
     // ended in the open session: follow it as on opening the session, or load what it committed.

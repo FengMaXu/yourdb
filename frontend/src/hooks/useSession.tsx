@@ -134,6 +134,7 @@ export function SessionProvider({
     const titleSaveRequestedRef = useRef<Set<string>>(new Set());
     const sessionNamesRef = useRef<Record<string, string>>({});
     const switchRequestSeqRef = useRef(0);
+    const pendingLoadSessionIdRef = useRef<string | null>(null);
 
     const showErrorToast = useCallback((prefix: string, error: unknown) => {
         const detail = getErrorMessage(error, '');
@@ -223,6 +224,8 @@ export function SessionProvider({
                 setTasks(loadedTasks);
                 setFoundNoTasks(loadedTasks.length === 0);
                 setSessions(loadedSessions);
+                switchRequestSeqRef.current += 1;
+                pendingLoadSessionIdRef.current = null;
                 selectionSeqRef.current += 1;
                 currentTaskIdRef.current = selectedTask?.id || '';
                 currentSessionIdRef.current = selectedSession?.id || '';
@@ -324,6 +327,8 @@ export function SessionProvider({
     );
 
     const setSelection = useCallback((taskId: string, sessionId: string): number => {
+        switchRequestSeqRef.current += 1;
+        pendingLoadSessionIdRef.current = null;
         selectionSeqRef.current += 1;
         currentTaskIdRef.current = taskId;
         currentSessionIdRef.current = sessionId;
@@ -401,36 +406,60 @@ export function SessionProvider({
     }, [createTask, foundNoTasks]);
 
 
+    const loadUncachedSession = useCallback((
+        sessionId: string,
+        options: { selectOnLoad: boolean },
+    ) => {
+        const requestSeq = ++switchRequestSeqRef.current;
+        pendingLoadSessionIdRef.current = sessionId;
+        void getSessionStateViaRuntime(sessionId).then((sessionState) => {
+            if (switchRequestSeqRef.current !== requestSeq) return;
+            pendingLoadSessionIdRef.current = null;
+            if (!sessionsRef.current.some((item) => item.id === sessionId)) return;
+            const normalizedMessages = normalizeTranscriptMessages(sessionState.messages);
+            setTranscriptsBySession((prev) => setCachedTranscript(
+                prev,
+                sessionId,
+                normalizedMessages,
+                sessionId,
+                transcriptCacheLimit,
+            ));
+            setInitialSessionState({
+                sessionId,
+                state: { ...sessionState, messages: normalizedMessages },
+            });
+            if (options.selectOnLoad) {
+                selectSession(sessionId);
+            }
+        }).catch((error: unknown) => {
+            if (switchRequestSeqRef.current !== requestSeq) return;
+            pendingLoadSessionIdRef.current = null;
+            console.warn('Failed to load session:', error);
+            showErrorToast(t('session.switchFailed'), error);
+        });
+    }, [selectSession, showErrorToast, t, transcriptCacheLimit]);
+
+    const activateAutoSwitchedSession = useCallback((nextSession: Session): number => {
+        const expectedSelectionSeq = setSelection(nextSession.taskId, nextSession.id);
+        warmSession(nextSession.id);
+        if (!transcriptsBySession.has(nextSession.id)) {
+            loadUncachedSession(nextSession.id, { selectOnLoad: false });
+        } else {
+            setTranscriptsBySession((prev) => touchCachedTranscript(prev, nextSession.id, nextSession.id, transcriptCacheLimit));
+        }
+        return expectedSelectionSeq;
+    }, [loadUncachedSession, setSelection, transcriptCacheLimit, transcriptsBySession, warmSession]);
+
     const switchSession = useCallback((sessionId: string) => {
         if (!sessions.some((session) => session.id === sessionId)) return;
-        const switchSeq = ++switchRequestSeqRef.current;
         if (!transcriptsBySession.has(sessionId)) {
-            void getSessionStateViaRuntime(sessionId).then((sessionState) => {
-                const normalizedMessages = normalizeTranscriptMessages(sessionState.messages);
-                const activeId = switchRequestSeqRef.current === switchSeq ? sessionId : currentSessionIdRef.current;
-                setTranscriptsBySession((prev) => setCachedTranscript(
-                    prev,
-                    sessionId,
-                    normalizedMessages,
-                    activeId,
-                    transcriptCacheLimit,
-                ));
-                if (switchRequestSeqRef.current !== switchSeq) return;
-                setInitialSessionState({
-                    sessionId,
-                    state: { ...sessionState, messages: normalizedMessages },
-                });
-                selectSession(sessionId);
-            }).catch((error: unknown) => {
-                console.warn('Failed to load session:', error);
-                showErrorToast(t('session.switchFailed'), error);
-            });
+            loadUncachedSession(sessionId, { selectOnLoad: true });
             return;
         }
         setTranscriptsBySession((prev) => touchCachedTranscript(prev, sessionId, sessionId, transcriptCacheLimit));
         setInitialSessionState(null);
         selectSession(sessionId);
-    }, [selectSession, sessions, showErrorToast, t, transcriptCacheLimit, transcriptsBySession]);
+    }, [loadUncachedSession, selectSession, sessions, transcriptCacheLimit, transcriptsBySession]);
 
     const switchTask = useCallback((taskId: string) => {
         if (!tasks.some((task) => task.id === taskId)) return;
@@ -453,6 +482,10 @@ export function SessionProvider({
         const wasCurrentSession = sessionId === previousSessionId;
 
         const nextSessions = sessions.filter((session) => session.id !== sessionId);
+        if (pendingLoadSessionIdRef.current === sessionId) {
+            switchRequestSeqRef.current += 1;
+            pendingLoadSessionIdRef.current = null;
+        }
         setSessions((prev) => prev.filter((session) => session.id !== sessionId));
         setTranscriptsBySession((prev) => deleteCachedTranscripts(prev, [sessionId]));
         setAttachedFilesBySession((prev) => {
@@ -466,25 +499,7 @@ export function SessionProvider({
             const next = nextSessions.find((session) => session.taskId === target.taskId);
             setInitialSessionState(null);
             if (next) {
-                expectedSelectionSeq = setSelection(next.taskId, next.id);
-                warmSession(next.id);
-                if (!transcriptsBySession.has(next.id)) {
-                    void getSessionStateViaRuntime(next.id).then((sessionState) => {
-                        const normalizedMessages = normalizeTranscriptMessages(sessionState.messages);
-                        setTranscriptsBySession((prev) => setCachedTranscript(
-                            prev,
-                            next.id,
-                            normalizedMessages,
-                            currentSessionIdRef.current,
-                            transcriptCacheLimit,
-                        ));
-                    }).catch((error: unknown) => {
-                        console.warn('Failed to load session:', error);
-                        showErrorToast(t('session.switchFailed'), error);
-                    });
-                } else {
-                    setTranscriptsBySession((prev) => touchCachedTranscript(prev, next.id, next.id, transcriptCacheLimit));
-                }
+                expectedSelectionSeq = activateAutoSwitchedSession(next);
             } else {
                 expectedSelectionSeq = setSelection(previousTaskId, '');
             }
@@ -518,7 +533,7 @@ export function SessionProvider({
             }
             showErrorToast(t('session.deleteFailed'), error);
         });
-    }, [attachedFilesBySession, sessions, setSelection, showErrorToast, t, transcriptCacheLimit, transcriptsBySession, warmSession]);
+    }, [activateAutoSwitchedSession, attachedFilesBySession, sessions, setSelection, showErrorToast, t, transcriptCacheLimit, transcriptsBySession]);
 
     const deleteTask = useCallback((taskId: string) => {
         const targetTaskIndex = tasks.findIndex((task) => task.id === taskId);
@@ -549,6 +564,10 @@ export function SessionProvider({
 
         const nextTasks = tasks.filter((task) => task.id !== taskId);
         const nextSessions = sessions.filter((session) => session.taskId !== taskId);
+        if (pendingLoadSessionIdRef.current && removedSessionIds.has(pendingLoadSessionIdRef.current)) {
+            switchRequestSeqRef.current += 1;
+            pendingLoadSessionIdRef.current = null;
+        }
         setTasks((prev) => prev.filter((task) => task.id !== taskId));
         setSessions((prev) => prev.filter((session) => session.taskId !== taskId));
         setTranscriptsBySession((prev) => deleteCachedTranscripts(prev, removedSessionIds));
@@ -568,8 +587,11 @@ export function SessionProvider({
             setInitialSessionState(null);
             const nextTask = nextTasks[0] || null;
             const nextSession = nextTask ? nextSessions.find((session) => session.taskId === nextTask.id) || null : null;
-            expectedSelectionSeq = setSelection(nextTask?.id || '', nextSession?.id || '');
-            if (nextSession) warmSession(nextSession.id);
+            if (nextSession) {
+                expectedSelectionSeq = activateAutoSwitchedSession(nextSession);
+            } else {
+                expectedSelectionSeq = setSelection(nextTask?.id || '', '');
+            }
         }
         void deleteTaskViaRuntime(taskId).catch((error: unknown) => {
             console.warn('Failed to delete task:', error);
@@ -619,7 +641,7 @@ export function SessionProvider({
             }
             showErrorToast(t('task.deleteFailed'), error);
         });
-    }, [attachedFilesBySession, sessions, setSelection, showErrorToast, t, tasks, transcriptCacheLimit, transcriptsBySession, warmSession]);
+    }, [activateAutoSwitchedSession, attachedFilesBySession, sessions, setSelection, showErrorToast, t, tasks, transcriptCacheLimit, transcriptsBySession]);
 
     const updateTaskName = useCallback((taskId: string, name: string) => {
         const previousName = tasksRef.current.find((task) => task.id === taskId)?.name;
