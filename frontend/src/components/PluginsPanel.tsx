@@ -15,7 +15,7 @@ import McpSettings from './plugins/McpSettings';
 import { McpIconTile, McpStatus, REDUCED_MOTION } from './plugins/parts';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { cn } from '@/lib/utils';
 import { getErrorMessage } from '../utils/errors';
 
@@ -32,13 +32,25 @@ interface PluginsPanelProps {
 }
 
 /** The installed / settings switch above each pane: text tabs over a hairline, the current one underlined in ink. */
-function PaneTabs({ label, value, onChange, items }: { label: string; value: string; onChange: (value: string) => void; items: Array<{ value: string; label: string }> }) {
+function PaneTabs({
+    label,
+    value,
+    onChange,
+    items,
+    children,
+}: {
+    label: string;
+    value: string;
+    onChange: (value: string) => void;
+    items: Array<{ value: string; label: string }>;
+    children?: React.ReactNode;
+}) {
     return (
-        <Tabs value={value} onValueChange={(next) => onChange(String(next))} className="mb-5 gap-0">
+        <Tabs value={value} onValueChange={(next) => onChange(String(next))} className="flex min-h-0 flex-1 flex-col gap-0">
             <TabsList
                 variant="line"
                 aria-label={label}
-                className="h-auto w-full flex-wrap justify-start gap-x-3 gap-y-3 rounded-none min-[721px]:gap-x-7 border-b border-border p-0"
+                className="mb-5 h-auto w-full flex-wrap justify-start gap-x-3 gap-y-3 rounded-none min-[721px]:gap-x-7 border-b border-border p-0"
             >
                 {items.map((item) => (
                     <TabsTrigger
@@ -50,6 +62,7 @@ function PaneTabs({ label, value, onChange, items }: { label: string; value: str
                     </TabsTrigger>
                 ))}
             </TabsList>
+            {children}
         </Tabs>
     );
 }
@@ -403,9 +416,12 @@ const PluginsPanel: React.FC<PluginsPanelProps> = ({ tab, onOpenDatabaseSettings
         <>
                 {/* MCP */}
                 {tab === 'MCP' && (
-                    <div className="flex min-h-0 flex-1 flex-col">
-                        <PaneTabs label={t('plugins.mcp')} value={mcpTab} onChange={(next) => setMcpTab(next as 'installed' | 'settings')} items={[{ value: 'installed', label: t('plugins.installed') }, { value: 'settings', label: t('plugins.settings') }]} />
-
+                    <PaneTabs
+                        label={t('plugins.mcp')}
+                        value={mcpTab}
+                        onChange={(next) => setMcpTab(next as 'installed' | 'settings')}
+                        items={[{ value: 'installed', label: t('plugins.installed') }, { value: 'settings', label: t('plugins.settings') }]}
+                    >
                         <div className="mb-6 flex flex-wrap items-start justify-between gap-3 min-[721px]:flex-nowrap min-[721px]:items-center min-[721px]:gap-4">
                             <p className="m-0 max-w-[64ch] text-sm leading-relaxed text-muted-foreground">{t('plugins.mcpDesc')}</p>
                             <div className="flex gap-1">
@@ -436,7 +452,7 @@ const PluginsPanel: React.FC<PluginsPanelProps> = ({ tab, onOpenDatabaseSettings
                             </div>
                         )}
 
-                        {mcpTab === 'installed' && (
+                        <TabsContent value="installed" className="flex min-h-0 flex-1 flex-col">
                             <ul className={cn('m-0 grid list-none gap-2.5 p-0', REDUCED_MOTION)}>
                                 {displayedMcpServers.length === 0 && (
                                     <li role="status" className="mt-16 text-center text-sm text-muted-foreground">{t('plugins.noServers')}</li>
@@ -493,9 +509,9 @@ const PluginsPanel: React.FC<PluginsPanelProps> = ({ tab, onOpenDatabaseSettings
                                     );
                                 })}
                             </ul>
-                        )}
+                        </TabsContent>
 
-                        {mcpTab === 'settings' && (
+                        <TabsContent value="settings" className="flex min-h-0 flex-1 flex-col">
                             <McpSettings
                                 servers={mcpConfig.servers}
                                 selected={selectedMcpServer}
@@ -517,8 +533,8 @@ const PluginsPanel: React.FC<PluginsPanelProps> = ({ tab, onOpenDatabaseSettings
                                 allowedStdioCommands={allowedStdioCommands}
                                 t={t}
                             />
-                        )}
-                    </div>
+                        </TabsContent>
+                    </PaneTabs>
                 )}
 
                 {/* Skills */}

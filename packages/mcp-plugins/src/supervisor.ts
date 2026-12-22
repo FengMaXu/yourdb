@@ -3,7 +3,24 @@ import { StdioClientTransport, getDefaultEnvironment } from "@modelcontextprotoc
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { SSEClientTransport } from "@modelcontextprotocol/sdk/client/sse.js";
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
-import { configView, connectionsOf, mergeSavedConfig, readStoredConfig, validateStdioConnectionSpec, withPresets, type McpTransportPolicy, type StoredMcpConfig } from "./config.js";
+import {
+  assertOutboundUrlSyntaxAndLiteralAllowed,
+  createValidatedFetch,
+  resolveWebHostOutboundPolicy,
+  validateOutboundUrl,
+  type OutboundTargetPolicy,
+} from "@data-agent/database";
+import {
+  configView,
+  connectionsOf,
+  mergeSavedConfig,
+  missingFields,
+  readStoredConfig,
+  validateStdioConnectionSpec,
+  withPresets,
+  type McpTransportPolicy,
+  type StoredMcpConfig,
+} from "./config.js";
 import { DEFAULT_MCP_PRESETS, type McpConnectionSpec, type McpHostServer, type McpPreset } from "./presets.js";
 
 /** One tool of a connected plugin, under a name unique across plugins. */
@@ -44,6 +61,8 @@ export interface McpPluginSupervisorOptions {
   readonly retryAfterMs?: number;
   /** Longest tool result passed on to the model. */
   readonly maxResultChars?: number;
+  /** Operator-configured outbound network target policy. Defaults to strict Web Host policy. */
+  readonly outboundPolicy?: OutboundTargetPolicy;
   /** Tests replace the transports. */
   readonly createTransport?: (spec: McpConnectionSpec) => Transport;
 }
@@ -70,8 +89,13 @@ export function defaultTransport(spec: McpConnectionSpec, policy?: McpTransportP
     validateStdioConnectionSpec(spec, policy);
     return new StdioClientTransport({ command: spec.command, args: [...spec.args], env: { ...getDefaultEnvironment(), ...spec.env }, stderr: "ignore" });
   }
+  const outboundPolicy = policy?.outboundPolicy ?? resolveWebHostOutboundPolicy();
+  const url = assertOutboundUrlSyntaxAndLiteralAllowed(spec.url, outboundPolicy);
   const requestInit = { headers: { ...spec.headers } };
-  return spec.transport === "sse" ? new SSEClientTransport(new URL(spec.url), { requestInit }) : new StreamableHTTPClientTransport(new URL(spec.url), { requestInit });
+  const validatedFetch = createValidatedFetch(outboundPolicy);
+  return spec.transport === "sse"
+    ? new SSEClientTransport(url, { requestInit, fetch: validatedFetch })
+    : new StreamableHTTPClientTransport(url, { requestInit, fetch: validatedFetch });
 }
 
 function message(error: unknown): string {
@@ -134,9 +158,11 @@ export function createMcpPluginSupervisor(options: McpPluginSupervisorOptions) {
   const callTimeoutMs = options.callTimeoutMs ?? 60_000;
   const maxResultChars = options.maxResultChars ?? 20_000;
   const retryAfterMs = options.retryAfterMs ?? 60_000;
+  const outboundPolicy = options.outboundPolicy ?? resolveWebHostOutboundPolicy();
   const policy: McpTransportPolicy = {
     ...(options.allowCustomStdio !== undefined ? { allowCustomStdio: options.allowCustomStdio } : {}),
     ...(options.allowedStdioCommands !== undefined ? { allowedStdioCommands: options.allowedStdioCommands } : {}),
+    outboundPolicy,
   };
   const hostServers = options.hostServers ?? [];
   const connections = new Map<string, Connection>();
@@ -230,22 +256,33 @@ export function createMcpPluginSupervisor(options: McpPluginSupervisorOptions) {
     await connection.client?.close().catch(() => undefined);
   };
 
-  const connect = async (connection: Connection) => {
-    if (closed || connection.closed) return;
+  const connect = async (connection: Connection, planVersion: number) => {
+    const isStale = () => closed || connection.closed || planVersion !== configVersion;
+    if (isStale()) return;
     const client = new Client({ name: "yourdb", version: "0.1.0" });
     inFlightClients.add(client);
     const deadline = Date.now() + connectTimeoutMs;
     try {
+      if (connection.spec.transport !== "stdio") {
+        await withTimeout(validateOutboundUrl(connection.spec.url, outboundPolicy), deadline - Date.now(), "连接", connectTimeoutMs, closeController.signal);
+        if (isStale()) {
+          if (connections.get(connection.id) === connection && !connection.client) connections.delete(connection.id);
+          await client.close().catch(() => undefined);
+          return;
+        }
+      }
       const transport = options.createTransport
         ? options.createTransport(connection.spec)
-        : defaultTransport(connection.spec, connection.isPreset ? undefined : policy);
+        : defaultTransport(connection.spec, connection.isPreset ? { outboundPolicy } : policy);
       await withTimeout(client.connect(transport), deadline - Date.now(), "连接", connectTimeoutMs, closeController.signal);
-      if (closed || connection.closed) {
+      if (isStale()) {
+        if (connections.get(connection.id) === connection && !connection.client) connections.delete(connection.id);
         await client.close().catch(() => undefined);
         return;
       }
       const listed = await withTimeout(client.listTools(), deadline - Date.now(), "读取工具列表", connectTimeoutMs, closeController.signal);
-      if (closed || connection.closed) {
+      if (isStale()) {
+        if (connections.get(connection.id) === connection && !connection.client) connections.delete(connection.id);
         await client.close().catch(() => undefined);
         return;
       }
@@ -290,7 +327,10 @@ export function createMcpPluginSupervisor(options: McpPluginSupervisorOptions) {
       }));
     } catch (error) {
       await client.close().catch(() => undefined);
-      if (closed || connection.closed) return;
+      if (isStale()) {
+        if (connections.get(connection.id) === connection && !connection.client) connections.delete(connection.id);
+        return;
+      }
       connection.client = undefined;
       connection.tools = [];
       connection.error = message(error);
@@ -330,7 +370,7 @@ export function createMcpPluginSupervisor(options: McpPluginSupervisorOptions) {
         if (!force && existing?.failedAt !== undefined && Date.now() - existing.failedAt < retryAfterMs) continue;
         const connection: Connection = existing ?? { ...wanted, tools: [], closed: false };
         connections.set(id, connection);
-        pending.push(connect(connection));
+        pending.push(connect(connection, planVersion));
       }
       await Promise.all(pending);
     });
@@ -445,6 +485,28 @@ export function createMcpPluginSupervisor(options: McpPluginSupervisorOptions) {
         : undefined;
       if (reserved) throw new Error(`MCP_CONFIG_INVALID: 名称 "${reserved.name}" 已被预装插件使用`);
       const merged = mergeSavedConfig(readStoredConfig(await options.readConfig()), incoming, presets, policy);
+      for (const server of merged.servers) {
+        const preset = presets.find((item) => item.id === server.preset);
+        if (preset) {
+          if (server.enabled && missingFields(server, preset).length === 0) {
+            for (const spec of connectionsOf(server, presets, policy)) {
+              if (spec.transport !== "stdio") {
+                try {
+                  await validateOutboundUrl(spec.url, outboundPolicy);
+                } catch (error) {
+                  throw new Error(`MCP_CONFIG_INVALID: ${server.name} URL 不可用（${message(error)}）`);
+                }
+              }
+            }
+          }
+        } else if (server.transport && server.transport !== "stdio" && server.url?.trim()) {
+          try {
+            await validateOutboundUrl(server.url.trim(), outboundPolicy);
+          } catch (error) {
+            throw new Error(`MCP_CONFIG_INVALID: ${server.name} URL 不可用（${message(error)}）`);
+          }
+        }
+      }
       await options.writeConfig(merged);
       configVersion += 1;
       if (!closed) {
@@ -502,8 +564,10 @@ export function createMcpPluginSupervisor(options: McpPluginSupervisorOptions) {
           return { ok: false, message: problem.replace(/^(?:MCP_PLUGIN_INCOMPLETE|MCP_CONFIG_INVALID): /, "") };
         }
         await reconcilePlugin(name, plan.desiredByPlugin.get(name) ?? [], true, plan.version);
-        if (!closed && plan.version !== configVersion) continue;
+        if (closed) return { ok: false, message: "插件服务已关闭" };
+        if (plan.version !== configVersion) continue;
         const owned = pluginConnections(name);
+        if (owned.length === 0) return { ok: false, message: "未连接" };
         const failed = owned.filter((connection) => !connection.client);
         if (failed.length > 0) return { ok: false, message: failed.map((connection) => `${connection.spec.id}: ${connection.error ?? "未连接"}`).join("；") };
         return { ok: true, message: `已连接，共 ${owned.reduce((sum, connection) => sum + connection.tools.length, 0)} 个工具` };

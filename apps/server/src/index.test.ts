@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createDataAgentApplication } from "@data-agent/runtime";
 import { DataAgentRuntime, WorkspaceStore } from "@data-agent/runtime/testing";
 import { createRuntimeServer } from "./index.js";
@@ -17,6 +17,54 @@ import { join } from "node:path";
     const loggedIn = await app.inject({ method: "POST", url: "/auth/login", payload: { username: "alice", password: "secret" } });
     expect(loggedIn.statusCode).toBe(200);
     expect(loggedIn.json().token).toEqual(expect.any(String));
+    await app.close();
+  });
+
+  it("issues a valid bearer token on POST /auth/register while hashing the password once", async () => {
+    const runtime = new DataAgentRuntime();
+    const hashSpy = vi.spyOn(
+      runtime.authService as unknown as { hash: (password: string, salt: Buffer) => Promise<Buffer> },
+      "hash",
+    );
+    const app = await createRuntimeServer(runtime);
+
+    const registered = await app.inject({
+      method: "POST",
+      url: "/auth/register",
+      payload: { username: "alice", password: "secret", display_name: "Alice Admin" },
+    });
+    expect(registered.statusCode).toBe(200);
+    const payload = registered.json() as {
+      token: string;
+      expires_at: number;
+      user: { id: string; username: string; display_name: string };
+    };
+    expect(payload).toEqual({
+      token: expect.any(String),
+      expires_at: 0,
+      user: { id: expect.any(String), username: "alice", display_name: "Alice Admin" },
+    });
+    expect(hashSpy).toHaveBeenCalledTimes(1);
+
+    const status = await app.inject({
+      method: "GET",
+      url: "/auth/status",
+      headers: { authorization: `Bearer ${payload.token}` },
+    });
+    expect(status.statusCode).toBe(200);
+    expect(status.json()).toEqual({
+      authenticated: true,
+      user: payload.user,
+      registration_open: false,
+    });
+
+    const probe = await app.inject({
+      method: "POST",
+      url: "/api/runtime/command",
+      headers: { authorization: `Bearer ${payload.token}` },
+      payload: { protocolVersion: 1, requestId: "req-auth", command: { type: "runtime.probe" } },
+    });
+    expect(probe.statusCode).toBe(200);
     await app.close();
   });
 
@@ -130,8 +178,66 @@ import { join } from "node:path";
 
     expect(response.statusCode).toBe(200);
     expect(response.headers["content-type"]).toBe("image/png");
+    expect(response.headers["x-content-type-options"]).toBe("nosniff");
+    expect(response.headers["content-disposition"]).toBeUndefined();
     expect(response.rawPayload).toEqual(png);
     await app.close(); await rm(root, { recursive: true, force: true });
+  });
+
+  it("isolates workspace .html, .htm, .svg, and unrecognized downloads with security headers", async () => {
+    const root = await mkdtemp(join(tmpdir(), "data-agent-server-xss-headers-"));
+    await writeFile(join(root, "report.html"), "<!doctype html><script>alert(1)</script>");
+    await writeFile(join(root, "legacy.htm"), "<html><body>hi</body></html>");
+    await writeFile(join(root, "chart.svg"), "<svg xmlns='http://www.w3.org/2000/svg'><rect width='10' height='10'/></svg>");
+    await writeFile(join(root, "销售图表.svg"), "<svg xmlns='http://www.w3.org/2000/svg'/>");
+    await writeFile(join(root, "payload.xhtml"), "<html xmlns='http://www.w3.org/1999/xhtml'/>");
+    const app = await createRuntimeServer(new DataAgentRuntime(), { ...trustedWebContext, workspace: new WorkspaceStore(root) });
+
+    for (const [file, expectedType] of [
+      ["report.html", "text/html"],
+      ["legacy.htm", "text/html"],
+      ["chart.svg", "image/svg+xml"],
+      ["payload.xhtml", "application/octet-stream"],
+    ] as const) {
+      const response = await app.inject({ method: "GET", url: `/api/workspace/download?path=${encodeURIComponent(file)}` });
+      expect(response.statusCode).toBe(200);
+      expect(String(response.headers["content-type"] ?? "")).toContain(expectedType);
+      expect(response.headers["x-content-type-options"]).toBe("nosniff");
+      expect(String(response.headers["content-disposition"] ?? "")).toBe(`attachment; filename="${file}"`);
+      expect(String(response.headers["content-security-policy"] ?? "")).toMatch(/\bsandbox\b/);
+      expect(String(response.headers["content-security-policy"] ?? "")).toContain("default-src 'none'");
+    }
+
+    const unicodeRes = await app.inject({ method: "GET", url: `/api/workspace/download?path=${encodeURIComponent("销售图表.svg")}` });
+    expect(unicodeRes.statusCode).toBe(200);
+    expect(unicodeRes.headers["x-content-type-options"]).toBe("nosniff");
+    expect(String(unicodeRes.headers["content-disposition"] ?? "")).toContain('attachment; filename="download.svg"');
+    expect(String(unicodeRes.headers["content-disposition"] ?? "")).toContain("filename*=UTF-8''");
+
+    await app.close(); await rm(root, { recursive: true, force: true });
+  });
+
+  it("sanitizes quotes and CR/LF from Content-Disposition filenames", async () => {
+    const app = await createRuntimeServer(new DataAgentRuntime(), {
+      ...trustedWebContext,
+      workspace: {
+        assertAccess: () => undefined,
+        readBytesWithRootFallback: async () => new TextEncoder().encode("<html></html>"),
+        scoped: async function () { return this; },
+        upload: async () => ({ size: 0 }),
+      },
+    });
+
+    const response = await app.inject({
+      method: "GET",
+      url: `/api/workspace/download?path=${encodeURIComponent('bad"\r\nX-Injected: 1;.html')}`,
+    });
+
+    expect(response.statusCode).toBe(200);
+    const cd = String(response.headers["content-disposition"] ?? "");
+    expect(cd).toMatch(/^attachment; filename="[^"\r\n;]+"$/);
+    expect(response.headers["x-injected"]).toBeUndefined();
+    await app.close();
   });
 
   it("authorizes every session-scoped command before Runtime dispatch", async () => {

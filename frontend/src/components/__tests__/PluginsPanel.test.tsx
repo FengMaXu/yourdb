@@ -114,6 +114,91 @@ describe('PluginsPanel MCP presets', () => {
         expect(saved.servers[0]).toMatchObject({ name: 'qcc', field_values: { apiKey: 'k-1', groups: ['company', 'risk'] } });
     });
 
+    it('links Installed and Settings tabs to matching tabpanels via aria-controls and aria-labelledby', async () => {
+        render(<PluginsPanel tab="MCP" />);
+        await screen.findByText('企查查');
+
+        const [installedTab, settingsTab] = screen.getAllByRole('tab');
+        expect(installedTab).toHaveAttribute('aria-selected', 'true');
+        const installedPanel = screen.getByRole('tabpanel');
+        expect(installedTab).toHaveAttribute('aria-controls', installedPanel.id);
+        expect(document.getElementById(installedTab!.getAttribute('aria-controls')!)).toBe(installedPanel);
+        expect(installedPanel).toHaveAttribute('aria-labelledby', installedTab!.id);
+
+        fireEvent.click(settingsTab!);
+        expect(settingsTab).toHaveAttribute('aria-selected', 'true');
+        const settingsPanel = screen.getByRole('tabpanel');
+        expect(settingsTab).toHaveAttribute('aria-controls', settingsPanel.id);
+        expect(document.getElementById(settingsTab!.getAttribute('aria-controls')!)).toBe(settingsPanel);
+        expect(settingsPanel).toHaveAttribute('aria-labelledby', settingsTab!.id);
+    });
+
+    it('preserves unsaved drafts in MCP settings when switching between Settings and Installed tabs', async () => {
+        render(<PluginsPanel tab="MCP" />);
+        await screen.findByText('企查查');
+
+        const [installedTab, settingsTab] = screen.getAllByRole('tab');
+        fireEvent.click(settingsTab!);
+        fireEvent.click(await screen.findByRole('button', { name: /mine/ }));
+
+        // Edit server name and add a structured header without saving.
+        const nameInput = screen.getByLabelText(/名称|Name/) as HTMLInputElement;
+        fireEvent.change(nameInput, { target: { value: 'mine-draft' } });
+        fireEvent.click(screen.getByRole('button', { name: '添加请求头' }));
+        fireEvent.change(screen.getByLabelText('请求头 键名 1'), { target: { value: 'X-Draft' } });
+        fireEvent.change(screen.getByLabelText('请求头 键值 1'), { target: { value: '1' } });
+
+        // Switch away to Installed tab and back to Settings tab.
+        fireEvent.click(installedTab!);
+        expect(screen.getByRole('tabpanel')).toHaveAttribute('aria-labelledby', installedTab!.id);
+
+        fireEvent.click(settingsTab!);
+        expect((screen.getByLabelText(/名称|Name/) as HTMLInputElement).value).toBe('mine-draft');
+        expect((screen.getByLabelText('请求头 键名 1') as HTMLInputElement).value).toBe('X-Draft');
+        expect((screen.getByLabelText('请求头 键值 1') as HTMLInputElement).value).toBe('1');
+    });
+
+    it('supports roving tabIndex and arrow-key selection in the MCP transport radiogroup', async () => {
+        render(<PluginsPanel tab="MCP" />);
+        await screen.findByText('企查查');
+        fireEvent.click(screen.getAllByRole('tab')[1]!);
+
+        // Select the custom server ('mine', transport: 'http') to render CustomForm.
+        fireEvent.click(await screen.findByRole('button', { name: /mine/ }));
+
+        const radioGroup = await screen.findByRole('radiogroup');
+        expect(radioGroup).toHaveAttribute('aria-labelledby', 'mcp-transport-label');
+
+        const [stdioRadio, httpRadio, sseRadio] = screen.getAllByRole('radio');
+        expect(httpRadio).toHaveAttribute('aria-checked', 'true');
+        expect(httpRadio).toHaveAttribute('tabindex', '0');
+        expect(stdioRadio).toHaveAttribute('tabindex', '-1');
+        expect(sseRadio).toHaveAttribute('tabindex', '-1');
+
+        // ArrowRight moves focus and selection from HTTP to SSE.
+        httpRadio!.focus();
+        fireEvent.keyDown(httpRadio!, { key: 'ArrowRight' });
+        await waitFor(() => expect(sseRadio).toHaveFocus());
+        expect(sseRadio).toHaveAttribute('aria-checked', 'true');
+        expect(sseRadio).toHaveAttribute('tabindex', '0');
+        expect(httpRadio).toHaveAttribute('tabindex', '-1');
+
+        // ArrowDown wraps from SSE to stdio.
+        fireEvent.keyDown(sseRadio!, { key: 'ArrowDown' });
+        await waitFor(() => expect(stdioRadio).toHaveFocus());
+        expect(stdioRadio).toHaveAttribute('aria-checked', 'true');
+        expect(stdioRadio).toHaveAttribute('tabindex', '0');
+
+        // ArrowUp wraps back to SSE, and ArrowLeft moves to HTTP.
+        fireEvent.keyDown(stdioRadio!, { key: 'ArrowUp' });
+        await waitFor(() => expect(sseRadio).toHaveFocus());
+        expect(sseRadio).toHaveAttribute('aria-checked', 'true');
+
+        fireEvent.keyDown(sseRadio!, { key: 'ArrowLeft' });
+        await waitFor(() => expect(httpRadio).toHaveFocus());
+        expect(httpRadio).toHaveAttribute('aria-checked', 'true');
+    });
+
     it('surfaces host stdio policy validation error and disables stdio option when allowCustomStdio is false', async () => {
         const legacyStdio = { name: 'legacy-stdio', enabled: true, transport: 'stdio', command: 'node', args: [], headers: { configured: false, count: 0 }, env: { configured: false, count: 0 } };
         api.getMcpConfigViaRuntime.mockResolvedValue({

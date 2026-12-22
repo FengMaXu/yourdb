@@ -1,9 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
+import http from "node:http";
 import path from "node:path";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { MetadataStore } from "@data-agent/runtime/testing";
-import { registerApplicationProtocol, registerDesktopCapabilities, resolveRuntimePaths, startElectronHost, usePackagedDataFolder } from "./main.js";
+import { registerApplicationProtocol, registerDesktopCapabilities, resolveRuntimePaths, startElectronHost, testLlmProfile, usePackagedDataFolder } from "./main.js";
 
 describe("usePackagedDataFolder", () => {
   const app = (isPackaged: boolean) => {
@@ -60,6 +61,37 @@ describe("resolveRuntimePaths", () => {
     expect(await published?.text()).toBe("value\n1\n");
   });
 
+  it("isolates workspace .html, .htm, and .svg protocol responses with security headers", async () => {
+    let handler: ((request: { url: string }) => Promise<Response>) | undefined;
+    await registerApplicationProtocol({
+      handle: async (_scheme, next) => { handler = next; },
+      unhandle: () => undefined,
+    }, {
+      writeBytes: async () => undefined,
+      readBytesWithRootFallback: async (relativePath) => new TextEncoder().encode(`body:${relativePath}`),
+    });
+
+    for (const [file, expectedType] of [
+      ["dashboards/report.html", "text/html"],
+      ["legacy.htm", "text/html"],
+      ["charts/sales.svg", "image/svg+xml"],
+    ] as const) {
+      const response = await handler?.({ url: `data-agent://workspace/workspace/files/preview?path=${encodeURIComponent(file)}` });
+      expect(response?.status).toBe(200);
+      expect(response?.headers.get("content-type")).toContain(expectedType);
+      expect(response?.headers.get("x-content-type-options")).toBe("nosniff");
+      expect(response?.headers.get("content-security-policy")).toMatch(/\bsandbox\b/);
+      expect(response?.headers.get("content-security-policy")).toContain("default-src 'none'");
+      expect(response?.headers.get("content-disposition")).toContain("attachment; filename=");
+    }
+
+    const pngResponse = await handler?.({ url: "data-agent://workspace/workspace/files/preview?path=charts%2Fplot.png" });
+    expect(pngResponse?.status).toBe(200);
+    expect(pngResponse?.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(pngResponse?.headers.get("content-security-policy")).toMatch(/\bsandbox\b/);
+    expect(pngResponse?.headers.get("content-disposition")).toBeNull();
+  });
+
   it("starts the desktop Application with a workspace and host testers", async () => {
     const root = await mkdtemp(path.join(tmpdir(), "electron-start-"));
     const metadata = new MetadataStore(path.join(root, "metadata", "app.db"));
@@ -107,6 +139,27 @@ describe("resolveRuntimePaths", () => {
       const context = { protocolVersion: 1, requestId: "desktop-test", command: { type: "llm.test", profile: {} } };
       const tested = await command?.({}, context) as { response?: { type?: string; success?: boolean } };
       expect(tested.response).toMatchObject({ type: "test.result", success: false });
+      const mcpConfig = await command?.({}, { protocolVersion: 1, requestId: "desktop-mcp-get", command: { type: "mcp.config.get" } }) as {
+        response?: { type?: string; config?: { policy?: { allowCustomStdio?: boolean } } };
+      };
+      expect(mcpConfig.response).toMatchObject({
+        type: "mcp.config.result",
+        config: { policy: { allowCustomStdio: true } },
+      });
+      const sqliteDenied = await command?.({}, {
+        protocolVersion: 1,
+        requestId: "desktop-sqlite-denied",
+        command: { type: "db.test", connection: { driver: "sqlite", database: path.join(root, "metadata", "app.db") } },
+      }) as { response?: { type?: string; success?: boolean; message?: string } };
+      expect(sqliteDenied.response).toMatchObject({ type: "test.result", success: false });
+      expect(sqliteDenied.response?.message).toContain("SQLITE_DATABASE_PATH_FORBIDDEN");
+      const metadataDenied = await command?.({}, {
+        protocolVersion: 1,
+        requestId: "desktop-outbound-denied",
+        command: { type: "db.test", connection: { driver: "postgres", host: "169.254.169.254", port: 5432 } },
+      }) as { response?: { type?: string; success?: boolean; message?: string } };
+      expect(metadataDenied.response).toMatchObject({ type: "test.result", success: false });
+      expect(metadataDenied.response?.message).toContain("OUTBOUND_TARGET_FORBIDDEN");
       await command?.({}, { protocolVersion: 1, requestId: "workspace-test", command: { type: "workspace.write", path: "upload.txt", content: "desktop" } });
       expect(await readFile(path.join(root, "workspace", "upload.txt"), "utf8")).toBe("desktop");
       const protocolResponse = await protocolHandler?.({ url: "data-agent://workspace/workspace/files/preview?path=upload.txt" });
@@ -197,5 +250,49 @@ describe("resolveRuntimePaths", () => {
     unregister();
     expect(handlers.size).toBe(0);
     await rm(root, { recursive: true, force: true });
+  });
+});
+
+describe("Electron desktop testLlmProfile outbound validation", () => {
+  it("allows loopback in local desktop mode while blocking metadata, private IPs, redirects, and raw response body leaks", async () => {
+    const server = http.createServer((req, res) => {
+      if (req.url?.startsWith("/redirect")) {
+        res.writeHead(302, { location: "http://169.254.169.254/latest/meta-data/" }).end();
+        return;
+      }
+      if (req.url?.startsWith("/fail")) {
+        res.writeHead(401, { "content-type": "text/plain" }).end("UPSTREAM_SECRET_DETAIL");
+        return;
+      }
+      res.writeHead(200, { "content-type": "application/json" }).end('{"ok":true}');
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const port = (server.address() as { port: number }).port;
+    const baseUrl = `http://127.0.0.1:${port}`;
+    try {
+      // Desktop mode allows loopback (e.g. local Ollama).
+      const ok = await testLlmProfile({ provider: "openai", api_key: "local-key", base_url: baseUrl });
+      expect(ok.success).toBe(true);
+
+      // Desktop mode still blocks redirects.
+      const redirected = await testLlmProfile({ provider: "openai", api_key: "local-key", base_url: `${baseUrl}/redirect` });
+      expect(redirected.success).toBe(false);
+      expect(redirected.message).toContain("OUTBOUND_TARGET_FORBIDDEN");
+
+      // Desktop mode omits raw upstream response body on failure.
+      const failed = await testLlmProfile({ provider: "openai", api_key: "local-key", base_url: `${baseUrl}/fail` });
+      expect(failed.success).toBe(false);
+      expect(failed.details).toBeUndefined();
+      expect(JSON.stringify(failed)).not.toContain("UPSTREAM_SECRET_DETAIL");
+
+      // Desktop mode still blocks cloud metadata, RFC1918 private IPs, and non-http schemes.
+      for (const blocked of ["http://169.254.169.254", "http://[fd00:ec2::254]", "http://10.0.0.1", "file:///etc/passwd"]) {
+        const result = await testLlmProfile({ provider: "anthropic", api_key: "sk-test", base_url: blocked });
+        expect(result.success, blocked).toBe(false);
+        expect(result.message, blocked).toContain("OUTBOUND_TARGET_FORBIDDEN");
+      }
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
   });
 });

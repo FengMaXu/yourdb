@@ -1,6 +1,11 @@
+import {
+  assertOutboundUrlSyntaxAndLiteralAllowed,
+  resolveWebHostOutboundPolicy,
+  type OutboundTargetPolicy,
+} from "@data-agent/database";
 import { parseStringMap, type McpConnectionSpec, type McpPreset, type McpPresetValues } from "./presets.js";
 
-/** Host policy governing whether and how custom stdio MCP plugins may be configured and spawned. */
+/** Host policy governing whether and how custom stdio and outbound HTTP/SSE MCP plugins may be configured and connected. */
 export interface McpTransportPolicy {
   /** Whether custom stdio plugins are allowed. Defaults to true when omitted. */
   readonly allowCustomStdio?: boolean;
@@ -14,6 +19,21 @@ export interface McpTransportPolicy {
    * definitions) instead.
    */
   readonly allowedStdioCommands?: readonly string[];
+  /** Operator-configured outbound network target policy for HTTP/SSE plugins. */
+  readonly outboundPolicy?: OutboundTargetPolicy;
+}
+
+export type McpConfigValidationOptions = McpTransportPolicy;
+
+function assertPluginUrl(url: string, label: string, policy: OutboundTargetPolicy): string {
+  const trimmed = url.trim();
+  try {
+    assertOutboundUrlSyntaxAndLiteralAllowed(trimmed, policy);
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    throw new Error(`MCP_CONFIG_INVALID: ${label} URL 不可用（${reason}）`);
+  }
+  return trimmed;
 }
 
 /**
@@ -198,6 +218,7 @@ export function mergeSavedConfig(
   presets: readonly McpPreset[],
   policy?: McpTransportPolicy,
 ): StoredMcpConfig {
+  const outboundPolicy = policy?.outboundPolicy ?? resolveWebHostOutboundPolicy();
   const servers = record(incoming)?.servers;
   if (!Array.isArray(servers)) throw new Error("MCP_CONFIG_INVALID: servers 必须是数组");
   const seen = new Set<string>();
@@ -228,8 +249,11 @@ export function mergeSavedConfig(
     const optional = (key: string) => typeof server[key] === "string" && (server[key] as string).trim() ? { [key]: (server[key] as string).trim() } : {};
     const transport = normalizeTransport(server.transport);
     const command = typeof server.command === "string" && server.command.trim() ? server.command.trim() : undefined;
+    const rawUrl = typeof server.url === "string" ? server.url.trim() : "";
     if (transport === "stdio") {
       validateStdioPolicy(name, command, env, policy);
+    } else if (rawUrl) {
+      assertPluginUrl(rawUrl, name, outboundPolicy);
     }
     return {
       name,
@@ -304,11 +328,16 @@ export function connectionsOf(
   presets: readonly McpPreset[],
   policy?: McpTransportPolicy,
 ): readonly McpConnectionSpec[] {
+  const outboundPolicy = policy?.outboundPolicy ?? resolveWebHostOutboundPolicy();
   const preset = presets.find((item) => item.id === server.preset);
   if (preset) {
     const missing = missingFields(server, preset);
     if (missing.length > 0) throw new Error(`MCP_PLUGIN_INCOMPLETE: 请先填写 ${missing.join("、")}`);
-    return preset.connections(server.field_values ?? {});
+    const specs = preset.connections(server.field_values ?? {});
+    for (const spec of specs) {
+      if (spec.transport !== "stdio") assertPluginUrl(spec.url, server.name, outboundPolicy);
+    }
+    return specs;
   }
   const id = server.tool_prefix?.trim() || server.name;
   const transport = normalizeTransport(server.transport);
@@ -321,5 +350,6 @@ export function connectionsOf(
     return [{ id, transport: "stdio", command: server.command.trim(), args: [...(server.script?.trim() ? [server.script.trim()] : []), ...(server.args ?? [])], env: { ...(server.env ?? {}) } }];
   }
   if (!server.url?.trim()) throw new Error("MCP_PLUGIN_INCOMPLETE: 请先填写 URL");
-  return [{ id, transport: transport === "sse" ? "sse" : "streamable-http", url: server.url.trim(), headers: { ...(server.headers ?? {}) } }];
+  const validatedUrl = assertPluginUrl(server.url, server.name, outboundPolicy);
+  return [{ id, transport: transport === "sse" ? "sse" : "streamable-http", url: validatedUrl, headers: { ...(server.headers ?? {}) } }];
 }

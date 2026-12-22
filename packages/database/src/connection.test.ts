@@ -81,9 +81,15 @@ describe("databaseExecutorOptions", () => {
 });
 
 describe("createConfiguredQueryExecutor", () => {
+  const testHostPolicy = {
+    allowLoopback: true,
+    allowlist: ["db"],
+    dnsLookup: async () => [{ address: "127.0.0.1", family: 4 as const }],
+  };
+
   it("keeps the executor while the connection is unchanged and replaces it when the driver changes", async () => {
     let settings: Record<string, unknown> = { host: "db", database: "sales" };
-    const configured = createConfiguredQueryExecutor({ readSettings: async () => settings, servers });
+    const configured = createConfiguredQueryExecutor({ readSettings: async () => settings, servers, outboundPolicy: testHostPolicy });
     const first = await configured.resolve();
     expect(first.dialect).toBe("mysql");
     expect(await configured.resolve()).toBe(first);
@@ -103,6 +109,7 @@ describe("createConfiguredQueryExecutor", () => {
     const configured = createConfiguredQueryExecutor({
       readSettings: () => { const read = reads.shift()!; return new Promise((resolve) => setTimeout(() => resolve(read.settings), read.delayMs)); },
       servers,
+      outboundPolicy: testHostPolicy,
     });
     const [first, second] = await Promise.all([configured.resolve(), configured.resolve()]);
     expect(first).not.toBe(second);
@@ -115,6 +122,53 @@ describe("createConfiguredQueryExecutor", () => {
 describe("testDatabaseConnection", () => {
   it("reports an unknown driver without starting a server", async () => {
     expect(await testDatabaseConnection({ driver: "oracle" }, servers)).toEqual({ success: false, message: "UNSUPPORTED_DATABASE_DRIVER: oracle" });
+  });
+
+  it("rejects loopback, private, cloud metadata, and DNS-resolved private hosts before launching an MCP server", async () => {
+    const unreachableServers: DatabaseServers = {
+      mysql: { command: "nonexistent-binary-must-not-spawn", args: [] },
+      postgres: { command: "nonexistent-binary-must-not-spawn", args: [] },
+      sqlite: { command: "nonexistent-binary-must-not-spawn", args: [] },
+    };
+
+    for (const host of ["127.0.0.1", "localhost", "10.0.0.8", "172.16.0.9", "192.168.1.5", "169.254.169.254", "::1", "fd00:ec2::254"]) {
+      expect(() => databaseConnectionFrom({ driver: "postgres", host }), host).toThrow("OUTBOUND_TARGET_FORBIDDEN");
+      const result = await testDatabaseConnection({ driver: "postgres", host }, unreachableServers);
+      expect(result.success, host).toBe(false);
+      expect(result.message, host).toContain("OUTBOUND_TARGET_FORBIDDEN");
+    }
+
+    // Omitted host defaults to 127.0.0.1 and is blocked before spawning under default Web Host policy.
+    const omittedHost = await testDatabaseConnection({ driver: "mysql", database: "sales" }, unreachableServers);
+    expect(omittedHost.success).toBe(false);
+    expect(omittedHost.message).toContain("OUTBOUND_TARGET_FORBIDDEN");
+
+    // Hostname resolving to a private IP is blocked before spawning.
+    const dnsPrivate = await testDatabaseConnection(
+      { driver: "postgres", host: "internal-db.example" },
+      unreachableServers,
+      { outboundPolicy: { allowLoopback: false, dnsLookup: async () => [{ address: "10.0.0.12", family: 4 }] } },
+    );
+    expect(dnsPrivate.success).toBe(false);
+    expect(dnsPrivate.message).toContain("OUTBOUND_TARGET_FORBIDDEN");
+
+    // Operator allowlist permits approved private host, while still blocking metadata.
+    expect(databaseConnectionFrom(
+      { driver: "postgres", host: "10.20.1.5", database: "sales" },
+      { outboundPolicy: { allowLoopback: false, allowlist: ["10.20.0.0/16"] } },
+    )).toEqual({ driver: "postgres", host: "10.20.1.5", database: "sales" });
+    expect(() => databaseConnectionFrom(
+      { driver: "postgres", host: "169.254.169.254" },
+      { outboundPolicy: { allowLoopback: false, allowlist: ["169.254.169.254"] } },
+    )).toThrow("OUTBOUND_TARGET_FORBIDDEN");
+
+    // createConfiguredQueryExecutor also rejects forbidden hosts before starting a child process.
+    const configured = createConfiguredQueryExecutor({
+      readSettings: async () => ({ driver: "mysql", host: "10.0.0.5", database: "sales" }),
+      servers: unreachableServers,
+    });
+    await expect(configured.resolve()).rejects.toThrow("OUTBOUND_TARGET_FORBIDDEN");
+    await configured.close();
   });
 });
 
@@ -144,12 +198,17 @@ describe("PostgreSQL through its contract MCP server", () => {
 
   it("tests a PostgreSQL connection chosen in settings", async () => {
     const { port, settings } = await startDatabase();
-    expect(await testDatabaseConnection(settings, pgServers)).toEqual({ success: true, message: `PostgreSQL 连接成功（127.0.0.1:${port}/ postgres）` });
+    expect(await testDatabaseConnection(settings, pgServers, { outboundPolicy: { allowLoopback: true } }))
+      .toEqual({ success: true, message: `PostgreSQL 连接成功（127.0.0.1:${port}/ postgres）` });
   }, 60_000);
 
   it("queries and describes a PostgreSQL database chosen in settings", async () => {
     const { settings } = await startDatabase();
-    const configured = createConfiguredQueryExecutor({ readSettings: async () => settings, servers: pgServers });
+    const configured = createConfiguredQueryExecutor({
+      readSettings: async () => settings,
+      servers: pgServers,
+      outboundPolicy: { allowLoopback: true },
+    });
     try {
       await expect(configured.check()).resolves.toBeUndefined();
       const executor = await configured.resolve();
