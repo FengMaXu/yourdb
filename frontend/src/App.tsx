@@ -7,9 +7,10 @@ import WorkspaceFilesDrawer from './components/WorkspaceFilesDrawer';
 import SettingsPanel from './components/SettingsPanel';
 import { CHAT_VIEW, type WorkspaceView } from './components/workspace-view';
 import { SetupPrompt } from './components/ModelSetupPrompt';
+import { QuickSetupDrawer, type SetupDrawerStep } from './components/QuickSetupDrawer';
 import { ReadinessProvider, useReadiness } from './hooks/useReadiness';
 import type { SettingsSection } from './components/SettingsPanel';
-import { SessionProvider } from './hooks/useSession';
+import { SessionProvider, useSession } from './hooks/useSession';
 import { NARROW_QUERY, useMediaQuery } from './hooks/useMediaQuery';
 import { AuthProvider, useAuth } from './hooks/useAuth';
 import { useLanguage } from './context/LanguageContext';
@@ -49,13 +50,16 @@ const APP_LOADING = 'grid min-h-screen place-items-center bg-paper font-semibold
 /** The "N steps left" strip; it also re-checks setup on the way back from settings, which save without notifying the shell. */
 const SetupBanner: React.FC<{ isChatView: boolean; hidden: boolean }> = ({ isChatView, hidden }) => {
   const readiness = useReadiness();
+  const { currentTask, currentSession, currentTranscript } = useSession();
   const readyRef = useRef(readiness.ready);
   readyRef.current = readiness.ready;
   const { recheck } = readiness;
   useEffect(() => {
     if (isChatView && !readyRef.current) recheck();
   }, [isChatView, recheck]);
-  if (hidden || readiness.remaining === 0) return null;
+  // Hide the top strip on an empty chat session where SetupChecklist is already visible.
+  const checklistVisible = isChatView && Boolean(currentTask && currentSession) && currentTranscript.length === 0;
+  if (hidden || checklistVisible || readiness.remaining === 0) return null;
   const next = readiness.model === 'missing' ? 'model' : 'database';
   return <SetupPrompt remaining={readiness.remaining} next={next} onConfigure={() => readiness.openSettings(next)} />;
 };
@@ -77,6 +81,7 @@ const AppShell: React.FC<AppShellProps> = ({ startupState, startupError, onRetry
   const isSidebarOpen = sidebarOverride ?? (!isRightPanelOpen && !isNarrow);
   const [isSidebarPeeking, setIsSidebarPeeking] = useState(false);
   const [activeView, setActiveView] = useState<WorkspaceView>(CHAT_VIEW);
+  const [setupDrawerStep, setSetupDrawerStep] = useState<SetupDrawerStep | null>(null);
   const sidebarPeekTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const previousToolsRef = useRef<ToolData[]>([]);
@@ -111,7 +116,21 @@ const AppShell: React.FC<AppShellProps> = ({ startupState, startupError, onRetry
     if (sidebarPeekTimerRef.current) clearTimeout(sidebarPeekTimerRef.current);
   }, []);
 
-  const openSettings = useCallback((section: SettingsSection) => setActiveView({ kind: 'settings', section }), []);
+  const openSettings = useCallback((section: SettingsSection) => {
+    setSetupDrawerStep(null);
+    setActiveView({ kind: 'settings', section });
+  }, []);
+
+  const openSetupDrawer = useCallback((step: SetupDrawerStep) => {
+    setRightPanel('closed');
+    setToolFocusTarget(null);
+    setSidebarOverride(null);
+    setSetupDrawerStep(step);
+  }, []);
+
+  const closeSetupDrawer = useCallback(() => {
+    setSetupDrawerStep(null);
+  }, []);
 
   const handleUpdateTools = useCallback((newTools: ToolData[]) => {
     setTools(newTools);
@@ -142,6 +161,7 @@ const AppShell: React.FC<AppShellProps> = ({ startupState, startupError, onRetry
   }, [getMaxChatPaneWidth]);
 
   const openRightPanel = useCallback((mode: Exclude<RightPanelMode, 'closed'>) => {
+    setSetupDrawerStep(null);
     if (rightPanel === 'closed') {
       recordChatPaneWidth(getAvailablePaneWidth() * DEFAULT_CHAT_RATIO);
       setSidebarOverride(null);
@@ -377,6 +397,7 @@ const AppShell: React.FC<AppShellProps> = ({ startupState, startupError, onRetry
                   isFilesDrawerOpen={isFilesDrawerOpen}
                   hasTools={tools.length > 0}
                   onModelNotConfigured={onModelMissing}
+                  onStartSetup={openSetupDrawer}
                 />
               </ErrorBoundary>
             </div>
@@ -387,6 +408,16 @@ const AppShell: React.FC<AppShellProps> = ({ startupState, startupError, onRetry
                 aria-hidden="true"
                 onClick={closeRightPanel}
               />
+            )}
+
+            {setupDrawerStep !== null && (
+              <ErrorBoundary level="panel" resetKeys={[setupDrawerStep]}>
+                <QuickSetupDrawer
+                  step={setupDrawerStep}
+                  onStepChange={setSetupDrawerStep}
+                  onClose={closeSetupDrawer}
+                />
+              </ErrorBoundary>
             )}
 
             {isToolPanelOpen && (
