@@ -86,6 +86,7 @@ const app = await createRuntimeServer(application, {
   workspace: application.workspace,
   publicationReader: application,
   authorizeSession: async (userId, sessionId) => (await application.authorizeSession(userId, sessionId)) === "owned",
+  ...(process.env.DATA_AGENT_CORS_ORIGIN?.trim() ? { corsOrigin: process.env.DATA_AGENT_CORS_ORIGIN.trim() } : {}),
 });
 
 const webDist = process.env.DATA_AGENT_WEB_DIST ? path.resolve(process.env.DATA_AGENT_WEB_DIST) : path.join(root, "frontend", "dist");

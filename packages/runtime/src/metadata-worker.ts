@@ -4,9 +4,17 @@ import { parentPort, workerData } from "node:worker_threads";
 if (!parentPort) throw new Error("metadata worker requires a parent port");
 const db = new DatabaseSync(workerData.path as string);
 db.exec("PRAGMA journal_mode = WAL");
+db.exec("PRAGMA busy_timeout = 5000");
 // semantic_sources has no reader; a database that still holds it drops it.
 db.exec("DROP TABLE IF EXISTS semantic_sources");
-db.exec(`CREATE TABLE IF NOT EXISTS tasks (id TEXT NOT NULL, user_id TEXT NOT NULL, name TEXT NOT NULL, created_at REAL NOT NULL, updated_at REAL NOT NULL, deleted_at REAL, PRIMARY KEY(user_id,id)); CREATE TABLE IF NOT EXISTS app_config (key TEXT PRIMARY KEY, value_json TEXT NOT NULL, updated_at REAL NOT NULL); CREATE TABLE IF NOT EXISTS auth_users (username TEXT PRIMARY KEY, user_id TEXT NOT NULL, display_name TEXT NOT NULL, salt TEXT NOT NULL, hash TEXT NOT NULL, created_at REAL NOT NULL); CREATE TABLE IF NOT EXISTS auth_tokens (token TEXT PRIMARY KEY, user_id TEXT NOT NULL, username TEXT NOT NULL, display_name TEXT NOT NULL, created_at REAL NOT NULL); CREATE TABLE IF NOT EXISTS chat_sessions (id TEXT NOT NULL, user_id TEXT NOT NULL, task_id TEXT NOT NULL, name TEXT NOT NULL, created_at REAL NOT NULL, updated_at REAL NOT NULL, deleted_at REAL, PRIMARY KEY(user_id,id)); CREATE UNIQUE INDEX IF NOT EXISTS uq_chat_sessions_global_id ON chat_sessions(id);`);
+db.exec(`CREATE TABLE IF NOT EXISTS tasks (id TEXT NOT NULL, user_id TEXT NOT NULL, name TEXT NOT NULL, created_at REAL NOT NULL, updated_at REAL NOT NULL, deleted_at REAL, PRIMARY KEY(user_id,id)); CREATE TABLE IF NOT EXISTS app_config (key TEXT PRIMARY KEY, value_json TEXT NOT NULL, updated_at REAL NOT NULL); CREATE TABLE IF NOT EXISTS auth_users (username TEXT PRIMARY KEY, user_id TEXT NOT NULL, display_name TEXT NOT NULL, salt TEXT NOT NULL, hash TEXT NOT NULL, created_at REAL NOT NULL); CREATE TABLE IF NOT EXISTS auth_tokens (token TEXT PRIMARY KEY, user_id TEXT NOT NULL, username TEXT NOT NULL, display_name TEXT NOT NULL, created_at REAL NOT NULL, expires_at REAL NOT NULL); CREATE TABLE IF NOT EXISTS chat_sessions (id TEXT NOT NULL, user_id TEXT NOT NULL, task_id TEXT NOT NULL, name TEXT NOT NULL, created_at REAL NOT NULL, updated_at REAL NOT NULL, deleted_at REAL, PRIMARY KEY(user_id,id)); CREATE UNIQUE INDEX IF NOT EXISTS uq_chat_sessions_global_id ON chat_sessions(id);`);
+// Legacy auth_tokens tables stored raw non-expiring tokens without expires_at.
+// Recreate the table so legacy plaintext tokens are invalidated and users re-authenticate.
+if (!(db.prepare("PRAGMA table_info(auth_tokens)").all() as { name: string }[]).some((column) => column.name === "expires_at")) {
+  db.exec("BEGIN IMMEDIATE; DROP TABLE auth_tokens; CREATE TABLE auth_tokens (token TEXT PRIMARY KEY, user_id TEXT NOT NULL, username TEXT NOT NULL, display_name TEXT NOT NULL, created_at REAL NOT NULL, expires_at REAL NOT NULL); COMMIT;");
+} else {
+  db.prepare("DELETE FROM auth_tokens WHERE expires_at <= ?").run(Date.now());
+}
 // Channel boundary (ADR-0011): inbound dedupe, address/actor bindings, and the delivery outbox.
 // Their times come from the channel hub (`at`), so due and interrupted checks use one clock.
 db.exec(`CREATE TABLE IF NOT EXISTS channel_inbound (channel TEXT NOT NULL, request_id TEXT NOT NULL, address_json TEXT NOT NULL, actor_json TEXT NOT NULL, status TEXT NOT NULL, created_at REAL NOT NULL, updated_at REAL NOT NULL, PRIMARY KEY(channel, request_id)); CREATE TABLE IF NOT EXISTS channel_links (channel TEXT NOT NULL, tenant TEXT NOT NULL, external_user_id TEXT NOT NULL, user_id TEXT NOT NULL, linked_at REAL NOT NULL, role TEXT NOT NULL DEFAULT 'account', PRIMARY KEY(channel, tenant, external_user_id)); CREATE TABLE IF NOT EXISTS channel_access_requests (id TEXT PRIMARY KEY, channel TEXT NOT NULL, tenant TEXT NOT NULL, external_user_id TEXT NOT NULL, actor_json TEXT NOT NULL, audience TEXT NOT NULL, text TEXT NOT NULL, status TEXT NOT NULL, created_at REAL NOT NULL, decided_at REAL, decided_by TEXT); CREATE TABLE IF NOT EXISTS channel_link_codes (code TEXT PRIMARY KEY, user_id TEXT NOT NULL, expires_at REAL NOT NULL, used_at REAL); CREATE TABLE IF NOT EXISTS channel_bindings (session_id TEXT PRIMARY KEY, channel TEXT NOT NULL, tenant TEXT NOT NULL, chat_id TEXT NOT NULL, thread_key TEXT NOT NULL, user_id TEXT NOT NULL, task_id TEXT NOT NULL, address_json TEXT NOT NULL, actor_json TEXT NOT NULL, created_at REAL NOT NULL, last_active_at REAL NOT NULL, superseded_at REAL); CREATE UNIQUE INDEX IF NOT EXISTS uq_channel_bindings_current ON channel_bindings(channel, tenant, chat_id, thread_key, user_id) WHERE superseded_at IS NULL; CREATE TABLE IF NOT EXISTS channel_delivery_outbox (id INTEGER PRIMARY KEY AUTOINCREMENT, channel TEXT NOT NULL, idempotency_key TEXT NOT NULL, target_json TEXT NOT NULL, deliverable_json TEXT NOT NULL, session_id TEXT, status TEXT NOT NULL DEFAULT 'pending', attempts INTEGER NOT NULL DEFAULT 0, next_attempt_at REAL NOT NULL, error TEXT, created_at REAL NOT NULL, updated_at REAL NOT NULL, UNIQUE(channel, idempotency_key));`);
@@ -81,18 +89,47 @@ parentPort.on("message", (message: { id: number; op: string; userId: string; [ke
       if (message.op === "auth.userCount") return { count: (db.prepare("SELECT COUNT(*) AS c FROM auth_users").get() as { c: number }).c };
       if (message.op === "auth.register") {
         const t = now();
+        db.exec("BEGIN IMMEDIATE");
         try {
+          const count = (db.prepare("SELECT COUNT(*) AS c FROM auth_users").get() as { c: number }).c;
+          if (count > 0) {
+            db.exec("ROLLBACK");
+            return { ok: false, reason: "AUTH_REGISTRATION_CLOSED" };
+          }
           db.prepare("INSERT INTO auth_users (username, user_id, display_name, salt, hash, created_at) VALUES (?,?,?,?,?,?)")
             .run(message.username, message.userId, message.displayName, message.salt, message.hash, t);
+          db.exec("COMMIT");
           return { ok: true };
-        } catch { return { ok: false, reason: "AUTH_REGISTRATION_FAILED" }; }
+        } catch {
+          try { db.exec("ROLLBACK"); } catch {}
+          return { ok: false, reason: "AUTH_REGISTRATION_FAILED" };
+        }
       }
       if (message.op === "auth.verify") {
         const row = db.prepare("SELECT user_id userId, display_name displayName, salt, hash FROM auth_users WHERE username=?").get(message.username) ?? null;
         return row;
       }
-      if (message.op === "auth.token.set") { db.prepare("INSERT OR REPLACE INTO auth_tokens (token, user_id, username, display_name, created_at) VALUES (?,?,?,?,?)").run(message.token, message.userId, message.username, message.displayName, now()); return { ok: true }; }
-      if (message.op === "auth.token.get") return db.prepare("SELECT user_id userId, username, display_name displayName FROM auth_tokens WHERE token=?").get(message.token) ?? null;
+      if (message.op === "auth.token.set") {
+        const current = now();
+        const expiresAt = typeof message.expiresAt === "number" && Number.isFinite(message.expiresAt)
+          ? message.expiresAt
+          : current + 7 * 24 * 60 * 60 * 1000;
+        db.prepare("DELETE FROM auth_tokens WHERE expires_at <= ?").run(current);
+        db.prepare("INSERT OR REPLACE INTO auth_tokens (token, user_id, username, display_name, created_at, expires_at) VALUES (?,?,?,?,?,?)")
+          .run(message.token, message.userId, message.username, message.displayName, current, expiresAt);
+        return { ok: true };
+      }
+      if (message.op === "auth.token.get") {
+        const checkNow = typeof message.now === "number" && Number.isFinite(message.now) ? message.now : now();
+        const row = db.prepare("SELECT user_id userId, username, display_name displayName, expires_at expiresAt FROM auth_tokens WHERE token=?").get(message.token) as
+          { userId: string; username: string; displayName: string; expiresAt: number } | undefined;
+        if (!row) return null;
+        if (row.expiresAt <= checkNow) {
+          db.prepare("DELETE FROM auth_tokens WHERE token=?").run(message.token);
+          return null;
+        }
+        return { userId: row.userId, username: row.username, displayName: row.displayName };
+      }
       if (message.op === "auth.token.delete") { db.prepare("DELETE FROM auth_tokens WHERE token=?").run(message.token); return { ok: true }; }
       if (message.op === "skills.list") { const { readdirSync } = require("node:fs"); const root = message.skillsRoot as string; try { return readdirSync(root, { withFileTypes: true }).filter((e: any) => e.isDirectory()).map((e: any) => ({ name: e.name })); } catch { return []; } }
       throw new Error(`Unknown metadata operation: ${message.op}`);

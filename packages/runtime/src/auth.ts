@@ -1,6 +1,15 @@
-import { randomBytes, randomUUID, scryptSync, timingSafeEqual } from "node:crypto";
+import { createHash, randomBytes, randomUUID, scryptSync, timingSafeEqual } from "node:crypto";
 
 export interface AuthUser { id: string; username: string; displayName: string }
+
+export const DEFAULT_SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+
+export interface LocalAuthServiceOptions {
+  /** Session lifetime in milliseconds (defaults to 7 days). */
+  readonly sessionTtlMs?: number;
+  /** Clock function for expiration checks (defaults to Date.now). */
+  readonly now?: () => number;
+}
 
 /**
  * Minimal store contract (satisfied by MetadataStore) so credentials and
@@ -12,13 +21,21 @@ export interface LocalAuthStore {
 }
 
 interface UserRecord { user: AuthUser; hash: Buffer; salt: Buffer }
+interface TokenRecord { user: AuthUser; expiresAt: number }
 
 export class LocalAuthService {
   private users = new Map<string, UserRecord>();
-  private tokens = new Map<string, AuthUser>();
-  constructor(private readonly store?: LocalAuthStore) {}
+  private tokens = new Map<string, TokenRecord>();
+  private readonly sessionTtlMs: number;
+  private readonly now: () => number;
+
+  constructor(private readonly store?: LocalAuthStore, options: LocalAuthServiceOptions = {}) {
+    this.sessionTtlMs = options.sessionTtlMs ?? DEFAULT_SESSION_TTL_MS;
+    this.now = options.now ?? Date.now;
+  }
 
   private hash(password: string, salt: Buffer): Buffer { return scryptSync(password, salt, 32); }
+  private hashToken(token: string): string { return createHash("sha256").update(token).digest("hex"); }
 
   /** Number of registered accounts (0 ⇒ registration open for the first admin). */
   async userCount(): Promise<number> {
@@ -30,12 +47,11 @@ export class LocalAuthService {
   async register(username: string, password: string, displayName = username): Promise<AuthUser> {
     if (!username || !password) throw new Error("AUTH_REGISTRATION_FAILED");
     if (!this.store) {
-      if (this.users.has(username)) throw new Error("AUTH_REGISTRATION_FAILED");
+      if (this.users.size > 0) throw new Error("AUTH_REGISTRATION_CLOSED");
       const salt = randomBytes(16); const user = { id: randomUUID(), username, displayName };
       this.users.set(username, { user, hash: this.hash(password, salt), salt });
       return user;
     }
-    if ((await this.userCount()) > 0) throw new Error("AUTH_REGISTRATION_CLOSED");
     const salt = randomBytes(16);
     const user = { id: randomUUID(), username, displayName };
     const result = await this.store.call("auth.register", "system", {
@@ -45,12 +61,18 @@ export class LocalAuthService {
     return user;
   }
 
-  async login(username: string, password: string): Promise<{ user: AuthUser; token: string }> {
+  async login(username: string, password: string): Promise<{ user: AuthUser; token: string; expiresAt: number }> {
+    const current = this.now();
+    const expiresAt = current + this.sessionTtlMs;
     if (!this.store) {
       const record = this.users.get(username); if (!record) throw new Error("AUTH_INVALID_CREDENTIALS");
       if (!timingSafeEqual(this.hash(password, record.salt), record.hash)) throw new Error("AUTH_INVALID_CREDENTIALS");
-      const token = randomBytes(32).toString("hex"); this.tokens.set(token, record.user);
-      return { user: record.user, token };
+      for (const [key, entry] of this.tokens) {
+        if (entry.expiresAt <= current) this.tokens.delete(key);
+      }
+      const token = randomBytes(32).toString("hex");
+      this.tokens.set(this.hashToken(token), { user: record.user, expiresAt });
+      return { user: record.user, token, expiresAt };
     }
     const row = await this.store.call("auth.verify", "system", { username }) as
       { userId: string; displayName: string; salt: string; hash: string } | null;
@@ -59,20 +81,38 @@ export class LocalAuthService {
     if (!timingSafeEqual(this.hash(password, salt), Buffer.from(row.hash, "hex"))) throw new Error("AUTH_INVALID_CREDENTIALS");
     const user = { id: row.userId, username, displayName: row.displayName };
     const token = randomBytes(32).toString("hex");
-    await this.store.call("auth.token.set", "system", { token, userId: user.id, username: user.username, displayName: user.displayName });
-    return { user, token };
+    await this.store.call("auth.token.set", "system", {
+      token: this.hashToken(token),
+      userId: user.id,
+      username: user.username,
+      displayName: user.displayName,
+      expiresAt,
+    });
+    return { user, token, expiresAt };
   }
 
   async authenticate(token: string | undefined): Promise<AuthUser | undefined> {
     if (!token) return undefined;
-    if (!this.store) return this.tokens.get(token);
-    const row = await this.store.call("auth.token.get", "system", { token }) as
+    const tokenHash = this.hashToken(token);
+    const current = this.now();
+    if (!this.store) {
+      const entry = this.tokens.get(tokenHash);
+      if (!entry) return undefined;
+      if (entry.expiresAt <= current) {
+        this.tokens.delete(tokenHash);
+        return undefined;
+      }
+      return entry.user;
+    }
+    const row = await this.store.call("auth.token.get", "system", { token: tokenHash, now: current }) as
       { userId: string; username: string; displayName: string } | null;
     return row ? { id: row.userId, username: row.username, displayName: row.displayName } : undefined;
   }
 
   async logout(token: string): Promise<void> {
-    if (!this.store) { this.tokens.delete(token); return; }
-    await this.store.call("auth.token.delete", "system", { token });
+    if (!token) return;
+    const tokenHash = this.hashToken(token);
+    if (!this.store) { this.tokens.delete(tokenHash); return; }
+    await this.store.call("auth.token.delete", "system", { token: tokenHash });
   }
 }

@@ -14,7 +14,7 @@ export interface ApplicationAuthUser {
 export interface ApplicationAuthService {
   userCount(): Promise<number>;
   register(username: string, password: string, displayName?: string): Promise<ApplicationAuthUser>;
-  login(username: string, password: string): Promise<{ readonly user: ApplicationAuthUser; readonly token: string }>;
+  login(username: string, password: string): Promise<{ readonly user: ApplicationAuthUser; readonly token: string; readonly expiresAt: number }>;
   authenticate(token: string | undefined): Promise<ApplicationAuthUser | undefined>;
   logout(token: string): Promise<void>;
 }
