@@ -47,6 +47,7 @@ vi.mock('../../hooks/useSession', () => ({
 }));
 
 import ChatArea from '../ChatArea';
+import { getSessionStateViaRuntime } from '../../api/runtime-client';
 import { LanguageProvider } from '../../context/LanguageContext';
 import { PreviewProvider } from '../../context/PreviewContext';
 import { ReadinessProvider } from '../../hooks/useReadiness';
@@ -54,6 +55,7 @@ import { ReadinessProvider } from '../../hooks/useReadiness';
 describe('ChatArea empty session', () => {
     beforeEach(() => {
         calls.sent = [];
+        localStorage.clear();
         Element.prototype.scrollTo = vi.fn();
         Element.prototype.scrollIntoView = vi.fn();
     });
@@ -97,5 +99,43 @@ describe('ChatArea empty session', () => {
         expect(onStartSetup).toHaveBeenCalledWith('model');
         fireEvent.click(screen.getByRole('button', { name: '连接数据库' }));
         expect(onStartSetup).toHaveBeenCalledWith('database');
+    });
+
+    it('exposes a persistent accessible name on the primary chat composer before and after typing', () => {
+        render(<LanguageProvider><PreviewProvider><ChatArea /></PreviewProvider></LanguageProvider>);
+
+        const composer = screen.getByRole('textbox', { name: '对话消息' });
+        expect(composer).toBeEnabled();
+
+        fireEvent.change(composer, { target: { value: '上个月销售额' } });
+        expect(screen.getByRole('textbox', { name: '对话消息' })).toHaveValue('上个月销售额');
+    });
+
+    it('keeps the primary chat composer accessible name when locked by a pending clarification', async () => {
+        vi.mocked(getSessionStateViaRuntime).mockResolvedValueOnce({
+            messages: [],
+            inProgressRun: null,
+            pendingClarification: {
+                clarificationId: 'c-1',
+                question: '按哪个口径统计？',
+                options: ['累计', '当月'],
+            },
+            eventSequence: 1,
+        });
+
+        render(<LanguageProvider><PreviewProvider><ChatArea /></PreviewProvider></LanguageProvider>);
+
+        const composer = screen.getByRole('textbox', { name: '对话消息' });
+        await waitFor(() => expect(composer).toBeDisabled());
+        expect(screen.getByRole('textbox', { name: '对话消息' })).toBeDisabled();
+    });
+
+    it('localizes the primary chat composer accessible name in English', () => {
+        localStorage.setItem('app_language', 'en');
+        render(<LanguageProvider><PreviewProvider><ChatArea /></PreviewProvider></LanguageProvider>);
+
+        const composer = screen.getByRole('textbox', { name: 'Chat message' });
+        fireEvent.change(composer, { target: { value: 'Top 10 categories' } });
+        expect(screen.getByRole('textbox', { name: 'Chat message' })).toHaveValue('Top 10 categories');
     });
 });
