@@ -1516,6 +1516,7 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
                     <textarea
                         ref={textareaRef}
                         className="max-h-40 min-h-10 flex-1 resize-none overflow-y-auto border-0 bg-transparent px-1 py-2 text-[15px] leading-normal wrap-anywhere whitespace-pre-wrap text-foreground outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:opacity-60"
+                        aria-label={t('chat.composerLabel')}
                         placeholder={mainComposerLocked ? t('chat.clarificationLockedPlaceholder') : isStreaming ? (t('chat.steerPlaceholder') || '执行中补充说明...') : t('chat.placeholder')}
                         value={inputValue}
                         onChange={(e) => setInputValue(e.target.value)}
