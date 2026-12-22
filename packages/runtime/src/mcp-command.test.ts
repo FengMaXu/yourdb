@@ -88,7 +88,7 @@ describe("MCP plugin commands", () => {
       writeConfig: async (config) => { stored = config; },
       presets: [QCC_PRESET],
       allowCustomStdio: true,
-      allowedStdioCommands: ["npx"],
+      allowedStdioCommands: ["/opt/mcp/weather-mcp"],
     });
     supervisors.push(supervisor);
     const runtime = new DataAgentRuntime({});
@@ -106,18 +106,18 @@ describe("MCP plugin commands", () => {
     await expect(runtime.dispatch({
       protocolVersion: 1,
       requestId: "env-1",
-      command: { type: "mcp.config.save", config: { servers: [{ name: "badenv", enabled: false, transport: "stdio", command: "npx", args: [], env: { NODE_OPTIONS: "--require=/tmp/x.js" } }] } },
+      command: { type: "mcp.config.save", config: { servers: [{ name: "badenv", enabled: false, transport: "stdio", command: "/opt/mcp/weather-mcp", args: [], env: { NODE_OPTIONS: "--require=/tmp/x.js" } }] } },
     }, context)).rejects.toMatchObject({ code: "INVALID_COMMAND", message: expect.stringContaining("MCP_CONFIG_INVALID") });
 
-    // Allowlisted command with safe env is accepted.
+    // Allowlisted dedicated binary with safe env is accepted.
     const ok = await runtime.dispatch({
       protocolVersion: 1,
       requestId: "ok-1",
-      command: { type: "mcp.config.save", config: { servers: [{ name: "good", enabled: false, transport: "stdio", command: "npx", args: ["-y", "safe-mcp"], env: { API_TOKEN: "abc" } }] } },
+      command: { type: "mcp.config.save", config: { servers: [{ name: "good", enabled: false, transport: "stdio", command: "/opt/mcp/weather-mcp", args: [], env: { API_TOKEN: "abc" } }] } },
     }, context);
     expect(ok.response).toMatchObject({
       type: "mcp.config.result",
-      config: { policy: { allowCustomStdio: true, allowedStdioCommands: ["npx"] } },
+      config: { policy: { allowCustomStdio: true, allowedStdioCommands: ["/opt/mcp/weather-mcp"] } },
     });
   });
 });

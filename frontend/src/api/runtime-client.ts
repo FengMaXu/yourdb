@@ -98,6 +98,26 @@ export async function createSessionViaRuntime(taskId: string, name?: string): Pr
 
 
 
+export interface RuntimeWorkspaceFile {
+  path: string;
+  size: number;
+  modifiedAt: number;
+}
+
+export async function listWorkspaceFilesViaRuntime(sessionId: string): Promise<RuntimeWorkspaceFile[]> {
+  const envelope = await getRuntimeClient().dispatch({ type: "workspace.list" }, sessionId);
+  const result = envelope.response;
+  if (result.type !== "workspace.result" || result.operation !== "list") throw new Error("UNEXPECTED_RESPONSE");
+  if (Array.isArray(result.items)) return result.items;
+  return (result.files ?? []).map((path) => ({ path, size: 0, modifiedAt: 0 }));
+}
+
+export async function deleteWorkspaceFileViaRuntime(path: string, sessionId: string): Promise<void> {
+  const envelope = await getRuntimeClient().dispatch({ type: "workspace.delete", path }, sessionId);
+  const result = envelope.response;
+  if (result.type !== "workspace.result") throw new Error("UNEXPECTED_RESPONSE");
+}
+
 export async function readKnowledgeViaRuntime(path: string): Promise<string> {
   const envelope = await getRuntimeClient().dispatch({ type: "knowledge.read", path });
   const result = envelope.response;
@@ -157,12 +177,20 @@ export async function listSkillsViaRuntime(): Promise<RuntimeSkillInfo[]> {
   return result.skills;
 }
 
-export async function getMcpConfigViaRuntime(): Promise<{ servers: Array<Record<string, unknown>> }> {
+export interface RuntimeMcpPolicy {
+  allowCustomStdio?: boolean;
+  allowedStdioCommands?: string[];
+}
+
+export async function getMcpConfigViaRuntime(): Promise<{ servers: Array<Record<string, unknown>>; policy?: RuntimeMcpPolicy }> {
   const envelope = await getRuntimeClient().dispatch({ type: "mcp.config.get" });
   const result = envelope.response;
   if (result.type !== "mcp.config.result") throw new Error("UNEXPECTED_RESPONSE");
-  const cfg = (result.config ?? {}) as { servers?: Array<Record<string, unknown>> };
-  return { servers: cfg.servers ?? [] };
+  const cfg = (result.config ?? {}) as { servers?: Array<Record<string, unknown>>; policy?: RuntimeMcpPolicy };
+  return {
+    servers: cfg.servers ?? [],
+    ...(cfg.policy ? { policy: cfg.policy } : {}),
+  };
 }
 
 export async function saveMcpConfigViaRuntime(config: { servers: Array<Record<string, unknown>> }): Promise<void> {
@@ -439,13 +467,29 @@ export async function getTranscriptViaRuntime(sessionId: string): Promise<Runtim
   return (envelope.response as unknown as { messages: RuntimeTranscriptMessage[] }).messages;
 }
 
-export interface RuntimeSessionState {
-  readonly messages: RuntimeTranscriptMessage[];
+export interface RuntimeSessionRunState {
   readonly inProgressRun: { readonly runId: string; readonly startedAt: number } | null;
   readonly pendingClarification: { readonly clarificationId: string; readonly question: string; readonly options: string[] } | null;
   readonly eventSequence: number;
   /** The server instance that issued eventSequence. */
   readonly eventInstance?: string;
+}
+
+export interface RuntimeSessionState extends RuntimeSessionRunState {
+  readonly messages: RuntimeTranscriptMessage[];
+}
+
+/** Lightweight check for what is still in progress in a session without loading its transcript. */
+export async function getSessionRunStateViaRuntime(sessionId: string): Promise<RuntimeSessionRunState> {
+  const envelope = await getRuntimeClient().dispatch({ type: "session.state", sessionId });
+  if (envelope.response.type !== "session.state.result") throw new Error("UNEXPECTED_RESPONSE");
+  const response = envelope.response as unknown as Partial<RuntimeSessionRunState>;
+  return {
+    inProgressRun: response.inProgressRun ?? null,
+    pendingClarification: response.pendingClarification ?? null,
+    eventSequence: response.eventSequence ?? 0,
+    ...(response.eventInstance ? { eventInstance: response.eventInstance } : {}),
+  };
 }
 
 /** The transcript plus what is still in progress: a running run and the clarification it waits on. */

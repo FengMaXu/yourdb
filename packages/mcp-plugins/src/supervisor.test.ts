@@ -4,7 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { createMcpPluginSupervisor, defaultTransport, type McpPluginSupervisor, type McpPluginSupervisorOptions } from "./supervisor.js";
-import type { StoredMcpConfig } from "./config.js";
+import { isGeneralPurposeStdioCommand, type StoredMcpConfig } from "./config.js";
 import { databaseHostServer, QCC_PRESET, type McpHostServer, type McpPreset } from "./presets.js";
 // @ts-expect-error -- a plain ESM fixture without types
 import { echoServer } from "../test-fixtures/echo-server.mjs";
@@ -277,5 +277,32 @@ describe("MCP plugin supervisor", () => {
     expect(await supervisor.status()).toMatchObject([
       { name: "echo", enabled: true, connected: false, toolCount: 0, hostManaged: false, error: expect.stringContaining("MCP_CONFIG_INVALID") },
     ]);
+  });
+
+  it("allows host-provided fixed stdio presets even when allowCustomStdio is false", async () => {
+    const fixedEchoPreset: McpPreset = {
+      id: "fixed_echo",
+      title: "Host Fixed Echo",
+      description: "Host-defined fixed startup stdio MCP plugin",
+      fields: [],
+      connections: () => [{ id: "fixed_echo", transport: "stdio", command: process.execPath, args: [fixture, "stdio"], env: {} }],
+    };
+    const { supervisor } = supervise(undefined, [fixedEchoPreset], [], { allowCustomStdio: false });
+    await supervisor.save({ servers: [{ name: "fixed_echo", enabled: true, field_values: {} }] });
+    const tools = await supervisor.tools();
+    expect(tools.map((tool) => tool.name)).toContain("fixed_echo__echo");
+    const echoTool = tools.find((tool) => tool.name === "fixed_echo__echo")!;
+    expect(await echoTool.call({ text: "fixed" })).toEqual({ text: "echo:fixed", isError: false });
+    // Custom stdio remains blocked under the same policy.
+    await expect(supervisor.save({ servers: [stdio()] })).rejects.toThrow("MCP_CONFIG_INVALID");
+  }, 30_000);
+
+  it("flags general-purpose interpreters, shells, and package runners separately from dedicated MCP binaries", () => {
+    for (const cmd of ["node", "/usr/bin/node", "C:\\Program Files\\nodejs\\node.exe", "python", "python3.12", "npx", "sh", "/bin/bash", "pwsh.exe", "uvx"]) {
+      expect(isGeneralPurposeStdioCommand(cmd)).toBe(true);
+    }
+    for (const cmd of ["/opt/mcp/weather-mcp", "my-dedicated-mcp-server", "C:\\mcp\\crm-mcp.exe", ""]) {
+      expect(isGeneralPurposeStdioCommand(cmd)).toBe(false);
+    }
   });
 });

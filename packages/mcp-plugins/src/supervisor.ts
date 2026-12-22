@@ -33,7 +33,10 @@ export interface McpPluginSupervisorOptions {
   readonly hostServers?: readonly McpHostServer[];
   /** Whether custom stdio plugins are allowed. Defaults to true when omitted. */
   readonly allowCustomStdio?: boolean;
-  /** Optional allowlist of executable commands permitted for custom stdio plugins. */
+  /** Optional allowlist of executable commands permitted for custom stdio plugins.
+   * Note: only restricts the executable name/path, not user-supplied script/args; for interpreter-based
+   * plugins on Web Host, register a host-provided fixed startup configuration via `presets` or `hostServers`.
+   */
   readonly allowedStdioCommands?: readonly string[];
   readonly connectTimeoutMs?: number;
   readonly callTimeoutMs?: number;
@@ -49,6 +52,7 @@ interface Connection {
   /** `<plugin>/<connection id>`; it survives a change of key or headers, while the Connection object does not. */
   readonly id: string;
   readonly plugin: string;
+  readonly isPreset: boolean;
   readonly spec: McpConnectionSpec;
   readonly key: string;
   client?: Client;
@@ -106,7 +110,6 @@ export function createMcpPluginSupervisor(options: McpPluginSupervisorOptions) {
     ...(options.allowCustomStdio !== undefined ? { allowCustomStdio: options.allowCustomStdio } : {}),
     ...(options.allowedStdioCommands !== undefined ? { allowedStdioCommands: options.allowedStdioCommands } : {}),
   };
-  const createTransport = options.createTransport ?? ((spec: McpConnectionSpec) => defaultTransport(spec, policy));
   const hostServers = options.hostServers ?? [];
   const connections = new Map<string, Connection>();
   const configErrors = new Map<string, string>();
@@ -125,7 +128,9 @@ export function createMcpPluginSupervisor(options: McpPluginSupervisorOptions) {
 
   const connect = async (connection: Connection) => {
     const client = new Client({ name: "yourdb", version: "0.1.0" });
-    const transport = createTransport(connection.spec);
+    const transport = options.createTransport
+      ? options.createTransport(connection.spec)
+      : defaultTransport(connection.spec, connection.isPreset ? undefined : policy);
     try {
       await withTimeout(client.connect(transport), connectTimeoutMs, "连接");
       const listed = await withTimeout(client.listTools(), connectTimeoutMs, "读取工具列表");
@@ -198,9 +203,10 @@ export function createMcpPluginSupervisor(options: McpPluginSupervisorOptions) {
     for (const server of config.servers) {
       if (!server.enabled) continue;
       try {
+        const isPreset = Boolean(server.preset && presets.some((item) => item.id === server.preset));
         for (const spec of connectionsOf(server, presets, policy)) {
           const id = `${server.name}/${spec.id}`;
-          desired.set(id, { id, plugin: server.name, spec, key: JSON.stringify(spec), tools: [], closed: false });
+          desired.set(id, { id, plugin: server.name, isPreset, spec, key: JSON.stringify(spec), tools: [], closed: false });
         }
       } catch (error) {
         configErrors.set(server.name, message(error));

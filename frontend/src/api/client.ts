@@ -4,6 +4,7 @@
  */
 
 import type { SubagentChildProgress } from '@data-agent/contracts';
+import { parseHttpErrorResponse } from '@data-agent/transport';
 
 const ENV_API_BASE_URL = (import.meta.env.VITE_API_BASE_URL as string | undefined)?.trim();
 
@@ -80,7 +81,7 @@ export interface AuthResponse {
 
 export async function getAuthStatus(): Promise<AuthStatus> {
     const res = await apiFetch(`${API_BASE_URL}/auth/status`);
-    if (!res.ok) throw new Error('Failed to fetch auth status');
+    if (!res.ok) throw await parseHttpErrorResponse(res, 'Failed to fetch auth status');
     return res.json();
 }
 
@@ -500,7 +501,7 @@ export async function uploadWorkspaceFile(file: File, sessionId: string = ''): P
         method: 'POST',
         body: formData,
     });
-    if (!res.ok) throw new Error('Failed to upload file');
+    if (!res.ok) throw await parseHttpErrorResponse(res, 'Failed to upload file');
     return res.json();
 }
 

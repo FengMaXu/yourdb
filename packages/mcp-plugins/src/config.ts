@@ -4,8 +4,57 @@ import { parseStringMap, type McpConnectionSpec, type McpPreset, type McpPresetV
 export interface McpTransportPolicy {
   /** Whether custom stdio plugins are allowed. Defaults to true when omitted. */
   readonly allowCustomStdio?: boolean;
-  /** Optional allowlist of executable commands permitted for custom stdio plugins (exact trimmed match). */
+  /**
+   * Optional allowlist of executable commands permitted for custom stdio plugins (exact trimmed match).
+   *
+   * Trust boundary: this allowlist only constrains the executable name/path; custom plugin `script`
+   * and `args` remain user-supplied. Never treat general-purpose interpreters, shells, or package
+   * runners (e.g. `node`, `python`, `sh`, `npx`) as restricted plugins via this list on a shared
+   * Web Host — use host-provided fixed startup configurations (`hostServers` or fixed `McpPreset`
+   * definitions) instead.
+   */
   readonly allowedStdioCommands?: readonly string[];
+}
+
+/**
+ * General-purpose interpreters, shells, and package runners whose execution cannot be safely
+ * constrained by command-name allowlisting alone when `script` and `args` are user-controlled.
+ */
+export const GENERAL_PURPOSE_STDIO_COMMANDS: ReadonlySet<string> = new Set([
+  "node",
+  "nodejs",
+  "deno",
+  "bun",
+  "python",
+  "python3",
+  "py",
+  "sh",
+  "bash",
+  "zsh",
+  "dash",
+  "fish",
+  "cmd",
+  "powershell",
+  "pwsh",
+  "npx",
+  "npm",
+  "pnpm",
+  "yarn",
+  "uvx",
+  "uv",
+  "ruby",
+  "perl",
+  "php",
+  "env",
+]);
+
+/** Returns true when a command refers to a general-purpose interpreter, shell, or package runner. */
+export function isGeneralPurposeStdioCommand(command: string): boolean {
+  const trimmed = command.trim();
+  if (!trimmed) return false;
+  const base = trimmed.split(/[/\\]/).pop()?.toLowerCase() ?? "";
+  const stem = base.replace(/\.(exe|cmd|bat|com|ps1)$/i, "");
+  return GENERAL_PURPOSE_STDIO_COMMANDS.has(stem) || /^python\d+(\.\d+)?$/.test(stem);
 }
 
 /**

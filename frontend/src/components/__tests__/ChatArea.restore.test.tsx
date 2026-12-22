@@ -6,6 +6,9 @@ const runtime = vi.hoisted(() => ({
     listener: undefined as Listener | undefined,
     options: undefined as { afterSequence?: number; onConnected?: () => void; onConnectionChange?: (state: string) => void } | undefined,
     state: undefined as unknown,
+    initialSessionState: null as { sessionId: string; state: unknown } | null,
+    runStateReads: 0,
+    fullStateReads: 0,
     subscribeCalls: 0,
     transcriptReloads: 0,
     sequence: 100,
@@ -16,7 +19,20 @@ vi.mock('../../api/runtime-client', () => ({
     steerAgentViaRuntime: vi.fn(),
     stopAgentViaRuntime: vi.fn(),
     getRuntimeClient: vi.fn(() => ({ dispatch: vi.fn() })),
-    getSessionStateViaRuntime: vi.fn(async () => runtime.state),
+    getSessionRunStateViaRuntime: vi.fn(async () => {
+        runtime.runStateReads += 1;
+        const s = runtime.state as { inProgressRun?: unknown; pendingClarification?: unknown; eventSequence?: number; eventInstance?: string } | undefined;
+        return {
+            inProgressRun: s?.inProgressRun ?? null,
+            pendingClarification: s?.pendingClarification ?? null,
+            eventSequence: s?.eventSequence ?? 0,
+            ...(s?.eventInstance ? { eventInstance: s.eventInstance } : {}),
+        };
+    }),
+    getSessionStateViaRuntime: vi.fn(async () => {
+        runtime.fullStateReads += 1;
+        return runtime.state;
+    }),
     getTranscriptViaRuntime: vi.fn(async () => {
         runtime.transcriptReloads += 1;
         return [
@@ -38,6 +54,7 @@ vi.mock('../../hooks/useSession', () => ({
         currentTask: { id: 'task-1', name: 'Task' },
         currentSession: { id: 'session-1', taskId: 'task-1', name: 'Session' },
         currentTranscript: [{ id: 'u1', role: 'user', content: '三行业指标' }],
+        initialSessionState: runtime.initialSessionState,
         attachedFiles: [],
         setAttachedFiles: vi.fn(),
         setCurrentTranscript: vi.fn(),
@@ -63,6 +80,9 @@ describe('ChatArea restoring a session', () => {
     beforeEach(() => {
         runtime.listener = undefined;
         runtime.options = undefined;
+        runtime.initialSessionState = null;
+        runtime.runStateReads = 0;
+        runtime.fullStateReads = 0;
         runtime.subscribeCalls = 0;
         runtime.transcriptReloads = 0;
         Element.prototype.scrollTo = vi.fn();
@@ -198,12 +218,37 @@ describe('ChatArea restoring a session', () => {
         await waitFor(() => expect(screen.getByText('三行业指标')).toBeTruthy());
         await act(async () => { await Promise.resolve(); });
         expect(runtime.subscribeCalls).toBe(0);
+        // Cached idle switch calls lightweight session.state once and never fetches full session.transcript.
+        expect(runtime.runStateReads).toBe(1);
+        expect(runtime.fullStateReads).toBe(0);
+    });
+
+    it('consumes initialSessionState directly without redundant session.state or session.transcript calls', async () => {
+        runtime.initialSessionState = {
+            sessionId: 'session-1',
+            state: {
+                messages: [{ id: 'u1', role: 'user', content: '三行业指标' }],
+                inProgressRun: { runId: 'run-initial', startedAt: 10 },
+                pendingClarification: { clarificationId: 'c-init', question: '确认口径？', options: ['含税', '不含税'] },
+                eventSequence: 55,
+                eventInstance: 'inst-initial',
+            },
+        };
+        renderChat();
+        await waitFor(() => expect(runtime.listener).toBeDefined());
+        expect(runtime.options?.afterSequence).toBe(55);
+        expect(screen.getByText('确认口径？')).toBeTruthy();
+        expect(runtime.runStateReads).toBe(0);
+        expect(runtime.fullStateReads).toBe(0);
     });
 });
 
 describe('ChatArea clarification', () => {
     beforeEach(() => {
         runtime.listener = undefined;
+        runtime.initialSessionState = null;
+        runtime.runStateReads = 0;
+        runtime.fullStateReads = 0;
         runtime.state = {
             messages: [{ id: 'u1', role: 'user', content: '三行业指标' }],
             inProgressRun: { runId: 'run-1', startedAt: 1 },

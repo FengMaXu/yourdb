@@ -22,17 +22,19 @@ interface SectionHeaderProps {
     icon: React.ReactNode;
     label: string;
     expanded: boolean;
+    /** Highlights the header in brand color when its workspace view is active. */
+    active?: boolean;
     onToggle: () => void;
     /** Section-level actions, shown on the header while the section is open. */
     actions?: React.ReactNode;
 }
 
 /** A top-level sidebar entry that opens a tree, with its actions on the same row. */
-export const SectionHeader: React.FC<SectionHeaderProps> = ({ icon, label, expanded, onToggle, actions }) => (
+export const SectionHeader: React.FC<SectionHeaderProps> = ({ icon, label, expanded, active = false, onToggle, actions }) => (
     <div className="relative">
         <button
             type="button"
-            className={cn(NAV_ITEM, expanded && NAV_EXPANDED, expanded && actions && 'pr-16')}
+            className={cn(NAV_ITEM, active && NAV_EXPANDED, expanded && actions && 'pr-16')}
             title={label}
             aria-label={label}
             aria-expanded={expanded}
@@ -106,12 +108,14 @@ export const TreeRow: React.FC<TreeRowProps> = ({
     editor,
 }) => {
     const expandable = expanded !== undefined;
-    const chevron = (
+    const showChevronSlot = expandable || depth > 0;
+    const chevron = showChevronSlot ? (
         <span className={cn('inline-flex flex-[0_0_14px] text-[var(--thread-muted)] transition-transform motion-reduce:transition-none', expanded && 'rotate-90')} aria-hidden="true">
             {expandable && <ChevronRight className="size-3.5" />}
         </span>
-    );
+    ) : null;
     const iconSpan = <span className={cn('inline-flex flex-none', active ? 'text-brand' : 'text-muted-foreground')} aria-hidden="true">{icon}</span>;
+    void secondary;
 
     return (
         // --row-bg is the row's current ground, so the actions' fade matches it.
@@ -147,7 +151,6 @@ export const TreeRow: React.FC<TreeRowProps> = ({
                     {iconSpan}
                     <span className="min-w-0 flex-auto truncate">
                         {label}
-                        {secondary && <span className="ml-1.5 font-[family-name:var(--font-code)] text-[0.7rem] font-normal text-[var(--thread-muted)]">{secondary}</span>}
                     </span>
                     {meta !== undefined && meta !== null && <span className="max-w-[5em] flex-none truncate font-[family-name:var(--font-code)] text-[0.68rem] text-[var(--thread-muted)]">{meta}</span>}
                 </button>

@@ -20,9 +20,9 @@ const pythonExecutable = process.env.DATA_AGENT_PYTHON ?? (existsSync(packedPyth
 
 const { createDataAgentApplication } = await import(toUrl(path.join(root, "packages/runtime/dist/index.js")));
 const { createRuntimeServer } = await import(toUrl(path.join(root, "apps/server/dist/index.js")));
-const { createConfiguredQueryExecutor } = await import(toUrl(path.join(root, "packages/database/dist/index.js")));
+const { createConfiguredQueryExecutor, resolveWebHostSqlitePolicy } = await import(toUrl(path.join(root, "packages/database/dist/index.js")));
 const { createHostTesters } = await import(toUrl(path.join(root, "apps/server/dist/host-testers.js")));
-const { createMcpPluginSupervisor, databaseHostServer } = await import(toUrl(path.join(root, "packages/mcp-plugins/dist/index.js")));
+const { createMcpPluginSupervisor, databaseHostServer, isGeneralPurposeStdioCommand } = await import(toUrl(path.join(root, "packages/mcp-plugins/dist/index.js")));
 
 const databaseServers = {
   mysql: { command: process.execPath, args: [path.join(root, "packages", "mcp-mysql", "dist", "cli.js")] },
@@ -30,10 +30,13 @@ const databaseServers = {
   sqlite: { command: process.execPath, args: [path.join(root, "packages", "mcp-sqlite", "dist", "cli.js")] },
 };
 
+const sqlitePolicy = resolveWebHostSqlitePolicy(dataDir, process.env);
+
 let application;
 const queryExecutor = createConfiguredQueryExecutor({
   readSettings: () => application.getConfig("ui.settings"),
   servers: databaseServers,
+  sqlitePolicy,
 });
 const resolveQueryExecutor = () => queryExecutor.resolve();
 
@@ -44,13 +47,7 @@ application = await createDataAgentApplication({
   builtinKnowledgeRoots,
   pythonExecutable,
   queryExecutor: resolveQueryExecutor,
-  ...(process.env.TYPESAFE_API_KEY?.trim() ? {
-    jevHypothesisComparison: {
-      apiKey: process.env.TYPESAFE_API_KEY.trim(),
-      model: process.env.TYPESAFE_MODEL?.trim() || "jev-1.13.0",
-      ...(process.env.TYPESAFE_ENDPOINT?.trim() ? { endpoint: process.env.TYPESAFE_ENDPOINT.trim() } : {}),
-    },
-  } : {}),
+  sqlitePolicy,
   // Enable bounded reviewer and authorized knowledge exploration. SQL exploration
   // remains unavailable until the host supplies a database-enforced scoped executor.
   enableSubagents: true,
@@ -74,11 +71,23 @@ application = await createDataAgentApplication({
   packagedRoot,
   skillRoots,
 });
-application.setHostTesters(createHostTesters({ databaseServers }));
+application.setHostTesters(createHostTesters({ databaseServers, sqlitePolicy }));
+// Trust boundary: DATA_AGENT_MCP_ALLOWED_STDIO_COMMANDS only restricts the executable name/path;
+// users can still supply arbitrary `script` and `args` for custom stdio plugins. Only allowlist
+// dedicated, self-contained MCP server binaries — never general-purpose interpreters/shells/runners
+// (node, python, sh, npx, etc.). For interpreter-backed stdio plugins on Web Host, register a
+// host-provided fixed startup configuration (hostServers or a fixed McpPreset) instead.
 const allowedMcpStdioCommands = (process.env.DATA_AGENT_MCP_ALLOWED_STDIO_COMMANDS ?? "")
   .split(",")
   .map((command) => command.trim())
   .filter(Boolean);
+const generalPurposeAllowlisted = allowedMcpStdioCommands.filter(isGeneralPurposeStdioCommand);
+if (generalPurposeAllowlisted.length > 0) {
+  console.warn(
+    `[data-agent-web] WARNING: DATA_AGENT_MCP_ALLOWED_STDIO_COMMANDS includes general-purpose interpreter/runner(s) (${generalPurposeAllowlisted.join(", ")}). ` +
+    "Command-name allowlisting still allows arbitrary script/args; prefer host-provided fixed startup configurations (hostServers or fixed presets).",
+  );
+}
 application.setMcpPlugins(createMcpPluginSupervisor({
   readConfig: () => application.getConfig("mcp.config"),
   writeConfig: (config) => application.setConfig("mcp.config", config),
