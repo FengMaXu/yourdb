@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
-import { mkdtemp, mkdir, rm, utimes, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, realpath, rm, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -132,6 +132,8 @@ describe("KnowledgeIndex stat diffing, built-in caching, inverted index, and O(S
     try {
       await mkdir(join(builtin, "doc"), { recursive: true });
       await mkdir(join(user, "doc"), { recursive: true });
+      const builtinReal = await realpath(builtin);
+      const userReal = await realpath(user);
       await writeFile(join(builtin, "doc", "rules.md"), doc("sql-rules", "# Rules\n\nUse COUNT(DISTINCT id).", "method"), "utf8");
       await writeFile(join(user, "doc", "sales.md"), doc("sales-def", "# Sales\n\nGross revenue definition."), "utf8");
       await writeFile(join(user, "doc", "missing.md"), "# Missing frontmatter only", "utf8");
@@ -151,9 +153,9 @@ describe("KnowledgeIndex stat diffing, built-in caching, inverted index, and O(S
       // Zero readFile calls for unchanged valid AND unchanged invalid (missing_metadata) files
       expect(fsSpies.readFilePaths).toEqual([]);
       // Zero directory walks under the readOnly built-in root
-      expect(fsSpies.readdirPaths.some((p) => p.startsWith(builtin))).toBe(false);
+      expect(fsSpies.readdirPaths.some((p) => p.startsWith(builtinReal))).toBe(false);
       // Writable root was walked, and diagnostics are preserved
-      expect(fsSpies.readdirPaths.some((p) => p.startsWith(user))).toBe(true);
+      expect(fsSpies.readdirPaths.some((p) => p.startsWith(userReal))).toBe(true);
       expect(index.diagnostics()).toEqual([expect.objectContaining({ code: "missing_metadata", path: "doc/missing.md" })]);
 
       // Fix the invalid file -> only that file is read and diagnostic clears
@@ -187,6 +189,7 @@ describe("KnowledgeIndex stat diffing, built-in caching, inverted index, and O(S
       await mkdir(join(user, "doc"), { recursive: true });
       await writeFile(join(builtin, "doc", "rules.md"), doc("sql-rules", "# Rules\n\nbuiltinrulesalpha", "method"), "utf8");
       await writeFile(join(builtin, "doc", "guide.md"), doc("sql-guide", "# Guide\n\nbuiltinguidebeta", "method"), "utf8");
+      const builtinReal = await realpath(builtin);
 
       const index = new KnowledgeIndex({ requireMetadata: true });
       await index.loadDirectory(builtin, { readOnly: true });
@@ -220,8 +223,8 @@ describe("KnowledgeIndex stat diffing, built-in caching, inverted index, and O(S
 
       await index.reload();
 
-      expect(fsSpies.readdirPaths.some((p) => p.startsWith(builtin))).toBe(false);
-      expect(fsSpies.readFilePaths.some((p) => p.startsWith(builtin))).toBe(false);
+      expect(fsSpies.readdirPaths.some((p) => p.startsWith(builtinReal))).toBe(false);
+      expect(fsSpies.readFilePaths.some((p) => p.startsWith(builtinReal))).toBe(false);
       expect(index.diagnostics()).toEqual([]);
       expect(index.search("builtinrulesalpha")).toHaveLength(1);
       expect(index.search("builtinguidebeta")).toHaveLength(1);
