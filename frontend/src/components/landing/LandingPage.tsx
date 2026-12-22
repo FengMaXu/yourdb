@@ -69,44 +69,31 @@ type SectionId = typeof SECTIONS[number]['id'];
  * workbench's own widgets. The figures add up: the categories sum to the total, and each change
  * is against last week's figure the total's +6.2% implies.
  */
-const DEMO = {
-    zh: {
-        crumbs: ['任务', '经营分析', '华东区周报'],
-        ask: '华东区本周销售额怎么样？按品类拆开看',
-        running: '正在查询 sales_weekly',
-        done: '查询了 sales_weekly，核对了口径',
-        took: '8.2 秒',
-        answer: '华东区本周销售额 1,284 万元，环比 +6.2%。电子产品贡献了约四分之三的增长，家居是唯一下滑的品类。',
-        metricsTitle: '核心指标',
+function buildDemo(t: (key: string) => string) {
+    return {
+        crumbs: [t('landing.demo.crumb1'), t('landing.demo.crumb2'), t('landing.demo.crumb3')],
+        ask: t('landing.demo.ask'),
+        running: t('landing.demo.running'),
+        done: t('landing.demo.done'),
+        took: t('landing.demo.took'),
+        answer: t('landing.demo.answer'),
+        metricsTitle: t('landing.demo.metricsTitle'),
         metrics: [
-            { label: '本周销售额', value: '1,284 万元', change: '环比 +6.2%' },
-            { label: '增长最快', value: '电子产品', change: '环比 +13.4%' },
-            { label: '唯一下滑', value: '家居', change: '环比 -1.2%' },
+            { label: t('landing.demo.metric1.label'), value: t('landing.demo.metric1.value'), change: t('landing.demo.metric1.change') },
+            { label: t('landing.demo.metric2.label'), value: t('landing.demo.metric2.value'), change: t('landing.demo.metric2.change') },
+            { label: t('landing.demo.metric3.label'), value: t('landing.demo.metric3.value'), change: t('landing.demo.metric3.change') },
         ],
-        tableTitle: '分品类明细',
-        columns: ['品类', '销售额（万元）', '环比'],
-        rows: [['电子产品', '486', '+13.4%'], ['服装', '312', '+4.0%'], ['食品饮料', '268', '+3.1%'], ['家居', '218', '-1.2%']],
-        basis: '口径：sales_weekly.amount，含税，按下单时间统计。',
-    },
-    en: {
-        crumbs: ['Tasks', 'Business review', 'East region weekly'],
-        ask: 'How did the East region sell this week? Break it down by category',
-        running: 'Querying sales_weekly',
-        done: 'Queried sales_weekly and checked the definition',
-        took: '8.2 s',
-        answer: 'East region sales this week were ¥12.84M, up 6.2% on last week. Electronics drove about three quarters of the growth; home goods was the only category that fell.',
-        metricsTitle: 'Key figures',
-        metrics: [
-            { label: 'Sales this week', value: '¥12.84M', change: '+6.2% week on week' },
-            { label: 'Fastest growing', value: 'Electronics', change: '+13.4% week on week' },
-            { label: 'Only decline', value: 'Home goods', change: '-1.2% week on week' },
+        tableTitle: t('landing.demo.tableTitle'),
+        columns: [t('landing.demo.col1'), t('landing.demo.col2'), t('landing.demo.col3')],
+        rows: [
+            [t('landing.demo.row1'), '486', '+13.4%'],
+            [t('landing.demo.row2'), '312', '+4.0%'],
+            [t('landing.demo.row3'), '268', '+3.1%'],
+            [t('landing.demo.row4'), '218', '-1.2%'],
         ],
-        tableTitle: 'By category',
-        columns: ['Category', 'Sales (¥10k)', 'Change'],
-        rows: [['Electronics', '486', '+13.4%'], ['Apparel', '312', '+4.0%'], ['Food & drink', '268', '+3.1%'], ['Home goods', '218', '-1.2%']],
-        basis: 'Definition: sales_weekly.amount, tax included, by order date.',
-    },
-};
+        basis: t('landing.demo.basis'),
+    };
+}
 
 function prefersReducedMotion(): boolean {
     return typeof window !== 'undefined' && typeof window.matchMedia === 'function'
@@ -132,8 +119,8 @@ const RISE = 'animate-rise-sm motion-reduce:animate-none';
 
 /** The workbench, answering one question: its rail, breadcrumb, the turn and the composer. */
 const WorkbenchDemo: React.FC = () => {
-    const { t, language } = useLanguage();
-    const demo = DEMO[language === 'en' ? 'en' : 'zh'];
+    const { t } = useLanguage();
+    const demo = buildDemo(t);
     const stage = useDemoStage();
 
     const metrics: WidgetSpec = { widget_id: 'demo-metrics', kind: 'metric_cards', title: demo.metricsTitle, data: demo.metrics };
@@ -152,9 +139,9 @@ const WorkbenchDemo: React.FC = () => {
     ];
 
     return (
-        <figure className="m-0 rounded-[20px] bg-[var(--frame-backdrop)] p-1.5 shadow-[0_30px_80px_-40px_rgba(28,25,23,0.45)] sm:p-2.5">
+        <figure className="m-0 rounded-xl bg-[var(--frame-backdrop)] p-1.5 shadow-[0_30px_80px_-40px_rgba(28,25,23,0.45)] sm:p-2.5">
             <figcaption className="sr-only">{t('landing.hero.demoLabel')}</figcaption>
-            <div className="grid overflow-hidden rounded-xl bg-white ring-1 ring-foreground/5 md:grid-cols-[184px_minmax(0,1fr)]" aria-hidden="true">
+            <div className="grid overflow-hidden rounded-xl bg-white ring-1 ring-foreground/5 md:grid-cols-[184px_minmax(0,1fr)]" aria-hidden="true" inert>
                 <aside className="hidden flex-col gap-1 border-r border-border bg-paper px-3 py-4 md:flex">
                     <span className="mb-4 px-2 text-[1.35rem] leading-none text-foreground"><BrandWordmark /></span>
                     {rail.map(({ label, icon: Icon, active }) => (
@@ -221,12 +208,12 @@ const SectionHead: React.FC<{ id: SectionId; dark?: boolean; children?: React.Re
         <div className="max-w-[640px]">
             <p className="flex items-center gap-2 font-mono text-xs">
                 <span className={dark ? 'text-brand-bright' : 'text-brand'}>0{index + 1}</span>
-                <span className={dark ? 'text-muted-foreground' : 'text-faint'}>-- <span lang={language === 'zh' ? 'en' : undefined}>{SECTIONS[index].keyword}</span> · {t(`landing.${id}.kicker`)}</span>
+                <span className={dark ? 'text-ink-panel-muted' : 'text-faint'}>-- <span lang={language === 'zh' ? 'en' : undefined}>{SECTIONS[index].keyword}</span> · {t(`landing.${id}.kicker`)}</span>
             </p>
             <h2 className={cn('mt-4 text-[clamp(1.9rem,3.6vw,2.75rem)] leading-[1.15] font-[650] tracking-[-0.02em] [font-feature-settings:"halt"]', dark ? 'text-white' : 'text-foreground')}>
                 {children ?? t(`landing.${id}.title`)}
             </h2>
-            <p className={cn('mt-4 text-[1.05rem] leading-relaxed', dark ? 'text-faint' : 'text-body')}>{t(`landing.${id}.desc`)}</p>
+            <p className={cn('mt-4 text-[1.05rem] leading-relaxed', dark ? 'text-ink-panel-muted' : 'text-body')}>{t(`landing.${id}.desc`)}</p>
         </div>
     );
 };
@@ -270,8 +257,8 @@ const Personas: React.FC = () => {
     return (
         <Section id="who">
             <SectionHead id="who" />
-            <div className="mt-12 overflow-hidden rounded-xl border border-border bg-white">
-                <Table className="min-w-[560px]">
+            <div className="mt-12 rounded-xl border border-border bg-white">
+                <Table className="min-w-[560px]" containerLabel={t('landing.who.tableLabel')}>
                     <TableHeader className="bg-paper">
                         <TableRow>
                             <TableHead className="w-[22%] px-5 font-mono text-xs font-normal text-muted-foreground">{t('landing.who.col.role')}</TableHead>
@@ -299,7 +286,9 @@ const PHONE_BARS = [46, 70, 58, 84, 66, 100];
 const Phone: React.FC = () => {
     const { t } = useLanguage();
     return (
+        // eslint-disable-next-line no-restricted-syntax -- Decorative phone bezel frame (out of scope per DESIGN.md)
         <div className="mx-auto w-[300px] max-w-full flex-none rounded-[40px] border border-white/15 bg-white/5 p-2.5" role="img" aria-label={t('landing.phone.label')}>
+            {/* eslint-disable-next-line no-restricted-syntax -- Decorative phone bezel frame (out of scope per DESIGN.md) */}
             <div className="flex min-h-[560px] flex-col overflow-hidden rounded-[32px] bg-white text-foreground" aria-hidden="true">
                 <div className="flex items-center gap-2 border-b border-border px-[18px] pt-5 pb-3.5">
                     <BrandMark className="h-5" />
@@ -518,7 +507,7 @@ const LandingPage: React.FC = () => {
     );
 
     return (
-        <main className="h-dvh overflow-x-hidden overflow-y-auto scroll-smooth bg-background text-foreground motion-reduce:scroll-auto">
+        <div className="h-dvh overflow-x-hidden overflow-y-auto scroll-smooth bg-background text-foreground motion-reduce:scroll-auto">
             <SkipLink href="#landing-content" className="not-focus-visible:shadow-none">{t('accessibility.skipToContent')}</SkipLink>
 
             <header className="sticky top-0 z-40 border-b border-border bg-white/85 backdrop-blur-md">
@@ -536,49 +525,51 @@ const LandingPage: React.FC = () => {
                     </nav>
                     <div className="flex items-center gap-1.5">
                         <Button variant="ghost" className="h-9 gap-1.5 px-3 text-body" onClick={toggleLanguage} lang={language === 'zh' ? 'en' : 'zh-CN'}>
-                            <Languages aria-hidden="true" />{language === 'zh' ? 'EN' : '中文'}
+                            <Languages aria-hidden="true" />{t('landing.langSwitch')}
                         </Button>
                         {getStarted('h-9 px-4', t('landing.enterApp'))}
                     </div>
                 </div>
             </header>
 
-            <section id="landing-content" className="relative">
-                <div className={cn(WRAP, 'pt-16 pb-20 text-center md:pt-24 md:pb-28')}>
-                    <p className="font-mono text-xs text-faint">-- {t('landing.hero.subtitle')}</p>
-                    <h1 lang={englishPartLang} className="mx-auto mt-5 max-w-[16ch] text-[clamp(2.4rem,6vw,4.5rem)] leading-[1.05] font-bold tracking-[-0.04em] text-foreground">
-                        Anytime, anywhere, it&apos;s <span className="text-brand">yourdb</span>.
-                    </h1>
-                    <p className="mx-auto mt-6 max-w-[640px] text-[1.1rem] leading-relaxed text-balance text-body">{t('landing.hero.lead')}</p>
-                    <div className="mt-9 flex flex-wrap justify-center gap-3">
-                        {getStarted('h-11 gap-2 px-5 text-[0.95rem]', <>{t('landing.hero.primary')}<ArrowRight /></>)}
-                        <a href="#what" className={cn(buttonVariants({ variant: 'outline' }), 'h-11 gap-2 px-5 text-[0.95rem]')}>
-                            {t('landing.hero.secondary')}<ArrowDown />
-                        </a>
+            <main id="landing-content" tabIndex={-1} className="focus:outline-none">
+                <section className="relative">
+                    <div className={cn(WRAP, 'pt-16 pb-20 text-center md:pt-24 md:pb-28')}>
+                        <p className="font-mono text-xs text-faint">-- {t('landing.hero.subtitle')}</p>
+                        <h1 lang={englishPartLang} className="mx-auto mt-5 max-w-[16ch] text-[clamp(2.4rem,6vw,4.5rem)] leading-[1.05] font-bold tracking-[-0.04em] text-foreground">
+                            Anytime, anywhere, it&apos;s <span className="text-brand">yourdb</span>.
+                        </h1>
+                        <p className="mx-auto mt-6 max-w-[640px] text-[1.1rem] leading-relaxed text-balance text-body">{t('landing.hero.lead')}</p>
+                        <div className="mt-9 flex flex-wrap justify-center gap-3">
+                            {getStarted('h-11 gap-2 px-5 text-[0.95rem]', <>{t('landing.hero.primary')}<ArrowRight /></>)}
+                            <a href="#what" className={cn(buttonVariants({ variant: 'outline' }), 'h-11 gap-2 px-5 text-[0.95rem]')}>
+                                {t('landing.hero.secondary')}<ArrowDown />
+                            </a>
+                        </div>
+                        <div className="mt-14 md:mt-16"><WorkbenchDemo /></div>
                     </div>
-                    <div className="mt-14 md:mt-16"><WorkbenchDemo /></div>
-                </div>
-            </section>
+                </section>
 
-            <Capabilities />
-            <Personas />
-            <Devices />
-            <Promises />
-            <Steps />
+                <Capabilities />
+                <Personas />
+                <Devices />
+                <Promises />
+                <Steps />
 
-            <section className="relative isolate overflow-hidden bg-ink-panel text-ink-panel-foreground">
-                <InkBackdrop />
-                <div className={cn(WRAP, 'py-24 md:py-32')}>
-                    <p className="font-mono text-xs text-muted-foreground">
-                        <span lang={englishPartLang} className="text-brand-bright">LIMIT</span> 1; -- {t('landing.final.kicker')}
-                    </p>
-                    <h2 className="mt-6 max-w-[18ch] text-[clamp(2.2rem,5vw,4rem)] leading-[1.1] font-bold tracking-[-0.03em] text-white">{t('landing.final.title')}</h2>
-                    <div className="mt-10 flex flex-wrap items-center justify-between gap-6">
-                        <p className="text-lg text-faint">{t('landing.final.desc')}</p>
-                        {getStarted('h-12 gap-2 bg-white px-6 text-base text-foreground hover:bg-white/90', <>{t('landing.hero.primary')}<ArrowRight /></>)}
+                <section className="relative isolate overflow-hidden bg-ink-panel text-ink-panel-foreground">
+                    <InkBackdrop />
+                    <div className={cn(WRAP, 'py-24 md:py-32')}>
+                        <p className="font-mono text-xs text-ink-panel-muted">
+                            <span lang={englishPartLang} className="text-brand-bright">LIMIT</span> 1; -- {t('landing.final.kicker')}
+                        </p>
+                        <h2 className="mt-6 max-w-[18ch] text-[clamp(2.2rem,5vw,4rem)] leading-[1.1] font-bold tracking-[-0.03em] text-white">{t('landing.final.title')}</h2>
+                        <div className="mt-10 flex flex-wrap items-center justify-between gap-6">
+                            <p className="text-lg text-ink-panel-muted">{t('landing.final.desc')}</p>
+                            {getStarted('h-12 gap-2 bg-white px-6 text-base text-foreground hover:bg-white/90', <>{t('landing.hero.primary')}<ArrowRight /></>)}
+                        </div>
                     </div>
-                </div>
-            </section>
+                </section>
+            </main>
 
             <footer className="border-t border-border">
                 <div className={cn(WRAP, 'flex flex-wrap items-center justify-between gap-3 py-6 font-mono text-xs text-muted-foreground')}>
@@ -592,7 +583,7 @@ const LandingPage: React.FC = () => {
             </footer>
 
             <DownloadDialog open={downloadOpen} onOpenChange={setDownloadOpen} />
-        </main>
+        </div>
     );
 };
 

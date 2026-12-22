@@ -16,9 +16,6 @@ const SQL_LINES = [
     ['WHERE', 'auth.sql.where'],
 ] as const;
 
-const FIELD = 'h-11 rounded-lg border-input bg-white px-3.5 text-[0.95rem] text-foreground md:text-[0.95rem] hover:border-border-strong focus-visible:border-brand focus-visible:ring-4 focus-visible:ring-brand/15';
-const ACTION = 'h-11 gap-2 rounded-lg text-[0.925rem] font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand focus-visible:ring-0';
-
 /** Sign-in: the brand's SQL voice on a dark panel, the form on paper. */
 const LoginView: React.FC = () => {
     const { login, register, registrationOpen } = useAuth();
@@ -59,12 +56,12 @@ const LoginView: React.FC = () => {
         <main className="grid min-h-screen w-screen grid-cols-1 bg-paper min-[861px]:grid-cols-2">
             <aside className="relative isolate hidden flex-col justify-between gap-8 overflow-hidden bg-ink-panel px-12 py-10 text-ink-panel-foreground min-[861px]:flex" aria-hidden="true">
                 <InkBackdrop />
-                <div className="flex items-center gap-2.5 font-mono text-xs text-faint">
-                    <span className="inline-block size-[7px] rounded-full bg-brand-bright shadow-[0_0_0_4px_rgba(234,88,12,0.18)]" />
+                <div className="flex items-center gap-2.5 font-mono text-xs text-ink-panel-muted">
+                    <span className="inline-block size-[7px] rounded-full bg-brand-bright shadow-[var(--shadow-brand-glow)]" />
                     yourdb.sql
                 </div>
                 <pre className="m-0 grid gap-1.5 font-mono text-[clamp(1.15rem,1.9vw,1.6rem)] leading-normal whitespace-pre-wrap text-paper">
-                    <span className="mb-2.5 animate-type-in text-[0.6em] text-muted-foreground motion-reduce:animate-none">-- {t('auth.sql.comment')}</span>
+                    <span className="mb-2.5 animate-type-in text-[0.6em] text-ink-panel-muted motion-reduce:animate-none">-- {t('auth.sql.comment')}</span>
                     {SQL_LINES.map(([keyword, key], index) => (
                         <span
                             key={keyword}
@@ -76,7 +73,7 @@ const LoginView: React.FC = () => {
                     ))}
                     <span className="mt-0.5 h-[1.15em] w-[0.6ch] animate-blink bg-brand-bright motion-reduce:animate-none" />
                 </pre>
-                <p className="max-w-[34ch] text-sm leading-relaxed text-faint">{t('auth.tagline')}</p>
+                <p className="max-w-[34ch] text-sm leading-relaxed text-ink-panel-muted">{t('auth.tagline')}</p>
             </aside>
             <div className="grid place-items-center px-8 py-10">
                 <form className="flex w-[min(360px,100%)] animate-rise flex-col gap-[18px] text-left motion-reduce:animate-none" onSubmit={handleSubmit}>
@@ -90,7 +87,7 @@ const LoginView: React.FC = () => {
                         <Label htmlFor="auth-username" className="text-[0.85rem] leading-normal font-semibold text-foreground">{t('auth.username')}</Label>
                         <Input
                             id="auth-username"
-                            className={FIELD}
+                            className="h-11 px-3.5 text-[0.95rem]"
                             value={username}
                             onChange={(event) => setUsername(event.target.value)}
                             autoComplete="username"
@@ -105,7 +102,7 @@ const LoginView: React.FC = () => {
                         <Label htmlFor="auth-password" className="text-[0.85rem] leading-normal font-semibold text-foreground">{t('auth.password')}</Label>
                         <Input
                             id="auth-password"
-                            className={FIELD}
+                            className="h-11 px-3.5 text-[0.95rem]"
                             type="password"
                             value={password}
                             onChange={(event) => setPassword(event.target.value)}
@@ -121,8 +118,8 @@ const LoginView: React.FC = () => {
                         </div>
                     )}
 
-                    <Button type="submit" disabled={submitting} className={`${ACTION} mt-1.5 bg-primary text-white shadow-[0_1px_2px_rgba(28,25,23,0.2),inset_0_1px_0_rgba(255,255,255,0.08)] hover:bg-primary-hover active:scale-[0.985] disabled:cursor-progress disabled:opacity-70 [&_svg:not([class*='size-'])]:size-[17px]`}>
-                        {submitting ? <Loader2 className="animate-spin" /> : isRegister ? <UserPlus /> : <LogIn />}
+                    <Button type="submit" size="lg" disabled={submitting} className="mt-1.5 h-11 text-[0.925rem] active:not-disabled:scale-[0.985] disabled:cursor-progress disabled:opacity-70 [&_svg:not([class*='size-'])]:size-[17px]">
+                        {submitting ? <Loader2 className="animate-spin motion-reduce:animate-none" /> : isRegister ? <UserPlus /> : <LogIn />}
                         <span>{submitting ? t('auth.submitting') : isRegister ? t('auth.createAccount') : t('auth.signIn')}</span>
                     </Button>
 
@@ -130,7 +127,7 @@ const LoginView: React.FC = () => {
                         <Button
                             type="button"
                             variant="ghost"
-                            className={`${ACTION} h-9 bg-transparent text-body hover:bg-transparent hover:text-foreground hover:underline hover:underline-offset-[3px]`}
+                            className="h-9 text-[0.925rem] hover:bg-transparent hover:underline hover:underline-offset-[3px]"
                             onClick={() => setMode(isRegister ? 'login' : 'register')}
                         >
                             {isRegister ? t('auth.useExisting') : t('auth.createFirst')}

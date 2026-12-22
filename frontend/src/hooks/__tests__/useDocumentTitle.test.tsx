@@ -49,7 +49,7 @@ describe('useDocumentTitle', () => {
         expect(document.title).toBe('yourdb');
     });
 
-    it('maps all WorkspaceView kinds and sub-tabs across Chinese and English locales', () => {
+    it('maps all WorkspaceView kinds and settings sections across Chinese and English locales', () => {
         const { rerender } = render(
             <LanguageProvider>
                 <WorkspaceTitleHarness view={{ kind: 'chat' }} />
@@ -59,17 +59,17 @@ describe('useDocumentTitle', () => {
 
         rerender(
             <LanguageProvider>
-                <WorkspaceTitleHarness view={{ kind: 'plugins', tab: 'MCP' }} />
+                <WorkspaceTitleHarness view={{ kind: 'settings', section: 'advanced' }} />
             </LanguageProvider>,
         );
-        expect(document.title).toBe('MCP - 插件管理 - yourdb');
+        expect(document.title).toBe('高级 - 设置 - yourdb');
 
         rerender(
             <LanguageProvider>
-                <WorkspaceTitleHarness view={{ kind: 'plugins', tab: 'Skills' }} />
+                <WorkspaceTitleHarness view={{ kind: 'settings', section: 'model' }} />
             </LanguageProvider>,
         );
-        expect(document.title).toBe('Skills - 插件管理 - yourdb');
+        expect(document.title).toBe('模型 - 设置 - yourdb');
 
         rerender(
             <LanguageProvider>
@@ -90,10 +90,10 @@ describe('useDocumentTitle', () => {
 
         rerender(
             <LanguageProvider>
-                <WorkspaceTitleHarness view={{ kind: 'plugins', tab: 'MCP' }} />
+                <WorkspaceTitleHarness view={{ kind: 'settings', section: 'advanced' }} />
             </LanguageProvider>,
         );
-        expect(document.title).toBe('MCP - Plugins - yourdb');
+        expect(document.title).toBe('Advanced - Settings - yourdb');
 
         rerender(
             <LanguageProvider>

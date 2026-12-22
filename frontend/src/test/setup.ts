@@ -17,3 +17,10 @@ Object.defineProperty(window, 'matchMedia', {
         dispatchEvent: () => false,
     }),
 });
+
+if (typeof window.PointerEvent === 'undefined') {
+    Object.defineProperty(window, 'PointerEvent', {
+        writable: true,
+        value: MouseEvent,
+    });
+}

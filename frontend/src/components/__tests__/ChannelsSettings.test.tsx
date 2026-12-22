@@ -1,5 +1,6 @@
-import { describe, expect, it, vi, beforeEach } from 'vitest';
+import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { LanguageProvider } from '../../context/LanguageContext';
 
 const api = vi.hoisted(() => ({
     listChannelsViaRuntime: vi.fn(),
@@ -15,7 +16,6 @@ vi.mock('../../api/runtime-client', () => api);
 vi.mock('qrcode', () => ({ default: { toDataURL: vi.fn(async (url: string) => `data:image/png;base64,${btoa(url)}`) } }));
 
 import ChannelsSettings from '../ChannelsSettings';
-import { LanguageProvider } from '../../context/LanguageContext';
 
 const feishu = { id: 'feishu', label: '飞书', provisionable: true };
 const weixin = { id: 'weixin', label: '微信', provisionable: true };
@@ -24,7 +24,12 @@ const on = { enabled: true, replyDetail: 'standard' as const };
 describe('ChannelsSettings', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        localStorage.removeItem('app_language');
         api.listChannelAccessViaRuntime.mockResolvedValue({ members: [], requests: [] });
+    });
+
+    afterEach(() => {
+        localStorage.removeItem('app_language');
     });
 
     it('starts at 新建机器人 when there is no bot, and scans to connect the platform picked', async () => {
@@ -129,35 +134,41 @@ describe('ChannelsSettings', () => {
         expect(await screen.findByText(/没有启用消息渠道/)).toBeInTheDocument();
     });
 
-    it('marks Chinese containers and portaled dialogs with lang="zh-CN" when document language is English', async () => {
+    it('renders English copy with en-US date formatting and no CJK characters when language is en', async () => {
         localStorage.setItem('app_language', 'en');
-        api.listChannelsViaRuntime.mockResolvedValueOnce([{ ...feishu, state: 'connected', settings: on }]);
+        const fixedAt = Date.UTC(2026, 2, 15, 14, 30);
+        const expectedEnDate = new Intl.DateTimeFormat('en-US', {
+            month: 'numeric',
+            day: 'numeric',
+            hour: '2-digit',
+            minute: '2-digit',
+        }).format(fixedAt);
+        const enFeishu = { id: 'feishu', label: 'Feishu', provisionable: true };
+        const carol = { channel: 'feishu', tenant: 't1', externalUserId: 'ou_ca23d94d08c1f8dd0cd860ecb98e1747' };
+
+        api.listChannelsViaRuntime.mockResolvedValueOnce([{ ...enFeishu, state: 'connected', settings: on }]);
+        api.listChannelAccessViaRuntime.mockResolvedValueOnce({
+            members: [{ actor: { channel: 'feishu', tenant: 't1', externalUserId: 'ou_admin' }, role: 'account', since: fixedAt }],
+            requests: [{ id: 'req-en-1', requester: carol, audience: 'group', text: 'Last month sales', at: fixedAt }],
+        });
+
         const { container } = render(
             <LanguageProvider>
                 <ChannelsSettings />
             </LanguageProvider>,
         );
 
-        const deleteButton = await screen.findByRole('button', { name: '删除机器人' });
-        expect(container.firstElementChild).toHaveAttribute('lang', 'zh-CN');
-
-        fireEvent.click(deleteButton);
-        const dialog = await screen.findByRole('dialog');
-        expect(dialog).toHaveAttribute('lang', 'zh-CN');
-        localStorage.clear();
-    });
-
-    it('marks the unavailable fallback message with lang="zh-CN" when document language is English', async () => {
-        localStorage.setItem('app_language', 'en');
-        api.listChannelsViaRuntime.mockRejectedValueOnce(new Error('DataAgent HTTP command failed: 400'));
-        render(
-            <LanguageProvider>
-                <ChannelsSettings />
-            </LanguageProvider>,
-        );
-
-        const fallback = await screen.findByText(/没有启用消息渠道/);
-        expect(fallback).toHaveAttribute('lang', 'zh-CN');
-        localStorage.clear();
+        expect(await screen.findByText('"Last month sales"')).toBeInTheDocument();
+        expect(screen.getByRole('navigation', { name: 'Bot list' })).toBeInTheDocument();
+        expect(screen.getByRole('combobox', { name: 'Reply detail' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Get bind code' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Allow' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Deny' })).toBeInTheDocument();
+        expect(screen.getByText('/new')).toBeInTheDocument();
+        expect(screen.getByText('/status')).toBeInTheDocument();
+        expect(screen.getByText(/\/detail/)).toBeInTheDocument();
+        expect(screen.getByText('/help')).toBeInTheDocument();
+        expect(container.textContent).toContain(expectedEnDate);
+        expect(container.textContent ?? '').not.toMatch(/[\u4e00-\u9fff\u3000-\u303f\uff00-\uffef]/);
     });
 });

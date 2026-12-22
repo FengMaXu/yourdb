@@ -8,6 +8,8 @@ import { ChannelHub, type ChannelHubOptions } from "../channels/hub.js";
 import { ChannelRegistry, type ChannelConfigStore, type ChannelRegistryOptions } from "../channels/registry.js";
 import { MetadataChannelStore } from "../channels/store.js";
 import { DataAgentRuntime } from "../protocol.js";
+import { DataAgentRuntimeError } from "../errors.js";
+import { resolveDefaultSqlitePolicy, type SqlitePathPolicy } from "../sqlite-path-policy.js";
 import { WorkspaceStore } from "../workspace.js";
 import type { DataAgentModelProfile, SessionQueryExecutor } from "./session-runtime.js";
 import {
@@ -18,7 +20,6 @@ import {
   type HostRequestContext,
 } from "./host.js";
 import type { ApplicationAuthService, ApplicationCommandHost, ApplicationEventFilter, EventReplay } from "./protocol-host.js";
-import { JevHypothesisChoiceAdvisor } from "../adapters/jev-hypothesis-choice-advisor.js";
 import type { McpPluginPort } from "../tools/mcp-plugins.js";
 
 export interface DataAgentApplicationOptions {
@@ -31,6 +32,8 @@ export interface DataAgentApplicationOptions {
   readonly pythonExecutable?: string | (() => string | undefined);
   readonly bundledPythonExecutable?: string;
   readonly queryExecutor?: SessionQueryExecutor | (() => SessionQueryExecutor | Promise<SessionQueryExecutor>);
+  /** Confinement policy for SQLite database connections (defaults to allowlisting samples/databases on web and always denying metadata). */
+  readonly sqlitePolicy?: SqlitePathPolicy;
   readonly resolveProfile: (context: HostRequestContext, application: DataAgentApplication) => DataAgentModelProfile | Promise<DataAgentModelProfile>;
   readonly systemPrompt?: string;
   readonly systemPromptRoots?: readonly string[];
@@ -43,13 +46,6 @@ export interface DataAgentApplicationOptions {
   readonly enableSubagents?: boolean | ((context: HostRequestContext, application: DataAgentApplication) => boolean | Promise<boolean>);
   /** Exact relative Markdown paths delegated children may inspect. */
   readonly delegationKnowledgePaths?: readonly string[];
-  /** Opt-in Jev advisor; the key stays in the trusted host composition path. */
-  readonly jevHypothesisComparison?: {
-    readonly apiKey: string;
-    readonly model?: string;
-    readonly endpoint?: string;
-    readonly timeoutMs?: number;
-  };
 }
 
 export interface HostTestPorts {
@@ -110,9 +106,6 @@ export class DataAgentApplication implements ApplicationCommandHost {
     const initialPythonExecutable = configuredPython || (typeof options.pythonExecutable === "function" ? options.pythonExecutable() : options.pythonExecutable);
     let application!: DataAgentApplication;
     const subagentPolicy = options.enableSubagents;
-    const hypothesisChoiceAdvisor = options.jevHypothesisComparison
-      ? new JevHypothesisChoiceAdvisor(options.jevHypothesisComparison)
-      : undefined;
     const sessions = new DataAgentSessionApplication({
       sessionRoot: path.join(dataRoot, "sessions"),
       workspace,
@@ -128,7 +121,6 @@ export class DataAgentApplication implements ApplicationCommandHost {
       resultRoot: path.join(dataRoot, "results"),
       // doc/business.md is a canonical, model-unwritable document; its id cannot be reused by drafts.
       answeringEvidenceDocuments: { "business-definitions": "reviewed_definition" },
-      ...(hypothesisChoiceAdvisor ? { hypothesisChoiceAdvisor } : {}),
       resolveProfile: (context) => options.resolveProfile(context, application),
       ...(options.systemPrompt ? { systemPrompt: options.systemPrompt } : {}),
       ...(options.systemPromptRoots ? { systemPromptRoots: options.systemPromptRoots } : {}),
@@ -163,6 +155,7 @@ export class DataAgentApplication implements ApplicationCommandHost {
     const agent = sessions.createAgentAdapter({ ...(options.defaultUserId ? { userId: options.defaultUserId } : {}), host: options.host });
     application = new DataAgentApplication(runtime, sessions, metadata, workspace, knowledge, agent, options.queryExecutor);
     runtime.sampleDatabaseRoot = path.join(dataRoot, "samples");
+    runtime.sqlitePolicy = resolveDefaultSqlitePolicy(dataRoot, options.host, options.sqlitePolicy);
     // The tester speaks the settings' field names; the profile is what a chat in this request would use.
     runtime.savedModelProfile = async (context) => {
       const profile = await options.resolveProfile({ userId: context.userId, sessionId: "", host: options.host }, application);
@@ -186,7 +179,7 @@ export class DataAgentApplication implements ApplicationCommandHost {
       typeof commandRecord.sessionId === "string" ? commandRecord.sessionId : undefined,
     ].filter((value): value is string => Boolean(value)))];
     for (const sessionId of sessionIds) {
-      if (await this.metadata.authorizeSession(context.userId, sessionId) !== "owned") throw new Error("SESSION_ACCESS_DENIED");
+      if (await this.metadata.authorizeSession(context.userId, sessionId) !== "owned") throw new DataAgentRuntimeError("SESSION_ACCESS_DENIED", "SESSION_ACCESS_DENIED");
     }
     return this.runtime.dispatch(command, context);
   }
@@ -237,7 +230,7 @@ export class DataAgentApplication implements ApplicationCommandHost {
   /** A dashboard page of a Session the user owns; nothing outside `dashboards/` is readable this way. */
   private async readDashboard(dashboardPath: string, context: { readonly userId: string; readonly sessionId: string }): Promise<Uint8Array> {
     if (!/^dashboards\/[^/\\]+\.html$/.test(dashboardPath)) throw new Error("DASHBOARD_PATH_INVALID");
-    if (await this.metadata.authorizeSession(context.userId, context.sessionId) !== "owned") throw new Error("SESSION_ACCESS_DENIED");
+    if (await this.metadata.authorizeSession(context.userId, context.sessionId) !== "owned") throw new DataAgentRuntimeError("SESSION_ACCESS_DENIED", "SESSION_ACCESS_DENIED");
     return (await this.workspace.scoped(context.sessionId)).readBytes(dashboardPath);
   }
   readPublication(publicationId: string, context: { readonly sessionId: string; readonly userId: string }) { return this.agent.readPublication(publicationId, context); }

@@ -1,8 +1,7 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { MARKDOWN_DOCUMENT } from './markdown-styles';
 import {
     Bot,
-    Cable,
     Check,
     Database,
     Edit3,
@@ -15,16 +14,14 @@ import {
     ListChecks,
     LogOut,
     MessageSquare,
-    Monitor,
     PanelLeft,
     Plus,
-    Puzzle,
     Save,
     Settings,
+    SlidersVertical,
     SquareCheck,
     Trash2,
     User,
-    Workflow,
     X,
 } from 'lucide-react';
 import { toast as notify } from 'sonner';
@@ -38,13 +35,12 @@ import { listKnowledgeViaRuntime, readKnowledgeViaRuntime, saveKnowledgeViaRunti
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { useSession } from '../hooks/useSession';
-import { useLanguage } from '../context/LanguageContext';
+import { formatTemplate, useLanguage } from '../context/LanguageContext';
 import { useAuth } from '../hooks/useAuth';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { CHAT_VIEW, type WorkspaceView } from './workspace-view';
-import type { PluginsTab } from './PluginsPanel';
 import type { SettingsSection } from './SettingsPanel';
 
 interface SidebarProps {
@@ -63,8 +59,8 @@ interface SidebarProps {
 const SETTINGS_SECTIONS: { id: SettingsSection; icon: React.FC<{ size?: number }> }[] = [
     { id: 'model', icon: Bot },
     { id: 'database', icon: Database },
-    { id: 'environment', icon: Monitor },
     { id: 'channels', icon: MessageSquare },
+    { id: 'advanced', icon: SlidersVertical },
 ];
 
 interface KnowledgeFileNode {
@@ -74,8 +70,10 @@ interface KnowledgeFileNode {
 }
 
 /** A knowledge document is named by its catalog name and knowledgeId, as the prompts name it. */
-const knowledgeLabel = (file: KnowledgeFile): string => (
-    file.knowledgeId ? `${file.title ?? file.name}（${file.knowledgeId}）` : file.name
+const knowledgeLabel = (file: KnowledgeFile, t: (key: string) => string): string => (
+    file.knowledgeId
+        ? formatTemplate(t('common.knowledgeLabel'), { title: file.title ?? file.name, id: file.knowledgeId })
+        : file.name
 );
 
 /** Strips leading YAML frontmatter from a knowledge Markdown file and extracts its description. */
@@ -127,8 +125,7 @@ const Sidebar: React.FC<SidebarProps> = ({ activeView, onNavigate, collapsed = f
     const [newKnowledgePath, setNewKnowledgePath] = useState('doc/');
     const [pendingDelete, setPendingDelete] = useState<{ kind: 'task' | 'session'; id: string; name: string } | null>(null);
     const [knowledgeExpanded, setKnowledgeExpanded] = useState(false);
-    const [pluginsExpanded, setPluginsExpanded] = useState(false);
-    const [settingsExpanded, setSettingsExpanded] = useState(false);
+    const [settingsExpanded, setSettingsExpanded] = useState(activeView.kind === 'settings');
     const [knowledgeFiles, setKnowledgeFiles] = useState<KnowledgeFile[]>([]);
     const [loadingKnowledge, setLoadingKnowledge] = useState(false);
     const [knowledgeExpandedPaths, setKnowledgeExpandedPaths] = useState<Set<string>>(new Set(['doc']));
@@ -165,7 +162,7 @@ const Sidebar: React.FC<SidebarProps> = ({ activeView, onNavigate, collapsed = f
             })) };
             setKnowledgeFiles(response.files);
         } catch {
-            showToast(t('knowledge.loadFailed') || '加载知识库失败', 'error');
+            showToast(t('knowledge.loadFailed'), 'error');
         } finally {
             setLoadingKnowledge(false);
         }
@@ -181,21 +178,32 @@ const Sidebar: React.FC<SidebarProps> = ({ activeView, onNavigate, collapsed = f
     }, [currentTask?.id]);
 
 
-    const toggleExclusiveSection = (section: 'tasks' | 'knowledge' | 'plugins') => {
+    useEffect(() => {
+        if (activeView.kind === 'settings') {
+            setSettingsExpanded(true);
+            setTasksExpanded(false);
+            setKnowledgeExpanded(false);
+        }
+    }, [activeView.kind]);
+
+    const toggleExclusiveSection = (section: 'tasks' | 'knowledge') => {
         // From the icon rail, a section icon expands the sidebar straight into that section.
         const open = (current: boolean) => (collapsed ? true : !current);
         if (collapsed) onExpand?.();
         setTasksExpanded(section === 'tasks' ? open(tasksExpanded) : false);
         setKnowledgeExpanded(section === 'knowledge' ? open(knowledgeExpanded) : false);
-        setPluginsExpanded(section === 'plugins' ? open(pluginsExpanded) : false);
     };
 
     const toggleSettings = () => {
+        const nextExpanded = collapsed ? true : !settingsExpanded;
         if (collapsed) onExpand?.();
-        setSettingsExpanded((current) => (collapsed ? true : !current));
+        setSettingsExpanded(nextExpanded);
+        if (nextExpanded) {
+            setTasksExpanded(false);
+            setKnowledgeExpanded(false);
+        }
     };
 
-    const isPluginsView = (tab: PluginsTab) => activeView.kind === 'plugins' && activeView.tab === tab;
     const isSettingsView = (section: SettingsSection) => activeView.kind === 'settings' && activeView.section === section;
 
     const toggleTask = (taskId: string) => {
@@ -207,8 +215,11 @@ const Sidebar: React.FC<SidebarProps> = ({ activeView, onNavigate, collapsed = f
         });
     };
 
-    const commitTaskName = (taskId: string) => {
+    const commitTaskName = (taskId: string, singleSessionId?: string) => {
         updateTaskName(taskId, editTaskName);
+        if (singleSessionId) {
+            updateSessionName(singleSessionId, editTaskName);
+        }
         setEditingTaskId(null);
     };
 
@@ -277,7 +288,7 @@ const Sidebar: React.FC<SidebarProps> = ({ activeView, onNavigate, collapsed = f
         setSaving(true);
         try {
             await saveKnowledgeViaRuntime(selectedFile.path, fileContent);
-            showToast(`${knowledgeLabel(selectedFile)} 已保存`);
+            showToast(t('common.knowledgeSaved').replace('{name}', knowledgeLabel(selectedFile, t)));
             setIsEditing(false);
         } catch (error) {
             console.error('Failed to save knowledge file:', error);
@@ -307,7 +318,7 @@ const Sidebar: React.FC<SidebarProps> = ({ activeView, onNavigate, collapsed = f
         });
     };
 
-    const buildKnowledgeFileTree = (): KnowledgeFileNode[] => {
+    const knowledgeFileTree = useMemo<KnowledgeFileNode[]>(() => {
         const pathMap = new Map<string, KnowledgeFileNode>();
         knowledgeFiles.forEach((file) => {
             const parts = file.path.split('/');
@@ -338,8 +349,20 @@ const Sidebar: React.FC<SidebarProps> = ({ activeView, onNavigate, collapsed = f
             if (parent) parent.children.push(node);
             else roots.push(node);
         });
+
+        // Collapse the single-root doc/ folder when all knowledge files share that prefix.
+        if (roots.length === 1 && roots[0].item.type === 'directory' && roots[0].item.name === 'doc') {
+            const adjustLevels = (nodes: KnowledgeFileNode[], delta: number): KnowledgeFileNode[] =>
+                nodes.map((node) => ({
+                    ...node,
+                    level: Math.max(0, node.level + delta),
+                    children: adjustLevels(node.children, delta),
+                }));
+            return adjustLevels(roots[0].children, -1);
+        }
+
         return roots;
-    };
+    }, [knowledgeFiles]);
 
     const renderKnowledgeNode = (node: KnowledgeFileNode): React.ReactNode => {
         const { item, children, level } = node;
@@ -352,8 +375,7 @@ const Sidebar: React.FC<SidebarProps> = ({ activeView, onNavigate, collapsed = f
                     depth={level}
                     icon={isDirectory ? <Folder size={15} /> : <FileText size={15} />}
                     label={item.knowledgeId ? (item.title ?? item.name) : item.name}
-                    secondary={item.readOnly ? `${item.knowledgeId} · ${t('common.knowledgeBuiltin')}` : item.hasContent === false ? `${item.knowledgeId} · ${t('common.knowledgePlaceholder')}` : item.knowledgeId}
-                    title={isDirectory ? item.path : [knowledgeLabel(item), item.description, item.path, item.readOnly ? t('common.knowledgeBuiltinHint') : item.hasContent === false ? t('common.knowledgePlaceholderHint') : ''].filter(Boolean).join('\n')}
+                    title={isDirectory ? item.path : [knowledgeLabel(item, t), item.description, item.path, item.readOnly ? t('common.knowledgeBuiltinHint') : item.hasContent === false ? t('common.knowledgePlaceholderHint') : ''].filter(Boolean).join('\n')}
                     expanded={hasChildren ? expanded : undefined}
                     active={!isDirectory && editorOpen && selectedFile?.path === item.path}
                     onSelect={() => hasChildren ? toggleKnowledgePath(item.path) : void openKnowledgeFile(item)}
@@ -365,9 +387,8 @@ const Sidebar: React.FC<SidebarProps> = ({ activeView, onNavigate, collapsed = f
         );
     };
 
-    const knowledgeFileTree = buildKnowledgeFileTree();
     const isMarkdown = selectedFile?.name.toLowerCase().endsWith('.md');
-    const parsedKnowledge = parseKnowledgeFrontmatter(fileContent);
+    const parsedKnowledge = useMemo(() => parseKnowledgeFrontmatter(fileContent), [fileContent]);
     const knowledgeDescription = selectedFile?.description || parsedKnowledge.description;
 
     return (
@@ -402,10 +423,12 @@ const Sidebar: React.FC<SidebarProps> = ({ activeView, onNavigate, collapsed = f
                     <div className={cn('flex flex-col', collapsed ? 'items-center gap-1.5' : 'gap-1')}>
 
                         <button type="button" className={cn(NAV_ITEM, 'mb-2')} title={t('sidebar.newTask')} aria-label={t('sidebar.newTask')} onClick={() => {
-                            createTask();
-                            onNavigate(CHAT_VIEW);
-                            onCloseMobile?.();
-                            showToast(t('task.created') || '新任务创建成功');
+                            void createTask().then((created) => {
+                                if (!created) return;
+                                onNavigate(CHAT_VIEW);
+                                onCloseMobile?.();
+                                showToast(t('task.created'));
+                            });
                         }}>
                             <SquareCheck className="shrink-0" size={18} />
                             <span className={NAV_TEXT}>{t('sidebar.newTask')}</span>
@@ -415,6 +438,7 @@ const Sidebar: React.FC<SidebarProps> = ({ activeView, onNavigate, collapsed = f
                             icon={<ListChecks className="shrink-0" size={18} />}
                             label={t('sidebar.currentTask')}
                             expanded={tasksExpanded}
+                            active={activeView.kind === 'chat'}
                             onToggle={() => toggleExclusiveSection('tasks')}
                         />
                         {!collapsed && tasksExpanded && (
@@ -423,6 +447,64 @@ const Sidebar: React.FC<SidebarProps> = ({ activeView, onNavigate, collapsed = f
                                     const expanded = expandedTaskIds.has(task.id);
                                     const editing = editingTaskId === task.id;
                                     const taskSessions = sessions.filter((session) => session.taskId === task.id);
+
+                                    // Flatten single-session tasks into a single conversation row.
+                                    if (taskSessions.length === 1) {
+                                        const singleSession = taskSessions[0];
+                                        const flatLabel = singleSession.name || task.name;
+                                        return (
+                                            <TreeRow
+                                                key={task.id}
+                                                depth={0}
+                                                icon={<MessageSquare size={15} />}
+                                                label={flatLabel}
+                                                title={flatLabel}
+                                                active={activeView.kind === 'chat' && currentSession?.id === singleSession.id}
+                                                onSelect={() => {
+                                                    switchSession(singleSession.id);
+                                                    onNavigate(CHAT_VIEW);
+                                                    onCloseMobile?.();
+                                                }}
+                                                editor={editing ? (
+                                                    <input
+                                                        className="mr-[30px] h-6 min-w-0 flex-auto rounded-md border border-border bg-[var(--frame-surface)] px-1.5 text-[0.82rem] text-foreground outline-none focus:border-brand/45"
+                                                        value={editTaskName}
+                                                        onChange={(event) => setEditTaskName(event.target.value)}
+                                                        onKeyDown={(event) => {
+                                                            if (event.key === 'Enter') commitTaskName(task.id, singleSession.id);
+                                                            if (event.key === 'Escape') setEditingTaskId(null);
+                                                        }}
+                                                        onBlur={() => commitTaskName(task.id, singleSession.id)}
+                                                        autoFocus
+                                                        aria-label={flatLabel}
+                                                    />
+                                                ) : undefined}
+                                                actions={editing ? (
+                                                    <TreeAction label={t('common.save')} onClick={() => commitTaskName(task.id, singleSession.id)} preventBlur>
+                                                        <Check size={14} aria-hidden="true" />
+                                                    </TreeAction>
+                                                ) : (
+                                                    <>
+                                                        <TreeAction label={t('session.create')} onClick={() => {
+                                                            setExpandedTaskIds((prev) => new Set(prev).add(task.id));
+                                                            createSession(task.id);
+                                                            onNavigate(CHAT_VIEW);
+                                                            onCloseMobile?.();
+                                                        }}>
+                                                            <Plus size={14} aria-hidden="true" />
+                                                        </TreeAction>
+                                                        <TreeAction label={t('common.edit')} onClick={() => { setEditTaskName(flatLabel); setEditingTaskId(task.id); }}>
+                                                            <Edit3 size={14} aria-hidden="true" />
+                                                        </TreeAction>
+                                                        <TreeAction label={t('common.delete')} tone="danger" onClick={() => setPendingDelete({ kind: 'task', id: task.id, name: flatLabel })}>
+                                                            <Trash2 size={14} aria-hidden="true" />
+                                                        </TreeAction>
+                                                    </>
+                                                )}
+                                            />
+                                        );
+                                    }
+
                                     return (
                                         <React.Fragment key={task.id}>
                                             <TreeRow
@@ -444,7 +526,7 @@ const Sidebar: React.FC<SidebarProps> = ({ activeView, onNavigate, collapsed = f
                                                 }}
                                                 editor={editing ? (
                                                     <input
-                                                        className="mr-[30px] h-6 min-w-0 flex-auto rounded-md border border-border bg-[var(--frame-surface)] px-1.5 text-[0.82rem] text-foreground outline-none focus:border-[rgba(194,65,12,0.45)]"
+                                                        className="mr-[30px] h-6 min-w-0 flex-auto rounded-md border border-border bg-[var(--frame-surface)] px-1.5 text-[0.82rem] text-foreground outline-none focus:border-brand/45"
                                                         value={editTaskName}
                                                         onChange={(event) => setEditTaskName(event.target.value)}
                                                         onKeyDown={(event) => {
@@ -499,7 +581,7 @@ const Sidebar: React.FC<SidebarProps> = ({ activeView, onNavigate, collapsed = f
                                                                 }}
                                                                 editor={editingSess ? (
                                                                     <input
-                                                                        className="mr-[30px] h-6 min-w-0 flex-auto rounded-md border border-border bg-[var(--frame-surface)] px-1.5 text-[0.82rem] text-foreground outline-none focus:border-[rgba(194,65,12,0.45)]"
+                                                                        className="mr-[30px] h-6 min-w-0 flex-auto rounded-md border border-border bg-[var(--frame-surface)] px-1.5 text-[0.82rem] text-foreground outline-none focus:border-brand/45"
                                                                         value={editSessionName}
                                                                         onChange={(event) => setEditSessionName(event.target.value)}
                                                                         onKeyDown={(event) => {
@@ -569,19 +651,6 @@ const Sidebar: React.FC<SidebarProps> = ({ activeView, onNavigate, collapsed = f
                                 ) : knowledgeFileTree.map(renderKnowledgeNode)}
                             </div>
                         )}
-
-                        <SectionHeader
-                            icon={<Puzzle className="shrink-0" size={18} />}
-                            label={t('sidebar.plugins')}
-                            expanded={pluginsExpanded}
-                            onToggle={() => toggleExclusiveSection('plugins')}
-                        />
-                        {!collapsed && pluginsExpanded && (
-                            <div className={TREE}>
-                                <TreeRow depth={0} icon={<Cable size={15} />} label="MCP" title="MCP" active={isPluginsView('MCP')} onSelect={() => { onNavigate({ kind: 'plugins', tab: 'MCP' }); onCloseMobile?.(); }} />
-                                <TreeRow depth={0} icon={<Workflow size={15} />} label="Skills" title="Skills" active={isPluginsView('Skills')} onSelect={() => { onNavigate({ kind: 'plugins', tab: 'Skills' }); onCloseMobile?.(); }} />
-                            </div>
-                        )}
                     </div>
                 </div>
 
@@ -596,7 +665,7 @@ const Sidebar: React.FC<SidebarProps> = ({ activeView, onNavigate, collapsed = f
                     </button>
                     <button
                         type="button"
-                        className={cn(NAV_ITEM, FOOTER_ITEM, settingsExpanded && NAV_EXPANDED)}
+                        className={cn(NAV_ITEM, FOOTER_ITEM, activeView.kind === 'settings' && NAV_EXPANDED)}
                         onClick={toggleSettings}
                         aria-expanded={settingsExpanded}
                         title={t('sidebar.settings')}
@@ -636,12 +705,12 @@ const Sidebar: React.FC<SidebarProps> = ({ activeView, onNavigate, collapsed = f
                 {selectedFile && (
                     <DialogContent
                         showCloseButton={false}
-                        overlayClassName="z-[2000] bg-[rgba(31,22,12,0.42)] backdrop-blur-[6px] supports-backdrop-filter:backdrop-blur-[6px] motion-reduce:animate-none"
-                        className="z-[2000] flex h-full max-h-none w-[calc(100vw-32px)] max-w-none flex-col gap-0 overflow-hidden rounded-2xl bg-background p-0 text-[length:inherit] shadow-[0_34px_90px_-42px_rgba(28,25,23,0.7)] ring-0 motion-reduce:animate-none sm:max-w-none min-[421px]:h-[calc(100%-16px)] min-[721px]:h-[80vh] min-[721px]:max-h-[90vh] min-[721px]:w-[800px] min-[721px]:max-w-[calc(100vw-32px)] min-[721px]:rounded-3xl"
+                        overlayClassName="z-[2000] bg-overlay backdrop-blur-[6px] supports-backdrop-filter:backdrop-blur-[6px] motion-reduce:animate-none"
+                        className="z-[2000] flex h-full max-h-none w-[calc(100vw-32px)] max-w-none flex-col gap-0 overflow-hidden rounded-xl bg-background p-0 text-[length:inherit] shadow-[0_34px_90px_-42px_rgba(28,25,23,0.7)] ring-0 motion-reduce:animate-none sm:max-w-none min-[421px]:h-[calc(100%-16px)] min-[721px]:h-[80vh] min-[721px]:max-h-[90vh] min-[721px]:w-[800px] min-[721px]:max-w-[calc(100vw-32px)]"
                     >
                         <div className="flex items-start justify-between gap-3 border-b border-border bg-paper px-5 py-4">
                             <div className="min-w-0 flex-1">
-                                <DialogTitle className="flex items-center gap-2 text-[0.9rem] font-medium text-foreground"><FileText size={16} className="shrink-0" aria-hidden="true" /><span>{knowledgeLabel(selectedFile)}</span></DialogTitle>
+                                <DialogTitle className="flex items-center gap-2 text-[0.9rem] font-medium text-foreground"><FileText size={16} className="shrink-0" aria-hidden="true" /><span>{knowledgeLabel(selectedFile, t)}</span></DialogTitle>
                                 {knowledgeDescription && (
                                     <DialogDescription className="mt-1 pl-6 text-xs text-muted-foreground">{knowledgeDescription}</DialogDescription>
                                 )}
@@ -659,8 +728,8 @@ const Sidebar: React.FC<SidebarProps> = ({ activeView, onNavigate, collapsed = f
                                 <div className="min-h-0 flex-1 overflow-auto px-6 py-5"><pre className="m-0 font-mono text-[0.85rem] leading-relaxed break-words whitespace-pre-wrap">{fileContent}</pre></div>
                             ) : (
                                 <textarea
-                                    aria-label={knowledgeLabel(selectedFile)}
-                                    className="min-h-0 w-full flex-1 resize-none overflow-auto border-0 bg-background p-4 font-mono text-[0.85rem] leading-relaxed text-foreground outline-none"
+                                    aria-label={knowledgeLabel(selectedFile, t)}
+                                    className="min-h-0 w-full flex-1 resize-none overflow-auto border-0 bg-background p-4 font-mono text-[0.85rem] leading-relaxed text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand"
                                     value={fileContent}
                                     onChange={(event) => setFileContent(event.target.value)}
                                 />
@@ -670,7 +739,7 @@ const Sidebar: React.FC<SidebarProps> = ({ activeView, onNavigate, collapsed = f
                 )}
             </Dialog>
             <Dialog open={newKnowledgeDialogOpen} onOpenChange={setNewKnowledgeDialogOpen}>
-                <DialogContent overlayClassName="z-[2000] bg-[rgba(31,22,12,0.42)] backdrop-blur-[4px] motion-reduce:animate-none" className="z-[2000] sm:max-w-md">
+                <DialogContent overlayClassName="z-[2000] bg-overlay backdrop-blur-[4px] motion-reduce:animate-none" className="z-[2000] sm:max-w-md">
                     <form onSubmit={confirmNewKnowledgeFile} className="grid gap-4">
                         <DialogHeader>
                             <DialogTitle>{t('common.knowledgeNewTitle')}</DialogTitle>
@@ -693,7 +762,7 @@ const Sidebar: React.FC<SidebarProps> = ({ activeView, onNavigate, collapsed = f
             </Dialog>
 
             <Dialog open={pendingDelete !== null} onOpenChange={(open) => { if (!open) setPendingDelete(null); }}>
-                <DialogContent overlayClassName="z-[2000] bg-[rgba(31,22,12,0.42)] backdrop-blur-[4px] motion-reduce:animate-none" className="z-[2000] sm:max-w-md">
+                <DialogContent overlayClassName="z-[2000] bg-overlay backdrop-blur-[4px] motion-reduce:animate-none" className="z-[2000] sm:max-w-md">
                     {pendingDelete && (
                         <>
                             <DialogHeader>
@@ -724,4 +793,4 @@ const Sidebar: React.FC<SidebarProps> = ({ activeView, onNavigate, collapsed = f
     );
 };
 
-export default Sidebar;
+export default React.memo(Sidebar);
