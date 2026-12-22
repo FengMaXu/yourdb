@@ -1,6 +1,7 @@
-import { cleanup, render } from '@testing-library/react';
+import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { MARKS, compileChart, exampleDataset, type ChartDataset } from '@data-agent/charts';
+import { LanguageProvider } from '../../context/LanguageContext';
 import ChartSpecWidget from './ChartSpecWidget';
 
 const measure = { type: 'quantitative', storage: 'raw', additivity: 'additive' } as const;
@@ -201,5 +202,44 @@ describe('ChartSpecWidget modular echarts/core registration', () => {
             warnSpy.mockRestore();
             logSpy.mockRestore();
         }
+    });
+
+    it('generates an ECharts ARIA data summary via AriaComponent instead of keeping only the fallback title', () => {
+        localStorage.setItem('app_language', 'en');
+        const chartSpec = {
+            version: 1,
+            data: { kind: 'publication', receiptId: 'p' },
+            fields: { sales: measure },
+            chart: {
+                mark: 'cartesian',
+                x: { field: 'region' },
+                layers: [{ type: 'bar', y: { field: 'sales' } }],
+            },
+        };
+        const dataset: ChartDataset = {
+            columns: ['region', 'sales'],
+            rows: [
+                ['East', 100],
+                ['West', 200],
+            ],
+        };
+
+        render(
+            <LanguageProvider>
+                <ChartSpecWidget widget={{ title: 'Sales Chart', chartSpec, dataset }} />
+            </LanguageProvider>,
+        );
+
+        const canvas = screen.getByTestId('chart-spec-canvas');
+        expect(canvas).toHaveAttribute('role', 'img');
+
+        const ariaLabel = canvas.getAttribute('aria-label') ?? '';
+        // Must not stay on the fallback label ("Sales Chart chart") — AriaComponent must generate a real summary.
+        expect(ariaLabel).not.toBe('Sales Chart chart');
+        expect(ariaLabel.startsWith('Sales Chart: ')).toBe(true);
+        expect(ariaLabel).toContain('East');
+        expect(ariaLabel).toContain('100');
+        expect(ariaLabel).toContain('West');
+        expect(ariaLabel).toContain('200');
     });
 });

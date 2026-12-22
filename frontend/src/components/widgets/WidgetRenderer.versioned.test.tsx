@@ -11,7 +11,7 @@ vi.mock('echarts/charts', () => ({
     PieChart: {}, SankeyChart: {}, ScatterChart: {}, SunburstChart: {}, TreemapChart: {},
 }));
 vi.mock('echarts/components', () => ({
-    DataZoomComponent: {}, GraphicComponent: {}, GridComponent: {}, LegendComponent: {},
+    AriaComponent: {}, DataZoomComponent: {}, GraphicComponent: {}, GridComponent: {}, LegendComponent: {},
     MarkAreaComponent: {}, MarkLineComponent: {}, TooltipComponent: {}, VisualMapComponent: {},
 }));
 vi.mock('echarts/features', () => ({ LegacyGridContainLabel: {} }));
