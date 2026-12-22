@@ -5,6 +5,7 @@ import type { RuntimeWorkspaceFile } from '../../api/runtime-client';
 
 const mocks = vi.hoisted(() => ({
     currentSession: { id: 'session-1', taskId: 'task-1', name: 'Q4 Revenue', createdAt: '' },
+    attachedFilesBySession: { 'session-1': ['reports/q4_sales_report.md'] } as Record<string, string[]>,
     files: [] as RuntimeWorkspaceFile[],
     listWorkspaceFilesViaRuntime: vi.fn(),
     deleteWorkspaceFileViaRuntime: vi.fn(),
@@ -37,7 +38,19 @@ vi.mock('../../context/PreviewContext', () => ({
 
 vi.mock('../../hooks/useSession', () => ({
     useSession: () => {
-        const [attachedFiles, setAttachedFiles] = useState<string[]>(['reports/q4_sales_report.md']);
+        const [, forceUpdate] = useState(0);
+        const sessionId = mocks.currentSession.id;
+        const attachedFiles = mocks.attachedFilesBySession[sessionId] || [];
+        const setAttachedFiles = (
+            files: string[] | ((prev: string[]) => string[]),
+            targetSessionId?: string,
+        ) => {
+            const resolvedSessionId = targetSessionId ?? mocks.currentSession.id;
+            const current = mocks.attachedFilesBySession[resolvedSessionId] || [];
+            const next = typeof files === 'function' ? files(current) : files;
+            mocks.attachedFilesBySession[resolvedSessionId] = Array.from(new Set(next));
+            forceUpdate((count) => count + 1);
+        };
         return {
             currentSession: mocks.currentSession,
             attachedFiles,
@@ -66,6 +79,7 @@ describe('WorkspaceFilesDrawer', () => {
     beforeEach(() => {
         const now = Date.now();
         mocks.currentSession = { id: 'session-1', taskId: 'task-1', name: 'Q4 Revenue', createdAt: '' };
+        mocks.attachedFilesBySession = { 'session-1': ['reports/q4_sales_report.md'] };
         mocks.files = [
             { path: 'dashboards/monthly_sales_dashboard.html', size: 49_152, modifiedAt: now - 120_000 },
             { path: 'reports/q4_sales_report.md', size: 14_336, modifiedAt: now - 300_000 },
@@ -272,5 +286,88 @@ describe('WorkspaceFilesDrawer', () => {
             expect(screen.getByText('session_a_file.md')).toBeInTheDocument();
         });
         expect(screen.queryByText('stale_session_b_file.csv')).not.toBeInTheDocument();
+    });
+
+    it('removes the deleted path from the original session attachments when delete succeeds after switching sessions', async () => {
+        const now = Date.now();
+        const sessionAFiles: RuntimeWorkspaceFile[] = [
+            { path: 'reports/shared.md', size: 1024, modifiedAt: now - 60_000 },
+            { path: 'notes_a.txt', size: 512, modifiedAt: now - 120_000 },
+        ];
+        const sessionBFiles: RuntimeWorkspaceFile[] = [
+            { path: 'reports/shared.md', size: 2048, modifiedAt: now - 30_000 },
+            { path: 'session_b_only.csv', size: 4096, modifiedAt: now - 45_000 },
+        ];
+
+        let resolveDeleteA!: () => void;
+        const deleteAPromise = new Promise<void>((resolve) => {
+            resolveDeleteA = resolve;
+        });
+
+        mocks.currentSession = { id: 'session-a', taskId: 'task-1', name: 'Session A', createdAt: '' };
+        mocks.attachedFilesBySession = {
+            'session-a': ['reports/shared.md', 'notes_a.txt'],
+            'session-b': ['reports/shared.md'],
+        };
+        mocks.listWorkspaceFilesViaRuntime.mockImplementation(async (sessionId: string) => {
+            if (sessionId === 'session-a') return [...sessionAFiles];
+            if (sessionId === 'session-b') return [...sessionBFiles];
+            return [];
+        });
+        mocks.deleteWorkspaceFileViaRuntime.mockReset().mockImplementation(async (path: string, sessionId: string) => {
+            if (sessionId === 'session-a' && path === 'reports/shared.md') {
+                await deleteAPromise;
+            }
+        });
+
+        const onClose = vi.fn();
+        const { rerender } = renderDrawer(onClose);
+
+        // Session A loads with shared.md attached
+        const sharedRowA = (await screen.findByText('shared.md')).closest('li') as HTMLElement;
+        expect(within(sharedRowA).getByText('Attached')).toBeInTheDocument();
+
+        // Confirm deletion of shared.md in session A (request stays in flight)
+        fireEvent.click(within(sharedRowA).getByRole('button', { name: 'Delete shared.md' }));
+        const dialog = await screen.findByRole('dialog');
+        fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }));
+        expect(mocks.deleteWorkspaceFileViaRuntime).toHaveBeenCalledWith('reports/shared.md', 'session-a');
+
+        // Switch to session B before session A's delete finishes
+        mocks.currentSession = { id: 'session-b', taskId: 'task-1', name: 'Session B', createdAt: '' };
+        rerender(
+            <LanguageProvider>
+                <WorkspaceFilesDrawer onClose={onClose} />
+            </LanguageProvider>,
+        );
+
+        expect(await screen.findByText('session_b_only.csv')).toBeInTheDocument();
+        const sharedRowB = screen.getByText('shared.md').closest('li') as HTMLElement;
+        expect(within(sharedRowB).getByText('Attached')).toBeInTheDocument();
+
+        // Simulate session A's delete request completing late while user is on session B
+        const listCallsBeforeResolve = mocks.listWorkspaceFilesViaRuntime.mock.calls.length;
+        resolveDeleteA();
+
+        await waitFor(() => {
+            expect(mocks.attachedFilesBySession['session-a']).toEqual(['notes_a.txt']);
+        });
+        // Session B's attachment with the same path and UI state must remain intact
+        expect(mocks.attachedFilesBySession['session-b']).toEqual(['reports/shared.md']);
+        expect(within(sharedRowB).getByText('Attached')).toBeInTheDocument();
+        expect(mocks.listWorkspaceFilesViaRuntime).toHaveBeenCalledTimes(listCallsBeforeResolve);
+
+        // Switching back to session A reflects the cleaned-up attachment list
+        mocks.currentSession = { id: 'session-a', taskId: 'task-1', name: 'Session A', createdAt: '' };
+        rerender(
+            <LanguageProvider>
+                <WorkspaceFilesDrawer onClose={onClose} />
+            </LanguageProvider>,
+        );
+
+        const notesRowA = (await screen.findByText('notes_a.txt')).closest('li') as HTMLElement;
+        expect(within(notesRowA).getByText('Attached')).toBeInTheDocument();
+        const sharedRowAReturn = screen.getByText('shared.md').closest('li') as HTMLElement;
+        expect(within(sharedRowAReturn).queryByText('Attached')).not.toBeInTheDocument();
     });
 });

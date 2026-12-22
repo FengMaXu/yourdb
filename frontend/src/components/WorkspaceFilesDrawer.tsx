@@ -111,7 +111,6 @@ const WorkspaceFilesDrawer: React.FC<WorkspaceFilesDrawerProps> = ({ onClose }) 
     const { openPreview } = usePreview();
     const {
         currentSession,
-        attachedFiles,
         setAttachedFiles,
         toggleAttachedFile,
         isFileAttached,
@@ -314,10 +313,8 @@ const WorkspaceFilesDrawer: React.FC<WorkspaceFilesDrawerProps> = ({ onClose }) 
         setDeleteError(false);
         try {
             await deleteWorkspaceFileViaRuntime(targetPath, targetSessionId);
+            setAttachedFiles((prev) => prev.filter((item) => item !== targetPath), targetSessionId);
             if (activeSessionIdRef.current !== targetSessionId) return;
-            if (isFileAttached(targetPath)) {
-                setAttachedFiles(attachedFiles.filter((item) => item !== targetPath));
-            }
             setPendingDelete(null);
             await loadFiles(targetSessionId);
             if (activeSessionIdRef.current === targetSessionId) {
