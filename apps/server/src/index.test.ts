@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { DataAgentRuntime } from "@data-agent/runtime/testing";
+import { createDataAgentApplication } from "@data-agent/runtime";
+import { DataAgentRuntime, WorkspaceStore } from "@data-agent/runtime/testing";
 import { createRuntimeServer } from "./index.js";
-import { WorkspaceStore } from "@data-agent/runtime/testing";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -129,8 +130,66 @@ import { join } from "node:path";
 
     expect(response.statusCode).toBe(200);
     expect(response.headers["content-type"]).toBe("image/png");
+    expect(response.headers["x-content-type-options"]).toBe("nosniff");
+    expect(response.headers["content-disposition"]).toBeUndefined();
     expect(response.rawPayload).toEqual(png);
     await app.close(); await rm(root, { recursive: true, force: true });
+  });
+
+  it("isolates workspace .html, .htm, .svg, and unrecognized downloads with security headers", async () => {
+    const root = await mkdtemp(join(tmpdir(), "data-agent-server-xss-headers-"));
+    await writeFile(join(root, "report.html"), "<!doctype html><script>alert(1)</script>");
+    await writeFile(join(root, "legacy.htm"), "<html><body>hi</body></html>");
+    await writeFile(join(root, "chart.svg"), "<svg xmlns='http://www.w3.org/2000/svg'><rect width='10' height='10'/></svg>");
+    await writeFile(join(root, "销售图表.svg"), "<svg xmlns='http://www.w3.org/2000/svg'/>");
+    await writeFile(join(root, "payload.xhtml"), "<html xmlns='http://www.w3.org/1999/xhtml'/>");
+    const app = await createRuntimeServer(new DataAgentRuntime(), { ...trustedWebContext, workspace: new WorkspaceStore(root) });
+
+    for (const [file, expectedType] of [
+      ["report.html", "text/html"],
+      ["legacy.htm", "text/html"],
+      ["chart.svg", "image/svg+xml"],
+      ["payload.xhtml", "application/octet-stream"],
+    ] as const) {
+      const response = await app.inject({ method: "GET", url: `/api/workspace/download?path=${encodeURIComponent(file)}` });
+      expect(response.statusCode).toBe(200);
+      expect(String(response.headers["content-type"] ?? "")).toContain(expectedType);
+      expect(response.headers["x-content-type-options"]).toBe("nosniff");
+      expect(String(response.headers["content-disposition"] ?? "")).toBe(`attachment; filename="${file}"`);
+      expect(String(response.headers["content-security-policy"] ?? "")).toMatch(/\bsandbox\b/);
+      expect(String(response.headers["content-security-policy"] ?? "")).toContain("default-src 'none'");
+    }
+
+    const unicodeRes = await app.inject({ method: "GET", url: `/api/workspace/download?path=${encodeURIComponent("销售图表.svg")}` });
+    expect(unicodeRes.statusCode).toBe(200);
+    expect(unicodeRes.headers["x-content-type-options"]).toBe("nosniff");
+    expect(String(unicodeRes.headers["content-disposition"] ?? "")).toContain('attachment; filename="download.svg"');
+    expect(String(unicodeRes.headers["content-disposition"] ?? "")).toContain("filename*=UTF-8''");
+
+    await app.close(); await rm(root, { recursive: true, force: true });
+  });
+
+  it("sanitizes quotes and CR/LF from Content-Disposition filenames", async () => {
+    const app = await createRuntimeServer(new DataAgentRuntime(), {
+      ...trustedWebContext,
+      workspace: {
+        assertAccess: () => undefined,
+        readBytesWithRootFallback: async () => new TextEncoder().encode("<html></html>"),
+        scoped: async function () { return this; },
+        upload: async () => ({ size: 0 }),
+      },
+    });
+
+    const response = await app.inject({
+      method: "GET",
+      url: `/api/workspace/download?path=${encodeURIComponent('bad"\r\nX-Injected: 1;.html')}`,
+    });
+
+    expect(response.statusCode).toBe(200);
+    const cd = String(response.headers["content-disposition"] ?? "");
+    expect(cd).toMatch(/^attachment; filename="[^"\r\n;]+"$/);
+    expect(response.headers["x-injected"]).toBeUndefined();
+    await app.close();
   });
 
   it("authorizes every session-scoped command before Runtime dispatch", async () => {
@@ -193,5 +252,307 @@ import { join } from "node:path";
     expect(response.statusCode).toBe(400);
     expect(response.json()).toMatchObject({ error: { code: "INVALID_COMMAND" } });
     await app.close();
+  });
+
+  it("isolates workspace commands by authorized session and blocks private paths and download traversal on Web Host", async () => {
+    const dataRoot = await mkdtemp(join(tmpdir(), "data-agent-web-isolation-"));
+    const application = await createDataAgentApplication({
+      dataRoot,
+      host: "web",
+      resolveProfile: () => ({ provider: "openai", model: "gpt-4o-mini", apiKey: "test-key" }),
+    });
+    const app = await createRuntimeServer(application, {
+      contextFactory: (request) => {
+        const auth = request.headers.authorization;
+        if (auth === "Bearer alice-token") return { userId: "alice", host: "web" as const };
+        if (auth === "Bearer bob-token") return { userId: "bob", host: "web" as const };
+        throw new Error("AUTH_REQUIRED");
+      },
+      workspace: application.workspace,
+      authorizeSession: async (userId, sessionId) => (await application.authorizeSession(userId, sessionId)) === "owned",
+    });
+
+    try {
+      const aliceToken = "alice-token";
+      const bobToken = "bob-token";
+
+      const sendCommand = (token: string, command: Record<string, unknown>, sessionId?: string) =>
+        app.inject({
+          method: "POST",
+          url: "/api/runtime/command",
+          headers: { authorization: `Bearer ${token}` },
+          payload: {
+            protocolVersion: 1,
+            requestId: `req-${Date.now()}-${Math.random()}`,
+            ...(sessionId ? { sessionId } : {}),
+            command,
+          },
+        });
+
+      const aliceTask = await sendCommand(aliceToken, { type: "task.create", name: "Alice Task" });
+      const aliceTaskId = aliceTask.json().response.item.id as string;
+      const aliceSession = await sendCommand(aliceToken, { type: "session.create", taskId: aliceTaskId, name: "Alice Session" });
+      const aliceSessionId = aliceSession.json().response.item.id as string;
+
+      const bobTask = await sendCommand(bobToken, { type: "task.create", name: "Bob Task" });
+      const bobTaskId = bobTask.json().response.item.id as string;
+      const bobSession = await sendCommand(bobToken, { type: "session.create", taskId: bobTaskId, name: "Bob Session" });
+      const bobSessionId = bobSession.json().response.item.id as string;
+
+      const form = new FormData();
+      form.append("file", new Blob(["ALICE_CONFIDENTIAL"]), "victim-report.txt");
+      const upload = await app.inject({
+        method: "POST",
+        url: `/api/workspace/upload?session_id=${encodeURIComponent(aliceSessionId)}`,
+        headers: { authorization: `Bearer ${aliceToken}`, "content-type": "multipart/form-data" },
+        payload: form as any,
+      });
+      expect(upload.statusCode).toBe(200);
+
+      await mkdir(join(dataRoot, "workspace", ".data-agent-private"), { recursive: true });
+      await mkdir(join(dataRoot, "workspace", aliceSessionId, ".data-agent-private"), { recursive: true });
+      await mkdir(join(dataRoot, "workspace", bobSessionId, ".data-agent-private"), { recursive: true });
+      await writeFile(join(dataRoot, "workspace", ".data-agent-private", "audit-marker.txt"), "ROOT_PRIVATE_SECRET", "utf8");
+      await writeFile(join(dataRoot, "workspace", aliceSessionId, ".data-agent-private", "session-marker.txt"), "ALICE_PRIVATE_SECRET", "utf8");
+      await writeFile(join(dataRoot, "workspace", bobSessionId, ".data-agent-private", "session-marker.txt"), "BOB_PRIVATE_SECRET", "utf8");
+
+      // 1-6: All six unscoped cross-user and private-path bypasses must fail closed
+      const unscopedList = await sendCommand(bobToken, { type: "workspace.list" });
+      expect(unscopedList.statusCode).toBe(400);
+      expect(unscopedList.json()).toMatchObject({ error: { code: "INVALID_CONTEXT" } });
+      expect(unscopedList.body).not.toContain("victim-report.txt");
+
+      const unscopedRead = await sendCommand(bobToken, { type: "workspace.read", path: `${aliceSessionId}/victim-report.txt` });
+      expect(unscopedRead.statusCode).toBe(400);
+      expect(unscopedRead.body).not.toContain("ALICE_CONFIDENTIAL");
+
+      const unscopedWrite = await sendCommand(bobToken, { type: "workspace.write", path: `${aliceSessionId}/tampered-by-bob.txt`, content: "BOB_TAMPER_MARKER" });
+      expect(unscopedWrite.statusCode).toBe(400);
+      expect(existsSync(join(dataRoot, "workspace", aliceSessionId, "tampered-by-bob.txt"))).toBe(false);
+
+      const unscopedDelete = await sendCommand(bobToken, { type: "workspace.delete", path: `${aliceSessionId}/victim-report.txt` });
+      expect(unscopedDelete.statusCode).toBe(400);
+      expect(await readFile(join(dataRoot, "workspace", aliceSessionId, "victim-report.txt"), "utf8")).toBe("ALICE_CONFIDENTIAL");
+
+      const unscopedPrivateRoot = await sendCommand(bobToken, { type: "workspace.read", path: "./.data-agent-private/audit-marker.txt" });
+      expect(unscopedPrivateRoot.statusCode).toBe(400);
+      expect(unscopedPrivateRoot.body).not.toContain("ROOT_PRIVATE_SECRET");
+
+      const unscopedPrivateSession = await sendCommand(bobToken, { type: "workspace.read", path: `${aliceSessionId}/.data-agent-private/session-marker.txt` });
+      expect(unscopedPrivateSession.statusCode).toBe(400);
+      expect(unscopedPrivateSession.body).not.toContain("ALICE_PRIVATE_SECRET");
+
+      // Cross-session command with Alice's sessionId must fail with 403 SESSION_ACCESS_DENIED
+      const crossSession = await sendCommand(bobToken, { type: "workspace.list" }, aliceSessionId);
+      expect(crossSession.statusCode).toBe(403);
+      expect(crossSession.json()).toMatchObject({ error: { code: "SESSION_ACCESS_DENIED" } });
+
+      // Bob's own session: authorized operations work, traversal & private paths & root/dir delete fail closed
+      const bobWrite = await sendCommand(bobToken, { type: "workspace.write", path: "bob.txt", content: "BOB_OK" }, bobSessionId);
+      expect(bobWrite.statusCode).toBe(200);
+      const bobList = await sendCommand(bobToken, { type: "workspace.list" }, bobSessionId);
+      expect(bobList.statusCode).toBe(200);
+      expect(bobList.json().response).toMatchObject({
+        operation: "list",
+        files: ["bob.txt"],
+        items: [expect.objectContaining({ path: "bob.txt", size: 6 })],
+      });
+
+      const bobEscapeRead = await sendCommand(bobToken, { type: "workspace.read", path: `../${aliceSessionId}/victim-report.txt` }, bobSessionId);
+      expect(bobEscapeRead.statusCode).toBeGreaterThanOrEqual(400);
+      expect(bobEscapeRead.body).not.toContain("ALICE_CONFIDENTIAL");
+
+      const bobPrivateRead = await sendCommand(bobToken, { type: "workspace.read", path: "./.data-agent-private/session-marker.txt" }, bobSessionId);
+      expect(bobPrivateRead.statusCode).toBeGreaterThanOrEqual(400);
+      expect(bobPrivateRead.body).not.toContain("BOB_PRIVATE_SECRET");
+
+      const bobRootDelete = await sendCommand(bobToken, { type: "workspace.delete", path: "." }, bobSessionId);
+      expect(bobRootDelete.statusCode).toBeGreaterThanOrEqual(400);
+      expect(existsSync(join(dataRoot, "workspace", bobSessionId, "bob.txt"))).toBe(true);
+
+      const bobFileDelete = await sendCommand(bobToken, { type: "workspace.delete", path: "bob.txt" }, bobSessionId);
+      expect(bobFileDelete.statusCode).toBe(200);
+      expect(bobFileDelete.json().response).toMatchObject({ operation: "delete", path: "bob.txt" });
+      expect(existsSync(join(dataRoot, "workspace", bobSessionId, "bob.txt"))).toBe(false);
+
+      // Download route must normalize <ownSession>/../<victimSession>/file before checking session ownership
+      const traversalDownload = await app.inject({
+        method: "GET",
+        url: `/api/workspace/download?path=${encodeURIComponent(`${bobSessionId}/../${aliceSessionId}/victim-report.txt`)}`,
+        headers: { authorization: `Bearer ${bobToken}` },
+      });
+      expect(traversalDownload.statusCode).toBe(403);
+      expect(traversalDownload.body).not.toContain("ALICE_CONFIDENTIAL");
+
+      const authorizedDownload = await app.inject({
+        method: "GET",
+        url: `/api/workspace/download?path=${encodeURIComponent(`${aliceSessionId}/victim-report.txt`)}`,
+        headers: { authorization: `Bearer ${aliceToken}` },
+      });
+      expect(authorizedDownload.statusCode).toBe(200);
+      expect(authorizedDownload.body).toBe("ALICE_CONFIDENTIAL");
+    } finally {
+      await app.close();
+      await application.close();
+      await rm(dataRoot, { recursive: true, force: true });
+    }
+  });
+
+  it("maps typed runtime errors to matching HTTP status codes and sanitized envelopes", async () => {
+    const { DataAgentRuntimeError } = await import("@data-agent/runtime/testing");
+    const cases = [
+      { error: new DataAgentRuntimeError("SESSION_ACCESS_DENIED", "Session belongs to another user"), status: 403, code: "SESSION_ACCESS_DENIED", retryable: false },
+      { error: new DataAgentRuntimeError("SESSION_BUSY", "Session is already running an operation"), status: 409, code: "SESSION_BUSY", retryable: true },
+      { error: new DataAgentRuntimeError("CLARIFICATION_SETTLED", "Unknown or already settled clarification"), status: 409, code: "CLARIFICATION_SETTLED", retryable: false },
+      { error: new DataAgentRuntimeError("LLM_NOT_CONFIGURED", "LLM_NOT_CONFIGURED: add a model API key"), status: 422, code: "LLM_NOT_CONFIGURED", retryable: false },
+      { error: new DataAgentRuntimeError("INVALID_CONTEXT", "Invalid request context"), status: 400, code: "INVALID_CONTEXT", retryable: false },
+    ];
+
+    for (const item of cases) {
+      const runtime = new DataAgentRuntime({
+        agent: {
+          prompt: async () => { throw item.error; },
+        },
+      });
+      const app = await createRuntimeServer(runtime, trustedWebContext);
+      const response = await app.inject({
+        method: "POST",
+        url: "/api/runtime/command",
+        payload: { protocolVersion: 1, requestId: `req-${item.code}`, command: { type: "agent.prompt", prompt: "hello" } },
+      });
+      expect(response.statusCode).toBe(item.status);
+      expect(response.json()).toEqual({
+        error: {
+          code: item.code,
+          message: item.error.message,
+          retryable: item.retryable,
+        },
+      });
+      await app.close();
+    }
+  });
+
+  it("returns HTTP 500 with a sanitized message for unexpected internal faults", async () => {
+    const runtime = new DataAgentRuntime({
+      agent: {
+        prompt: async () => { throw new Error("SQLITE_CANTOPEN: /home/secret/private.db\n    at secretFn (/app/secret.ts:10:2)"); },
+      },
+    });
+    const app = await createRuntimeServer(runtime, trustedWebContext);
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/runtime/command",
+      payload: { protocolVersion: 1, requestId: "req-500", command: { type: "agent.prompt", prompt: "hello" } },
+    });
+    expect(response.statusCode).toBe(500);
+    expect(response.json()).toEqual({
+      error: {
+        code: "INTERNAL_ERROR",
+        message: "Internal server error",
+        retryable: true,
+      },
+    });
+    expect(response.body).not.toContain("/home/secret");
+    expect(response.body).not.toContain("secretFn");
+    await app.close();
+  });
+
+  it("returns structured error envelopes on /api/workspace/upload failures", async () => {
+    const root = await mkdtemp(join(tmpdir(), "data-agent-server-upload-err-"));
+    const app = await createRuntimeServer(new DataAgentRuntime(), {
+      ...trustedWebContext,
+      workspace: new WorkspaceStore(root),
+      authorizeSession: async () => false,
+    });
+    const form = new FormData();
+    form.append("file", new Blob(["hello"]), "hello.txt");
+    const denied = await app.inject({
+      method: "POST",
+      url: "/api/workspace/upload?session_id=session-denied",
+      payload: form as any,
+      headers: { "content-type": "multipart/form-data" },
+    });
+    expect(denied.statusCode).toBe(403);
+    expect(denied.json()).toEqual({
+      error: {
+        code: "SESSION_ACCESS_DENIED",
+        message: expect.any(String),
+        retryable: false,
+      },
+    });
+
+    const missing = await app.inject({
+      method: "POST",
+      url: "/api/workspace/upload",
+      payload: {},
+      headers: { "content-type": "application/json" },
+    });
+    expect(missing.statusCode).toBe(400);
+    expect(missing.json()).toMatchObject({
+      error: {
+        code: "WORKSPACE_UPLOAD_FAILED",
+        message: expect.any(String),
+        retryable: true,
+      },
+    });
+    await app.close();
+    await rm(root, { recursive: true, force: true });
+  });
+
+  it("rejects external Python executable overrides and unisolated python.run over POST /api/runtime/command", async () => {
+    const { MetadataStore } = await import("@data-agent/runtime/testing");
+    const root = await mkdtemp(join(tmpdir(), "data-agent-server-python-sec-"));
+    const metadata = new MetadataStore(join(root, "app.db"));
+    const workspace = new WorkspaceStore(join(root, "workspace"));
+    const runtime = new DataAgentRuntime({
+      metadata,
+      workspace,
+      pythonExecutable: process.execPath,
+      bundledPythonExecutable: process.execPath,
+    });
+    const app = await createRuntimeServer(runtime, { ...trustedWebContext, workspace });
+    try {
+      const testExt = await app.inject({
+        method: "POST",
+        url: "/api/runtime/command",
+        payload: {
+          protocolVersion: 1,
+          requestId: "py-test-ext",
+          command: { type: "python.runtime.test", mode: "external", executable: process.execPath },
+        },
+      });
+      expect(testExt.statusCode).toBe(400);
+      expect(testExt.json()).toMatchObject({ error: { code: "INVALID_COMMAND" } });
+
+      const saveExt = await app.inject({
+        method: "POST",
+        url: "/api/runtime/command",
+        payload: {
+          protocolVersion: 1,
+          requestId: "py-save-ext",
+          command: { type: "config.save", patch: { python_runtime: { mode: "external", executable: process.execPath } } },
+        },
+      });
+      expect(saveExt.statusCode).toBe(400);
+      expect(saveExt.json()).toMatchObject({ error: { code: "INVALID_COMMAND" } });
+      expect(await metadata.getConfig("ui.settings")).toBeNull();
+
+      const runUnisolated = await app.inject({
+        method: "POST",
+        url: "/api/runtime/command",
+        payload: {
+          protocolVersion: 1,
+          requestId: "py-run-web",
+          sessionId: "session-web-1",
+          command: { type: "python.run", code: "print('hi')" },
+        },
+      });
+      expect(runUnisolated.statusCode).toBe(400);
+      expect(runUnisolated.json()).toMatchObject({ error: { code: "INVALID_COMMAND" } });
+    } finally {
+      await app.close();
+      await metadata.close();
+      await rm(root, { recursive: true, force: true });
+    }
   });
 });

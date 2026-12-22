@@ -48,6 +48,11 @@ vi.mock('../../hooks/useSession', () => ({
     sessions: [{ id: 'session-1', taskId: 'task-1', name: 'Q1 Analysis' }],
     currentTask: { id: 'task-1', name: 'Sales Task' },
     currentSession: { id: 'session-1', taskId: 'task-1', name: 'Q1 Analysis' },
+    currentTranscript: [],
+    attachedFiles: [],
+    setAttachedFiles: vi.fn(),
+    toggleAttachedFile: vi.fn(),
+    isFileAttached: vi.fn(() => false),
     createTask: vi.fn(),
     createSession: vi.fn(),
     switchTask: vi.fn(),
@@ -61,10 +66,22 @@ vi.mock('../../hooks/useSession', () => ({
 }));
 
 vi.mock('../../api/runtime-client', () => ({
-  getConfigViaRuntime: vi.fn().mockResolvedValue({}),
-  listKnowledgeViaRuntime: vi.fn().mockResolvedValue([]),
-  readKnowledgeViaRuntime: vi.fn().mockResolvedValue({ content: '' }),
-  saveKnowledgeViaRuntime: vi.fn().mockResolvedValue({}),
+  getConfigViaRuntime: vi.fn(async () => ({})),
+  listKnowledgeViaRuntime: vi.fn(async () => []),
+  readKnowledgeViaRuntime: vi.fn(async () => ({ content: '' })),
+  saveKnowledgeViaRuntime: vi.fn(async () => ({})),
+  listWorkspaceFilesViaRuntime: vi.fn(async () => []),
+  deleteWorkspaceFileViaRuntime: vi.fn(async () => ({})),
+}));
+
+vi.mock('../SettingsPanel', () => ({
+  default: function MockSettingsPanel({ section }: { section: string }) {
+    return (
+      <section aria-label="Settings panel" data-section={section}>
+        <button type="button">Settings Control</button>
+      </section>
+    );
+  },
 }));
 
 vi.mock('../ChatArea', () => ({
@@ -73,17 +90,32 @@ vi.mock('../ChatArea', () => ({
     onToggleToolPanel,
     toolPanelToggleRef,
     isToolPanelOpen,
+    onToggleFilesDrawer,
+    filesDrawerToggleRef,
+    isFilesDrawerOpen,
   }: {
     onUpdateTools?: (tools: ToolData[]) => void;
     onOpenToolPanel?: (target?: Omit<ToolPanelFocusTarget, 'seq'>) => void;
     onToggleToolPanel?: () => void;
     toolPanelToggleRef?: React.Ref<HTMLButtonElement>;
     isToolPanelOpen?: boolean;
+    onToggleFilesDrawer?: () => void;
+    filesDrawerToggleRef?: React.Ref<HTMLButtonElement>;
+    isFilesDrawerOpen?: boolean;
     hasTools?: boolean;
   }) {
     const [showRowTrigger, setShowRowTrigger] = useState(true);
     return (
-      <main id="main-content">
+      <div>
+        <button
+          ref={filesDrawerToggleRef}
+          type="button"
+          onClick={onToggleFilesDrawer}
+          aria-pressed={isFilesDrawerOpen}
+          aria-label="Toggle session files"
+        >
+          Files
+        </button>
         <button
           ref={toolPanelToggleRef}
           type="button"
@@ -106,10 +138,14 @@ vi.mock('../ChatArea', () => ({
             Inspect SQL Tool
           </button>
         )}
-      </main>
+      </div>
     );
   },
 }));
+
+const nextFrame = () => new Promise<void>((resolve) => {
+  requestAnimationFrame(() => resolve());
+});
 
 describe('Sidebar and drawer keyboard accessibility', () => {
   beforeEach(() => {
@@ -250,7 +286,113 @@ describe('Sidebar and drawer keyboard accessibility', () => {
     });
   });
 
-  it('returns focus to the mobile sidebar opener when closing the mobile drawer via Escape or backdrop', async () => {
+  it('switches from ToolPanel to WorkspaceFilesDrawer without bouncing focus to chat, then restores focus on close', async () => {
+    render(
+      <LanguageProvider>
+        <AppRoot />
+      </LanguageProvider>,
+    );
+
+    const trigger = await screen.findByRole('button', { name: 'Inspect SQL Tool' });
+    const filesToggle = screen.getByRole('button', { name: 'Toggle session files' });
+    trigger.focus();
+    fireEvent.click(trigger);
+
+    // Switch directly from ToolPanel to WorkspaceFilesDrawer via the files toggle button.
+    filesToggle.focus();
+    fireEvent.click(filesToggle);
+
+    const filesCloseButton = await screen.findByRole('button', { name: 'Close' });
+    expect(screen.getByRole('tablist')).toBeInTheDocument();
+
+    // Switching drawers must not bounce focus back to the previous ToolPanel trigger.
+    await act(async () => {
+      await nextFrame();
+      await nextFrame();
+    });
+    expect(document.activeElement).toBe(filesToggle);
+
+    // Closing WorkspaceFilesDrawer returns focus to the files toggle button.
+    filesCloseButton.focus();
+    fireEvent.click(filesCloseButton);
+
+    await waitFor(() => {
+      expect(document.activeElement).toBe(filesToggle);
+    });
+  });
+
+  it('falls back to the files toggle when switching from ToolPanel to WorkspaceFilesDrawer after the original trigger unmounted', async () => {
+    mockChatState.unmountTriggerOnOpen = true;
+
+    render(
+      <LanguageProvider>
+        <AppRoot />
+      </LanguageProvider>,
+    );
+
+    const trigger = await screen.findByRole('button', { name: 'Inspect SQL Tool' });
+    const filesToggle = screen.getByRole('button', { name: 'Toggle session files' });
+    trigger.focus();
+    fireEvent.click(trigger);
+
+    expect(screen.queryByRole('button', { name: 'Inspect SQL Tool' })).not.toBeInTheDocument();
+
+    // Keep focus inside ToolPanel while switching to Files (simulates mouse/programmatic switch).
+    const toolCloseButton = await screen.findByRole('button', { name: 'Close' });
+    toolCloseButton.focus();
+    fireEvent.click(filesToggle);
+
+    const filesCloseButton = await screen.findByRole('button', { name: 'Close' });
+    filesCloseButton.focus();
+    fireEvent.click(filesCloseButton);
+
+    await waitFor(() => {
+      expect(document.activeElement).toBe(filesToggle);
+    });
+  });
+
+  it('does not bounce focus back to chat when navigating to Settings while ToolPanel is open, and preserves single main and skip link', async () => {
+    const { container } = render(
+      <LanguageProvider>
+        <AppRoot />
+      </LanguageProvider>,
+    );
+
+    const trigger = await screen.findByRole('button', { name: 'Inspect SQL Tool' });
+    const main = screen.getByRole('main');
+    expect(screen.getAllByRole('main')).toHaveLength(1);
+    expect(main).toHaveAttribute('id', 'main-content');
+    expect(container.querySelector('a[href="#main-content"]')).toBeInTheDocument();
+
+    // Open ToolPanel from chat.
+    trigger.focus();
+    fireEvent.click(trigger);
+    expect(await screen.findByRole('button', { name: 'Close' })).toBeInTheDocument();
+
+    // Navigate to Settings from the sidebar while ToolPanel is open.
+    const settingsToggle = screen.getByRole('button', { name: 'Settings' });
+    settingsToggle.focus();
+    fireEvent.click(settingsToggle);
+
+    const modelSectionButton = await screen.findByRole('button', { name: 'Model' });
+    modelSectionButton.focus();
+    fireEvent.click(modelSectionButton);
+
+    const settingsControl = await screen.findByRole('button', { name: 'Settings Control' });
+    settingsControl.focus();
+
+    await act(async () => {
+      await nextFrame();
+      await nextFrame();
+    });
+
+    // Focus stays in Settings (never sent back to chat), and single <main> + skip link remain intact.
+    expect(document.activeElement).toBe(settingsControl);
+    expect(screen.getAllByRole('main')).toHaveLength(1);
+    expect(container.querySelector('a[href="#main-content"]')).toBeInTheDocument();
+  });
+
+  it('returns focus on Escape and backdrop click for mobile sidebar and mobile right drawer (including unmounted trigger fallback)', async () => {
     mockMediaMatches.narrow = true;
 
     const { container } = render(
@@ -263,7 +405,7 @@ describe('Sidebar and drawer keyboard accessibility', () => {
     mobileOpener.focus();
     fireEvent.click(mobileOpener);
 
-    // Drawer is now open; close via Escape.
+    // Mobile sidebar drawer is open; close via Escape.
     expect(await screen.findByRole('button', { name: 'Close sidebar' })).toBeInTheDocument();
     fireEvent.keyDown(window, { key: 'Escape' });
 
@@ -272,7 +414,7 @@ describe('Sidebar and drawer keyboard accessibility', () => {
       expect(document.activeElement).toBe(reopenedButton);
     });
 
-    // Re-open and close via backdrop click.
+    // Re-open mobile sidebar and close via backdrop click.
     fireEvent.click(screen.getByRole('button', { name: 'Open sidebar' }));
     const backdrop = container.querySelector('.fixed.inset-0.z-20');
     expect(backdrop).not.toBeNull();
@@ -281,6 +423,30 @@ describe('Sidebar and drawer keyboard accessibility', () => {
     await waitFor(() => {
       const reopenedButton = screen.getByRole('button', { name: 'Open sidebar' });
       expect(document.activeElement).toBe(reopenedButton);
+    });
+
+    // Mobile ToolPanel: pressing Escape closes the drawer and restores focus to the trigger.
+    const trigger = screen.getByRole('button', { name: 'Inspect SQL Tool' });
+    trigger.focus();
+    fireEvent.click(trigger);
+    expect(await screen.findByRole('button', { name: 'Close' })).toBeInTheDocument();
+
+    fireEvent.keyDown(window, { key: 'Escape' });
+    await waitFor(() => {
+      expect(document.activeElement).toBe(trigger);
+    });
+
+    // Mobile ToolPanel with unmounted trigger: Escape falls back to the tool-panel toggle button.
+    mockChatState.unmountTriggerOnOpen = true;
+    const detailsToggle = screen.getByRole('button', { name: 'Toggle tool details' });
+    trigger.focus();
+    fireEvent.click(trigger);
+    expect(screen.queryByRole('button', { name: 'Inspect SQL Tool' })).not.toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Close' })).toBeInTheDocument();
+
+    fireEvent.keyDown(window, { key: 'Escape' });
+    await waitFor(() => {
+      expect(document.activeElement).toBe(detailsToggle);
     });
   });
 });

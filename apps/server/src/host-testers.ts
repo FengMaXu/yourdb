@@ -3,7 +3,7 @@
  * Database probes are routed through the connection's MCP child process; this module
  * never imports a database driver or opens a business-database connection.
  */
-import { testDatabaseConnection, type DatabaseServers } from "@data-agent/database";
+import { testDatabaseConnection, type DatabaseServers, type SqlitePathPolicy } from "@data-agent/database";
 
 export interface ProbeResult { success: boolean; message: string; details?: unknown }
 
@@ -46,9 +46,10 @@ export async function testLlmProfile(profile: Record<string, unknown>): Promise<
   }
 }
 
-export function createHostTesters(options: { databaseServers: DatabaseServers }) {
+export function createHostTesters(options: { databaseServers: DatabaseServers; sqlitePolicy?: SqlitePathPolicy }) {
+  const connectionOptions = options.sqlitePolicy ? { sqlitePolicy: options.sqlitePolicy } : undefined;
   return {
-    dbTester: { test: (connection: Record<string, unknown>) => testDatabaseConnection(connection, options.databaseServers) },
+    dbTester: { test: (connection: Record<string, unknown>) => testDatabaseConnection(connection, options.databaseServers, connectionOptions) },
     llmTester: { test: testLlmProfile },
   };
 }
