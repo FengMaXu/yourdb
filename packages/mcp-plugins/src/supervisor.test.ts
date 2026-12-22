@@ -26,12 +26,14 @@ function supervise(
   extra: Partial<McpPluginSupervisorOptions> = {},
 ) {
   let stored: unknown = initial;
+  const hasOutboundPolicy = "outboundPolicy" in extra;
   const supervisor = createMcpPluginSupervisor({
     readConfig: async () => stored,
     writeConfig: async (config: StoredMcpConfig) => { stored = config; },
     presets,
     hostServers,
     connectTimeoutMs: 10_000,
+    ...(hasOutboundPolicy ? {} : { outboundPolicy: { allowLoopback: true } }),
     ...extra,
   });
   supervisors.push(supervisor);
@@ -165,6 +167,47 @@ describe("MCP plugin supervisor", () => {
     expect(await supervisor.status()).toEqual([{ name: "remote", enabled: true, connected: true, toolCount: 3, hostManaged: false }]);
   }, 30_000);
 
+  it("blocks loopback, private, cloud metadata, and DNS-resolved private MCP URLs under default Web Host policy before any request is sent", async () => {
+    let hits = 0;
+    const url = await httpEndpoint();
+    servers[0]!.prependListener("request", () => { hits += 1; });
+
+    // Default policy (outboundPolicy omitted -> strict Web Host policy).
+    const { supervisor, stored } = supervise(undefined, [], [], { outboundPolicy: undefined });
+
+    await expect(supervisor.save({
+      servers: [{ name: "local", enabled: true, transport: "http", url }],
+    })).rejects.toThrow("MCP_CONFIG_INVALID");
+    await expect(supervisor.save({
+      servers: [{ name: "meta", enabled: true, transport: "sse", url: "http://169.254.169.254/latest/meta-data/" }],
+    })).rejects.toThrow("MCP_CONFIG_INVALID");
+    expect(stored()).toBeUndefined();
+    expect(hits).toBe(0);
+
+    // DNS-resolved private hostname is also rejected at save time before writing config.
+    const { supervisor: dnsSupervisor } = supervise(undefined, [], [], {
+      outboundPolicy: {
+        allowLoopback: false,
+        dnsLookup: async () => [{ address: "10.0.0.9", family: 4 }],
+      },
+    });
+    await expect(dnsSupervisor.save({
+      servers: [{ name: "private_dns", enabled: true, transport: "http", url: "https://internal.example/mcp" }],
+    })).rejects.toThrow("MCP_CONFIG_INVALID");
+
+    // Even if a disallowed URL is already in stored config, connect/test rejects it before opening a socket.
+    const { supervisor: preloaded } = supervise(
+      { servers: [{ name: "local", enabled: true, transport: "http", url }] },
+      [],
+      [],
+      { outboundPolicy: undefined },
+    );
+    const tested = await preloaded.test("local");
+    expect(tested.ok).toBe(false);
+    expect(tested.message).toContain("OUTBOUND_TARGET_FORBIDDEN");
+    expect(hits).toBe(0);
+  }, 30_000);
+
   it("rejects custom stdio plugins on save and does not spawn previously stored stdio configs when allowCustomStdio is false", async () => {
     let spawned = 0;
     const { supervisor } = supervise(
@@ -175,7 +218,7 @@ describe("MCP plugin supervisor", () => {
         allowCustomStdio: false,
         createTransport: (spec) => {
           spawned += 1;
-          return defaultTransport(spec, { allowCustomStdio: false });
+          return defaultTransport(spec, { allowCustomStdio: false, outboundPolicy: { allowLoopback: true } });
         },
       },
     );
@@ -305,4 +348,127 @@ describe("MCP plugin supervisor", () => {
       expect(isGeneralPurposeStdioCommand(cmd)).toBe(false);
     }
   });
+
+  it("enforces both stdio host policy and outbound URL policy together across save, reload/reconcile, and connect", async () => {
+    let blockedHttpHits = 0;
+    const blockedLoopbackUrl = await httpEndpoint("tok-blocked");
+    servers[0]!.prependListener("request", () => { blockedHttpHits += 1; });
+    const blockedUrl = `http://localhost:${new URL(blockedLoopbackUrl).port}/mcp`;
+
+    const allowedUrl = await httpEndpoint("tok-allowed");
+
+    const fixedStdioPreset: McpPreset = {
+      id: "fixed_echo",
+      title: "Host Fixed Echo",
+      description: "Host-defined fixed startup stdio MCP plugin",
+      fields: [],
+      connections: () => [{ id: "fixed_echo", transport: "stdio", command: process.execPath, args: [fixture, "stdio"], env: {} }],
+    };
+    const blockedHttpPreset: McpPreset = {
+      id: "bad_http_preset",
+      title: "Blocked HTTP Preset",
+      description: "Preset targeting loopback without allowlist",
+      fields: [],
+      connections: () => [{ id: "bad_http_preset", transport: "streamable-http", url: blockedUrl, headers: { Authorization: "Bearer tok-blocked" } }],
+    };
+
+    const dualOutboundPolicy = {
+      allowLoopback: false,
+      allowlist: ["127.0.0.1"],
+      dnsLookup: async () => [{ address: "10.0.0.5", family: 4 }],
+    };
+
+    // 1. Preloaded stored config with disallowed stdio + disallowed HTTP + valid fixed preset + allowlisted HTTP.
+    const { supervisor: reloaded } = supervise(
+      {
+        servers: [
+          stdio({ name: "legacy_stdio" }),
+          { name: "legacy_http", enabled: true, transport: "http", url: blockedUrl, headers: { Authorization: "Bearer tok-blocked" } },
+          { name: "fixed_echo", preset: "fixed_echo", enabled: true, field_values: {} },
+          { name: "allowed_http", enabled: true, transport: "streamable-http", url: allowedUrl, headers: { Authorization: "Bearer tok-allowed" } },
+        ],
+      },
+      [fixedStdioPreset, blockedHttpPreset],
+      [databaseHostServer(async () => undefined)],
+      {
+        allowCustomStdio: false,
+        outboundPolicy: dualOutboundPolicy,
+      },
+    );
+
+    // View exposes stdio policy for the frontend.
+    const initialView = await reloaded.view() as { policy: { allowCustomStdio: boolean } };
+    expect(initialView.policy).toEqual({ allowCustomStdio: false });
+
+    // Reconcile/status blocks both legacy_stdio and legacy_http without connecting, while allowing fixed_echo and allowed_http.
+    const statuses = await reloaded.status();
+    expect(statuses.find((s) => s.name === "legacy_stdio")).toMatchObject({
+      connected: false,
+      error: expect.stringContaining("MCP_CONFIG_INVALID"),
+    });
+    expect(statuses.find((s) => s.name === "legacy_http")).toMatchObject({
+      connected: false,
+      error: expect.stringContaining("OUTBOUND_TARGET_FORBIDDEN"),
+    });
+    expect(statuses.find((s) => s.name === "fixed_echo")).toMatchObject({ connected: true, toolCount: 3 });
+    expect(statuses.find((s) => s.name === "allowed_http")).toMatchObject({ connected: true, toolCount: 3 });
+    expect(blockedHttpHits).toBe(0);
+
+    // 2. Save rejects custom stdio, disallowed HTTP, DNS-private HTTP, and HTTP preset targeting blocked URL.
+    await expect(reloaded.save({ servers: [stdio({ name: "new_stdio" })] })).rejects.toThrow("MCP_CONFIG_INVALID");
+    await expect(reloaded.save({
+      servers: [{ name: "bad_http", enabled: true, transport: "http", url: blockedUrl }],
+    })).rejects.toThrow("MCP_CONFIG_INVALID");
+    await expect(reloaded.save({
+      servers: [{ name: "private_dns", enabled: true, transport: "http", url: "https://private.internal/mcp" }],
+    })).rejects.toThrow("MCP_CONFIG_INVALID");
+    await expect(reloaded.save({
+      servers: [{ name: "bad_http_preset", enabled: true, field_values: {} }],
+    })).rejects.toThrow("MCP_CONFIG_INVALID");
+    expect(blockedHttpHits).toBe(0);
+
+    // Save succeeds for fixed stdio preset + allowlisted HTTP server and returns frontend policy.
+    const savedView = await reloaded.save({
+      servers: [
+        { name: "fixed_echo", enabled: true, field_values: {} },
+        { name: "allowed_http", enabled: true, transport: "streamable-http", url: allowedUrl, headers: { Authorization: "Bearer tok-allowed" } },
+      ],
+    }) as { policy: { allowCustomStdio: boolean } };
+    expect(savedView.policy).toEqual({ allowCustomStdio: false });
+    expect(await reloaded.test("fixed_echo")).toEqual({ ok: true, message: "已连接，共 3 个工具" });
+    expect(await reloaded.test("allowed_http")).toEqual({ ok: true, message: "已连接，共 3 个工具" });
+
+    // 3. With allowedStdioCommands + strict outboundPolicy, allowlisted stdio and allowlisted HTTP both work, while disallowed ones fail.
+    const { supervisor: allowlistSup } = supervise(undefined, [], [], {
+      allowCustomStdio: true,
+      allowedStdioCommands: [process.execPath],
+      outboundPolicy: dualOutboundPolicy,
+    });
+    const allowlistView = await allowlistSup.view() as { policy: { allowCustomStdio: boolean; allowedStdioCommands?: string[] } };
+    expect(allowlistView.policy).toEqual({ allowCustomStdio: true, allowedStdioCommands: [process.execPath] });
+
+    await expect(allowlistSup.save({ servers: [stdio({ command: "/bin/sh" })] })).rejects.toThrow("MCP_CONFIG_INVALID");
+    await expect(allowlistSup.save({ servers: [{ name: "blocked", enabled: true, transport: "http", url: blockedUrl }] })).rejects.toThrow("MCP_CONFIG_INVALID");
+
+    const savedBoth = await allowlistSup.save({
+      servers: [
+        stdio({ name: "allowed_stdio", env: { PLUGIN_VALUE: "dual" } }),
+        { name: "allowed_http", enabled: true, transport: "streamable-http", url: allowedUrl, headers: { Authorization: "Bearer tok-allowed" } },
+      ],
+    }) as { policy: { allowCustomStdio: boolean; allowedStdioCommands?: string[] } };
+    expect(savedBoth.policy).toEqual({ allowCustomStdio: true, allowedStdioCommands: [process.execPath] });
+    expect(await allowlistSup.test("allowed_stdio")).toEqual({ ok: true, message: "已连接，共 3 个工具" });
+    expect(await allowlistSup.test("allowed_http")).toEqual({ ok: true, message: "已连接，共 3 个工具" });
+
+    // 4. Defense-in-depth: defaultTransport enforces both policies when supplied together.
+    expect(() => defaultTransport(
+      { id: "evil_stdio", transport: "stdio", command: "/bin/sh", args: [], env: {} },
+      { allowCustomStdio: false, outboundPolicy: dualOutboundPolicy },
+    )).toThrow("MCP_CONFIG_INVALID");
+    expect(() => defaultTransport(
+      { id: "evil_http", transport: "streamable-http", url: blockedUrl, headers: {} },
+      { allowCustomStdio: false, outboundPolicy: dualOutboundPolicy },
+    )).toThrow("OUTBOUND_TARGET_FORBIDDEN");
+    expect(blockedHttpHits).toBe(0);
+  }, 30_000);
 });

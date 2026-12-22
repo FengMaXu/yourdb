@@ -1,5 +1,30 @@
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
-import * as echarts from 'echarts';
+import * as echarts from 'echarts/core';
+import {
+    BarChart,
+    BoxplotChart,
+    FunnelChart,
+    HeatmapChart,
+    LineChart,
+    PieChart,
+    SankeyChart,
+    ScatterChart,
+    SunburstChart,
+    TreemapChart,
+} from 'echarts/charts';
+import {
+    AriaComponent,
+    DataZoomComponent,
+    GraphicComponent,
+    GridComponent,
+    LegendComponent,
+    MarkAreaComponent,
+    MarkLineComponent,
+    TooltipComponent,
+    VisualMapComponent,
+} from 'echarts/components';
+import { LegacyGridContainLabel } from 'echarts/features';
+import { CanvasRenderer } from 'echarts/renderers';
 import { AlertTriangle, Download, Maximize2, RotateCcw, Table2 } from 'lucide-react';
 import { compileChart, type ChartDataset, type PresentationNotice, type SemanticsCheck } from '@data-agent/charts';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
@@ -9,6 +34,30 @@ import BasisDisclosureFooter from '../common/BasisDisclosureFooter';
 import { countAssumedPaths, formatNotesHeadline, type DisclosureNote } from '../tool-audit';
 import { formatTemplate, useLanguage } from '../../context/LanguageContext';
 import { useOptionalPreview } from '../../context/PreviewContext';
+
+echarts.use([
+    CanvasRenderer,
+    LegacyGridContainLabel,
+    BarChart,
+    LineChart,
+    ScatterChart,
+    PieChart,
+    HeatmapChart,
+    BoxplotChart,
+    SankeyChart,
+    TreemapChart,
+    FunnelChart,
+    SunburstChart,
+    AriaComponent,
+    GridComponent,
+    TooltipComponent,
+    LegendComponent,
+    DataZoomComponent,
+    VisualMapComponent,
+    GraphicComponent,
+    MarkLineComponent,
+    MarkAreaComponent,
+]);
 
 export interface ChartSpecWidgetData {
     readonly title?: string;

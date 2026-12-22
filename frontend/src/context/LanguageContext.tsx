@@ -18,7 +18,7 @@ export const translations: Record<Language, Record<string, string>> = {
         'sidebar.workflowsTooltip': 'Workflows (Skills)',
         'sidebar.metrics': 'Metrics',
         'sidebar.settings': 'Settings',
-        'sidebar.langToggle': 'Switch to Chinese',
+        'sidebar.langToggle': 'Language: Switch to Chinese',
         'sidebar.language': 'Language',
         'sidebar.logout': 'Sign out',
 
@@ -953,7 +953,7 @@ export const translations: Record<Language, Record<string, string>> = {
         'sidebar.workflowsTooltip': '工作流（Skills）',
         'sidebar.metrics': '指标',
         'sidebar.settings': '设置',
-        'sidebar.langToggle': 'Switch to English',
+        'sidebar.langToggle': '语言：切换到英文',
         'sidebar.language': '语言',
         'sidebar.logout': '退出',
 
