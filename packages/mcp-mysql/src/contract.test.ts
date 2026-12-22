@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import type { AddressInfo } from "node:net";
+import mysql from "mysql2";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { createMysqlReferenceServer } from "./index.js";
@@ -106,6 +108,210 @@ describe.runIf(enabled)("MySQL Reference MCP Server contract", () => {
       expect(await running(client, marker)).toBe(0);
     } finally {
       await close();
+    }
+  }, 30_000);
+});
+
+const VAR_STRING = 253;
+const UTF8MB4_GENERAL_CI = 45;
+function stringColumns(names: string[]) {
+  return names.map((name) => ({
+    catalog: "def", schema: "", table: "", orgTable: "", name, orgName: name,
+    characterSet: UTF8MB4_GENERAL_CI, columnLength: 255, columnType: VAR_STRING, flags: 0, decimals: 0,
+  }));
+}
+
+function startFakeMysqlServer(onQuery: (sql: string, conn: any) => void): Promise<{ port: number; close: () => Promise<void> }> {
+  return new Promise((resolve) => {
+    const server = (mysql as unknown as { createServer(handler: (conn: any) => void): any }).createServer((conn) => {
+      conn.serverHandshake({ protocolVersion: 10, serverVersion: "8.0.36", connectionId: 1, statusFlags: 2, characterSet: 8, capabilityFlags: 0xffffff });
+      conn.on("error", () => undefined);
+      conn.on("query", (sql: string) => {
+        conn.sequenceId = 1;
+        onQuery(sql, conn);
+      });
+    });
+    server.listen(0, "127.0.0.1", () => {
+      const port = (server._server.address() as AddressInfo).port;
+      resolve({
+        port,
+        close: () => new Promise<void>((res) => server.close(() => res())),
+      });
+    });
+  });
+}
+
+describe("MySQL get_schema batching", () => {
+  it("batches multiple tables with composite keys and multi-column foreign keys into 3 queries", async () => {
+    const executedQueries: string[] = [];
+    const fake = await startFakeMysqlServer((sql, conn) => {
+      executedQueries.push(sql);
+      if (sql.includes("information_schema.tables")) {
+        conn.writeColumns(stringColumns(["table"]));
+        for (const table of ["accounts", "orders", "order_items", "notes"]) {
+          conn.writeTextRow([table]);
+        }
+        conn.writeEof();
+        return;
+      }
+      if (sql.includes("information_schema.columns")) {
+        conn.writeColumns(stringColumns(["table", "name", "dataType"]));
+        const rows = [
+          ["accounts", "tenant_id", "int"],
+          ["accounts", "account_id", "int"],
+          ["accounts", "email", "varchar"],
+          ["accounts", "code", "varchar"],
+          ["notes", "body", "text"],
+          ["order_items", "order_id", "int"],
+          ["order_items", "line_no", "int"],
+          ["order_items", "sku", "varchar"],
+          ["orders", "order_id", "int"],
+          ["orders", "tenant_id", "int"],
+          ["orders", "account_id", "int"],
+          ["orders", "external_ref", "varchar"],
+        ];
+        for (const row of rows) conn.writeTextRow(row);
+        conn.writeEof();
+        return;
+      }
+      if (sql.includes("information_schema.table_constraints")) {
+        conn.writeColumns(stringColumns(["table", "constraintName", "constraintType", "columnName", "referencedTable", "referencedColumn", "ordinalPosition"]));
+        const rows = [
+          ["accounts", "PRIMARY", "PRIMARY KEY", "tenant_id", null, null, "1"],
+          ["accounts", "PRIMARY", "PRIMARY KEY", "account_id", null, null, "2"],
+          ["accounts", "uq_accounts_email", "UNIQUE", "email", null, null, "1"],
+          ["accounts", "uq_accounts_tenant_code", "UNIQUE", "tenant_id", null, null, "1"],
+          ["accounts", "uq_accounts_tenant_code", "UNIQUE", "code", null, null, "2"],
+          ["order_items", "PRIMARY", "PRIMARY KEY", "order_id", null, null, "1"],
+          ["order_items", "PRIMARY", "PRIMARY KEY", "line_no", null, null, "2"],
+          ["order_items", "fk_items_order", "FOREIGN KEY", "order_id", "orders", "order_id", "1"],
+          ["orders", "PRIMARY", "PRIMARY KEY", "order_id", null, null, "1"],
+          ["orders", "fk_orders_account", "FOREIGN KEY", "tenant_id", "accounts", "tenant_id", "1"],
+          ["orders", "fk_orders_account", "FOREIGN KEY", "account_id", "accounts", "account_id", "2"],
+          ["orders", "uq_orders_ref", "UNIQUE", "external_ref", null, null, "1"],
+        ];
+        for (const row of rows) conn.writeTextRow(row);
+        conn.writeEof();
+        return;
+      }
+      conn.writeError({ code: 1064, message: `Unexpected query: ${sql}` });
+    });
+
+    const { server, close } = await createMysqlReferenceServer({ host: "127.0.0.1", port: fake.port, user: "u", password: "p", database: "d" });
+    const client = new Client({ name: "data-agent-test", version: "1.0.0" });
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
+
+    try {
+      const result = await client.callTool({ name: "get_schema", arguments: {} });
+      const rawText = (result.content as Array<{ text: string }>)[0]!.text;
+
+      expect(executedQueries).toHaveLength(3);
+      expect(executedQueries[0]).toContain("information_schema.tables");
+      expect(executedQueries[1]).toContain("information_schema.columns");
+      expect(executedQueries[1]).toContain("ORDER BY table_name, ordinal_position");
+      expect(executedQueries[2]).toContain("information_schema.table_constraints");
+      expect(executedQueries[2]).toContain("ORDER BY tc.table_name, kcu.constraint_name, kcu.ordinal_position");
+
+      expect(JSON.parse(rawText)).toEqual({
+        schema: [
+          {
+            table: "accounts",
+            columns: [
+              { name: "tenant_id", dataType: "int" },
+              { name: "account_id", dataType: "int" },
+              { name: "email", dataType: "varchar" },
+              { name: "code", dataType: "varchar" },
+            ],
+            primaryKey: ["tenant_id", "account_id"],
+            uniqueKeys: [["email"], ["tenant_id", "code"]],
+          },
+          {
+            table: "orders",
+            columns: [
+              { name: "order_id", dataType: "int" },
+              { name: "tenant_id", dataType: "int" },
+              { name: "account_id", dataType: "int" },
+              { name: "external_ref", dataType: "varchar" },
+            ],
+            primaryKey: ["order_id"],
+            uniqueKeys: [["external_ref"]],
+            foreignKeys: [{ columns: ["tenant_id", "account_id"], references: { table: "accounts", columns: ["tenant_id", "account_id"] } }],
+          },
+          {
+            table: "order_items",
+            columns: [
+              { name: "order_id", dataType: "int" },
+              { name: "line_no", dataType: "int" },
+              { name: "sku", dataType: "varchar" },
+            ],
+            primaryKey: ["order_id", "line_no"],
+            foreignKeys: [{ columns: ["order_id"], references: { table: "orders", columns: ["order_id"] } }],
+          },
+          {
+            table: "notes",
+            columns: [{ name: "body", dataType: "text" }],
+          },
+        ],
+        contractVersion: 1,
+      });
+    } finally {
+      await client.close();
+      await close();
+      await fake.close();
+    }
+  }, 30_000);
+
+  it("returns an empty schema after 1 query when the database has zero tables", async () => {
+    const executedQueries: string[] = [];
+    const fake = await startFakeMysqlServer((sql, conn) => {
+      executedQueries.push(sql);
+      conn.writeColumns(stringColumns(["table"]));
+      conn.writeEof();
+    });
+
+    const { server, close } = await createMysqlReferenceServer({ host: "127.0.0.1", port: fake.port, user: "u", password: "p", database: "d" });
+    const client = new Client({ name: "data-agent-test", version: "1.0.0" });
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
+
+    try {
+      const result = await client.callTool({ name: "get_schema", arguments: {} });
+      const payload = JSON.parse((result.content as Array<{ text: string }>)[0]!.text);
+
+      expect(executedQueries).toHaveLength(1);
+      expect(payload).toEqual({ schema: [], contractVersion: 1 });
+    } finally {
+      await client.close();
+      await close();
+      await fake.close();
+    }
+  }, 30_000);
+
+  it("reports SCHEMA_FAILED when a batched metadata query fails", async () => {
+    const fake = await startFakeMysqlServer((sql, conn) => {
+      if (sql.includes("information_schema.tables")) {
+        conn.writeColumns(stringColumns(["table"]));
+        conn.writeTextRow(["accounts"]);
+        conn.writeEof();
+        return;
+      }
+      conn.writeError({ code: 1142, message: "SELECT command denied for columns" });
+    });
+
+    const { server, close } = await createMysqlReferenceServer({ host: "127.0.0.1", port: fake.port, user: "u", password: "p", database: "d" });
+    const client = new Client({ name: "data-agent-test", version: "1.0.0" });
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
+
+    try {
+      const result = await client.callTool({ name: "get_schema", arguments: {} }) as { isError?: boolean; content: Array<{ text: string }> };
+      expect(result.isError).toBe(true);
+      expect(result.content[0]!.text).toMatch(/SCHEMA_FAILED: .*SELECT command denied for columns/);
+    } finally {
+      await client.close();
+      await close();
+      await fake.close();
     }
   }, 30_000);
 });

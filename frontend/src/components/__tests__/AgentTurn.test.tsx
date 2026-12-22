@@ -87,7 +87,7 @@ describe('AgentTurn', () => {
         );
 
         expect(screen.getByText(/口径：/)).toBeInTheDocument();
-        expect(screen.queryByText('-- BASIS')).not.toBeInTheDocument();
+        expect(screen.queryByText('数据口径')).not.toBeInTheDocument();
     });
 
     it('marks unverified SQL turns as assumed and deep-links trace & basis targets', () => {
@@ -118,7 +118,7 @@ describe('AgentTurn', () => {
         );
 
         expect(screen.getByText(/含 \d+ 项模型假设/)).toBeInTheDocument();
-        fireEvent.click(screen.getByRole('button', { name: /口径与 SQL 依据/ }));
+        fireEvent.click(screen.getByRole('button', { name: /查看来源与 SQL/ }));
         expect(onOpenToolPanel).toHaveBeenCalledWith({ turnKey: 'turn-1', messageId: 'a2', tab: 'basis' });
 
         fireEvent.click(screen.getByRole('button', { expanded: false }));
@@ -190,10 +190,10 @@ describe('AgentTurn', () => {
         expect(screen.getByRole('button', { name: /步骤:set_answer_spec/ })).toBeInTheDocument();
 
         // The footer states trust only; the definition itself lives in the Basis panel.
-        expect(screen.getByText('-- BASIS')).toBeInTheDocument();
+        expect(screen.getByText('数据口径')).toBeInTheDocument();
         expect(screen.getByText('已核实')).toBeInTheDocument();
         expect(screen.queryByText(/已核实 3 项口径/)).not.toBeInTheDocument();
-        expect(screen.getByRole('button', { name: /口径与 SQL 依据/ })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: /查看来源与 SQL/ })).toBeInTheDocument();
     });
 
     it('announces copy confirmation and retry/connection/status notices via polite role=status regions', async () => {
