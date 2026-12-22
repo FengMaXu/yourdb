@@ -2,7 +2,7 @@ import path from "node:path";
 import { Type } from "typebox";
 import { Value } from "typebox/value";
 import { withAbortSignal, type AgentToolResult, type Session } from "@earendil-works/pi-agent-core";
-import { isScopedReadOnlySql, type Answering, type BusinessContext, type FanoutSchema, type QueryExecutionScope } from "../answering/public.js";
+import { extractSchemaTopology, isScopedReadOnlySql, type Answering, type BusinessContext, type FanoutSchema, type QueryExecutionScope, type SchemaJoinEdge } from "../answering/public.js";
 import { DEFAULT_KNOWLEDGE_RESULTS, formatKnowledgeSearchResults, MAX_KNOWLEDGE_RESULTS, renderKnowledgeCatalog, type KnowledgeIndex } from "../knowledge.js";
 import type {
   ChildToolContext,
@@ -156,6 +156,10 @@ function supportsColumnTypeLookup(dialect: FanoutSchema["dialect"]): boolean {
   return dialect === "sqlite" || dialect === "mysql" || dialect === "postgres" || dialect === "snowflake";
 }
 
+function allowsCaseFoldingTableMatch(dialect: FanoutSchema["dialect"]): boolean {
+  return dialect === "snowflake";
+}
+
 type SchemaTable = FanoutSchema["tables"][number];
 
 /**
@@ -215,6 +219,16 @@ async function withColumnTypes(
       });
       await Promise.all(workers);
     } else {
+      const allowCaseFold = allowsCaseFoldingTableMatch(dialect);
+      const requestedNamesByUpper = allowCaseFold ? new Map<string, Set<string>>() : undefined;
+      if (requestedNamesByUpper) {
+        for (const table of tables) {
+          const upperKey = table.name.toUpperCase();
+          const names = requestedNamesByUpper.get(upperKey) ?? new Set<string>();
+          names.add(table.name);
+          requestedNamesByUpper.set(upperKey, names);
+        }
+      }
       for (let start = 0, batchIndex = 0; start < lookupTargets.length; start += TYPE_LOOKUP_BATCH_SIZE, batchIndex += 1) {
         const chunk = lookupTargets.slice(start, start + TYPE_LOOKUP_BATCH_SIZE);
         const uniqueTableNames = [...new Set(chunk.map((item) => item.table.name))];
@@ -227,20 +241,34 @@ async function withColumnTypes(
             ...(signal ? { signal } : {}),
           });
           const byExactName = new Map<string, Record<string, string>>();
-          const byUpperName = new Map<string, Record<string, string>>();
+          const byUpperName = allowCaseFold
+            ? new Map<string, { readonly exactName: string; readonly columns: Record<string, string> } | null>()
+            : undefined;
           for (const row of result.rows) {
             if (typeof row[0] !== "string" || typeof row[1] !== "string" || typeof row[2] !== "string") continue;
             const [tableName, columnName, columnType] = [row[0], row[1], row[2]];
             const exact = byExactName.get(tableName) ?? {};
             exact[columnName] = columnType;
             byExactName.set(tableName, exact);
-            const upperKey = tableName.toUpperCase();
-            const upper = byUpperName.get(upperKey) ?? {};
-            upper[columnName] = columnType;
-            byUpperName.set(upperKey, upper);
+            if (byUpperName) {
+              const upperKey = tableName.toUpperCase();
+              const existing = byUpperName.get(upperKey);
+              if (existing === undefined) {
+                byUpperName.set(upperKey, { exactName: tableName, columns: exact });
+              } else if (existing !== null && existing.exactName !== tableName) {
+                byUpperName.set(upperKey, null);
+              }
+            }
           }
           for (const target of chunk) {
-            const matched = byExactName.get(target.table.name) ?? byUpperName.get(target.table.name.toUpperCase());
+            let matched = byExactName.get(target.table.name);
+            if (!matched && byUpperName && requestedNamesByUpper) {
+              const upperKey = target.table.name.toUpperCase();
+              if (requestedNamesByUpper.get(upperKey)?.size === 1) {
+                const folded = byUpperName.get(upperKey);
+                if (folded) matched = folded.columns;
+              }
+            }
             if (matched) lookedTypes.set(target.index, matched);
           }
         } catch (error) {
@@ -316,7 +344,7 @@ export function createQueryTaskDelegationResolver(options: QueryTaskDelegationRe
         toolDefinitions.push(defineDataAgentTool({
           name: "describe_schema",
           label: "describe_schema",
-          description: "List tables with each column's name and declared type, plus primary, unique and foreign keys; pass table names to narrow the result.",
+          description: "List tables with each column's name and declared type, primary, unique and foreign keys, plus joinTopology (native foreign keys and candidate shared-key edges); pass table names to narrow the result.",
           replay: "safe",
           parameters: schemaParameters,
           async execute(_toolCallId, input, _onUpdate, _toolContext, invocation, childContext) {
@@ -325,10 +353,20 @@ export function createQueryTaskDelegationResolver(options: QueryTaskDelegationRe
             const schema = await getSchema(childContext.abortSignal);
             const tables = schema.tables.filter((table) => !wanted || wanted.includes(table.name.toLowerCase()));
             const typed = await withColumnTypes(sql, schema.dialect, tables, `${run.childSessionId}:${invocation.invocationId}`, childContext.abortSignal);
-            return untrustedText(bigintSafeJson({ dialect: schema.dialect, tables: typed.tables, ...(typed.notes.length > 0 ? { notes: typed.notes } : {}) }));
+            const fullTopology = extractSchemaTopology(schema);
+            const incident = (edge: SchemaJoinEdge) => !wanted || wanted.includes(edge.fromTable.toLowerCase()) || wanted.includes(edge.toTable.toLowerCase());
+            const foreignKeys = fullTopology.foreignKeys.filter(incident);
+            const sharedKeyCandidates = fullTopology.sharedKeyCandidates.filter(incident);
+            const hasTopology = foreignKeys.length > 0 || sharedKeyCandidates.length > 0;
+            return untrustedText(bigintSafeJson({
+              dialect: schema.dialect,
+              tables: typed.tables,
+              ...(hasTopology ? { joinTopology: { foreignKeys, sharedKeyCandidates } } : {}),
+              ...(typed.notes.length > 0 ? { notes: typed.notes } : {}),
+            }));
           },
         }, {
-          promptSnippet: "列出表、列名与类型及主键、唯一键、外键；可按表名缩小范围。",
+          promptSnippet: "列出表、列名与类型及主键、唯一键、外键与 joinTopology 关联边；可按表名缩小范围。",
           promptGuidelines: ["先列出相关表再按需查询；表结构只证明字段存在，不证明业务含义。"],
         }));
       }

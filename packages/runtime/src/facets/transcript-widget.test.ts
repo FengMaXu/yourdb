@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { DataAgentEventEnvelope } from "@data-agent/contracts";
-import { TranscriptProjector } from "./transcript.js";
+import { TranscriptProjector, transcriptMessagesFromSnapshot } from "./transcript.js";
 
 function setup() {
   const emitted: DataAgentEventEnvelope[] = [];
@@ -79,5 +79,107 @@ describe("TranscriptProjector widget delivery", () => {
     expect(widgets).toHaveLength(2);
     expect(widgets.map((event) => event.messageId)).toEqual(["message-1", "message-1"]);
     expect(widgets.map((event) => event.widgetId)).toEqual(["widget-call-2", "widget-call-1"]);
+  });
+});
+
+describe("transcriptMessagesFromSnapshot widget deduplication", () => {
+  it("strips duplicated widget payload from tool.details while preserving widgetId and other details fields", () => {
+    const widgetPayload = {
+      widget_id: "widget-call-1",
+      tool_call_id: "call-1",
+      kind: "chart",
+      title: "Sales by Region",
+      contractVersion: 2,
+      chartSpec: { version: 1 },
+      dataset: { columns: ["region", "sales"], rows: [["North", 100], ["South", 200]] },
+    };
+    const originalDetails = {
+      widgetEvent: "widget",
+      widgetId: "widget-call-1",
+      toolCallId: "call-1",
+      toolName: "show_widget",
+      extraAuditField: "kept",
+      widget: widgetPayload,
+    };
+    const messages = transcriptMessagesFromSnapshot({
+      transcript: [
+        {
+          type: "message",
+          id: "a1",
+          seq: 1,
+          timestamp: 1000,
+          message: {
+            role: "assistant",
+            content: [
+              { type: "toolCall", id: "call-1", name: "show_widget", arguments: { title: "Sales by Region" } },
+            ],
+          },
+        },
+        {
+          type: "message",
+          id: "tr1",
+          seq: 2,
+          timestamp: 1001,
+          message: {
+            role: "toolResult",
+            toolCallId: "call-1",
+            content: [{ type: "text", text: "widget shown" }],
+            details: originalDetails,
+            isError: false,
+          },
+        },
+      ],
+    } as never);
+
+    expect(messages).toHaveLength(1);
+    const agentMessage = messages[0];
+    expect(agentMessage.widgetsById).toEqual({ "widget-call-1": widgetPayload });
+    const tool = agentMessage.toolCallsById?.["call-1"] as Record<string, unknown>;
+    expect(tool.widgetId).toBe("widget-call-1");
+    expect(tool.details).toEqual({
+      widgetEvent: "widget",
+      widgetId: "widget-call-1",
+      toolCallId: "call-1",
+      toolName: "show_widget",
+      extraAuditField: "kept",
+    });
+    expect("widget" in (tool.details as Record<string, unknown>)).toBe(false);
+    // Input snapshot details must not be mutated in place.
+    expect(originalDetails.widget).toBe(widgetPayload);
+  });
+
+  it("leaves non-widget tool details untouched", () => {
+    const queryDetails = { preview: { columns: ["id"], rows: [[1]], rowCount: 1 } };
+    const messages = transcriptMessagesFromSnapshot({
+      transcript: [
+        {
+          type: "message",
+          id: "a1",
+          seq: 1,
+          timestamp: 1000,
+          message: {
+            role: "assistant",
+            content: [{ type: "toolCall", id: "call-q", name: "query_database", arguments: { sql: "select 1" } }],
+          },
+        },
+        {
+          type: "message",
+          id: "tr1",
+          seq: 2,
+          timestamp: 1001,
+          message: {
+            role: "toolResult",
+            toolCallId: "call-q",
+            content: [{ type: "text", text: "1 row" }],
+            details: queryDetails,
+            isError: false,
+          },
+        },
+      ],
+    } as never);
+
+    const tool = messages[0].toolCallsById?.["call-q"] as Record<string, unknown>;
+    expect(tool.details).toEqual(queryDetails);
+    expect(messages[0].widgetsById).toEqual({});
   });
 });

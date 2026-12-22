@@ -68,18 +68,15 @@ export interface McpQueryExecutionOptions {
   readonly scope?: { readonly scopeId: string; readonly connectionId: string };
 }
 
-/** Keep the declared column types that get_schema reports (e.g. PRAGMA table_info.type or information_schema dataType). */
+/** Keep the declared column types that get_schema reports (SQLite `type` or PG/MySQL `dataType`). */
 function columnTypesOf(columns: unknown): Record<string, string> | undefined {
   if (!Array.isArray(columns)) return undefined;
   const entries = columns.flatMap((column) => {
     const record = column && typeof column === "object" ? column as { name?: unknown; type?: unknown; dataType?: unknown } : undefined;
-    if (typeof record?.name !== "string") return [];
-    const declaredType = typeof record.type === "string" && record.type.trim()
-      ? record.type.trim()
-      : typeof record.dataType === "string" && record.dataType.trim()
-        ? record.dataType.trim()
+    const rawType = typeof record?.type === "string" && record.type.trim() ? record.type.trim()
+      : typeof record?.dataType === "string" && record.dataType.trim() ? record.dataType.trim()
         : undefined;
-    return declaredType ? [[record.name, declaredType] as const] : [];
+    return typeof record?.name === "string" && rawType ? [[record.name, rawType] as const] : [];
   });
   return entries.length > 0 ? Object.fromEntries(entries) : undefined;
 }

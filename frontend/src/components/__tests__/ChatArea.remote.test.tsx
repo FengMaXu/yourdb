@@ -17,10 +17,17 @@ vi.mock('../../api/runtime-client', () => ({
     steerAgentViaRuntime: vi.fn(),
     stopAgentViaRuntime: vi.fn(),
     getRuntimeClient: vi.fn(() => ({ dispatch: vi.fn() })),
-    getSessionStateViaRuntime: vi.fn(async () => {
+    getSessionRunStateViaRuntime: vi.fn(async () => {
         runtime.stateReads += 1;
-        return runtime.state;
+        const s = runtime.state as { inProgressRun?: unknown; pendingClarification?: unknown; eventSequence?: number; eventInstance?: string } | undefined;
+        return {
+            inProgressRun: s?.inProgressRun ?? null,
+            pendingClarification: s?.pendingClarification ?? null,
+            eventSequence: s?.eventSequence ?? 0,
+            ...(s?.eventInstance ? { eventInstance: s.eventInstance } : {}),
+        };
     }),
+    getSessionStateViaRuntime: vi.fn(async () => runtime.state),
     getTranscriptViaRuntime: vi.fn(async () => {
         runtime.transcriptReloads += 1;
         return [
