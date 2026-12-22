@@ -1,7 +1,5 @@
 export { AnsweringError, InMemoryAnswering, SqlExecutionError, DEFAULT_QUERY_BUDGET_POLICY } from "./service.js";
 export { DATABASE_UNAVAILABLE, isDatabaseUnavailable } from "./errors.js";
-export { leanOf, type FieldAdvisory } from "./advice.js";
-export type { FieldAdviceOptions } from "./advice-execution.js";
 export type { Answering, AnsweringSqlExecutor, FanoutAnsweringOptions, InMemoryAnsweringOptions, SemanticQualificationMode, SqlQueryResult } from "./service.js";
 export {
   checkFanout,
@@ -20,7 +18,7 @@ export {
   type FanoutTarget,
   type FanoutPlan,
 } from "./fanout-check.js";
-export { InMemoryAnsweringStore, type AnsweringStore } from "./answering-store.js";
+export type { AnsweringStore } from "./answering-store.js";
 export {
   FIELD_PATHS,
   FIELD_SECTIONS,
@@ -35,9 +33,8 @@ export {
 } from "./fields.js";
 export { FIELD_FORMS } from "./field-transition.js";
 export { quoteAppearsIn, type AuthorizedEvidenceDocument, type EvidenceSource } from "./evidence-admission.js";
-export { InMemoryResultStore, type ResultStore } from "./result-store.js";
+export type { ResultStore } from "./result-store.js";
 export {
-  type AdviceView,
   type AnswerRevisionView,
   type AnswerTaskView,
   type BusinessContext,
@@ -75,3 +72,17 @@ export {
   isEvidenceKind,
   isScopedReadOnlySql,
 } from "./model.js";
+export { formatProbeNullCounts, probeNullCounts, PROBE_NULL_SUMMARY_MAX_COLUMNS, witnessText, type ProbeColumnNullCount, type ProbeSample, type WitnessRow } from "./probe-diff.js";
+export { renderActions, type AnsweringAction } from "./actions.js";
+export { renderEntityIdentity } from "./entity-identity.js";
+export { renderCalendarCoverage } from "./calendar-coverage.js";
+export { buildPhysicalProfile } from "./physical-profile.js";
+export {
+  extractSchemaTopology,
+  SCHEMA_PROFILE_MAX_ROWS,
+  SCHEMA_TOPOLOGY_MAX_CANDIDATES,
+  type SchemaJoinEdge,
+  type SchemaProfileOptions,
+  type SchemaTopology,
+  type TableProfile,
+} from "./schema-profile.js";
