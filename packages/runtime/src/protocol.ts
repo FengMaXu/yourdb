@@ -28,21 +28,9 @@ import { ensureSampleDatabase } from "./sample-database.js";
 import type { McpPluginPort } from "./tools/mcp-plugins.js";
 import { asRecord } from "./primitives.js";
 
-export class DataAgentRuntimeError extends Error {
-  readonly code: "INVALID_COMMAND" | "UNSUPPORTED_PROTOCOL_VERSION" | "INVALID_CONTEXT" | "SESSION_ACCESS_DENIED" | "SESSION_BUSY" | "CLARIFICATION_SETTLED";
-  readonly details?: unknown;
+import { DataAgentRuntimeError, type DataAgentRuntimeErrorCode } from "./errors.js";
 
-  constructor(
-    code: DataAgentRuntimeError["code"],
-    message: string,
-    details?: unknown,
-  ) {
-    super(message);
-    this.name = "DataAgentRuntimeError";
-    this.code = code;
-    this.details = details;
-  }
-}
+export { DataAgentRuntimeError, type DataAgentRuntimeErrorCode };
 
 export type DataAgentEventListener = (event: DataAgentEventEnvelope) => void;
 type EventSubscription = { readonly listener: DataAgentEventListener; readonly filter?: ApplicationEventFilter };
@@ -195,11 +183,25 @@ export class DataAgentRuntime implements ApplicationCommandHost {
       if (context.host === "web" && !effectiveSessionId) {
         throw new DataAgentRuntimeError("INVALID_CONTEXT", "Workspace commands require a session");
       }
-      const workspace = effectiveSessionId ? await this.workspace.scoped(effectiveSessionId) : this.workspace;
-      if (command.command.type === "workspace.list") return { protocolVersion: ProtocolVersion, requestId: command.requestId, response: { type: "workspace.result", operation: "list", files: await workspace.list() } };
+      if (command.command.type === "workspace.list") {
+        if (!effectiveSessionId) throw new DataAgentRuntimeError("INVALID_CONTEXT", "Workspace file listing requires a session workspace");
+        const scopedWorkspace = await this.workspace.scoped(effectiveSessionId);
+        const artifacts = await scopedWorkspace.listArtifacts();
+        return {
+          protocolVersion: ProtocolVersion,
+          requestId: command.requestId,
+          response: {
+            type: "workspace.result",
+            operation: "list",
+            files: artifacts.map((item) => item.path),
+            items: artifacts.map(({ path: filePath, size, modifiedAt }) => ({ path: filePath, size, modifiedAt })),
+          },
+        };
+      }
       if (command.command.type === "workspace.read") {
         try {
-          const result = await workspace.readRange(command.command.path, {
+          const targetWorkspace = effectiveSessionId ? await this.workspace.scoped(effectiveSessionId) : this.workspace;
+          const result = await targetWorkspace.readRange(command.command.path, {
             ...(command.command.startLine !== undefined ? { startLine: command.command.startLine } : {}),
             ...(command.command.endLine !== undefined ? { endLine: command.command.endLine } : {}),
           });
@@ -209,8 +211,14 @@ export class DataAgentRuntime implements ApplicationCommandHost {
           throw error;
         }
       }
-      if (command.command.type === "workspace.delete") { await workspace.delete(command.command.path); return { protocolVersion: ProtocolVersion, requestId: command.requestId, response: { type: "workspace.result", operation: "write", path: command.command.path } }; }
-      await workspace.write(command.command.path, command.command.content);
+      if (command.command.type === "workspace.delete") {
+        if (!effectiveSessionId) throw new DataAgentRuntimeError("INVALID_CONTEXT", "Workspace file deletion requires a session workspace");
+        const scopedWorkspace = await this.workspace.scoped(effectiveSessionId);
+        await scopedWorkspace.delete(command.command.path);
+        return { protocolVersion: ProtocolVersion, requestId: command.requestId, response: { type: "workspace.result", operation: "delete", path: command.command.path } };
+      }
+      const targetWorkspace = effectiveSessionId ? await this.workspace.scoped(effectiveSessionId) : this.workspace;
+      await targetWorkspace.write(command.command.path, command.command.content);
       this.emit({ protocolVersion: ProtocolVersion, sequence: this.nextSequence++, requestId: command.requestId, ...(effectiveSessionId ? { sessionId: effectiveSessionId } : {}), timestamp: Date.now(), event: { type: "workspace.artifact.created", path: command.command.path, kind: "file" } }, context.userId);
       return { protocolVersion: ProtocolVersion, requestId: command.requestId, response: { type: "workspace.result", operation: "write", path: command.command.path } };
     }
@@ -640,4 +648,3 @@ export { ClarificationManager } from "./clarification.js";
 export { AgentControllerError } from "./facets/agent-controller.js";
 export { KnowledgeIndex } from "./knowledge.js";
 export { DataAgentSessionApplication } from "./application/host.js";
-export { JevHypothesisChoiceAdvisor } from "./adapters/jev-hypothesis-choice-advisor.js";

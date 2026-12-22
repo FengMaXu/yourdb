@@ -2,12 +2,15 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { MARKDOWN_DOCUMENT } from '../markdown-styles';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { ExternalLink, X } from 'lucide-react';
+import { AlertTriangle, ExternalLink, RotateCcw, X } from 'lucide-react';
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
+import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { NARROW_QUERY, useMediaQuery } from '../../hooks/useMediaQuery';
 import { useLanguage } from '../../context/LanguageContext';
 import { usePreview } from '../../context/PreviewContext';
 import { resolveWorkspaceAssetUrl } from '../../utils/resolveInternalUrl';
+import ErrorBoundary from './ErrorBoundary';
 
 import { refreshDashboardViaRuntime } from '../../api/runtime-client';
 import { dashboardBridgeTarget, handleDashboardMessage } from './dashboardBridge';
@@ -112,6 +115,158 @@ function rewriteHtmlAssets(html: string, sourceUrl: string): string {
 const SHEET = 'box-border min-h-full bg-white px-8 pt-7 pb-12';
 /** Bordered table cells with a tinted header row. */
 const CELLS = '[&_td]:border [&_td]:border-border [&_td]:px-[11px] [&_td]:py-[9px] [&_td]:text-left [&_td]:align-top [&_th]:border [&_th]:border-border [&_th]:bg-paper [&_th]:px-[11px] [&_th]:py-[9px] [&_th]:text-left [&_th]:align-top [&_th]:font-bold [&_th]:text-foreground';
+const STATE = 'grid min-h-full place-items-center p-7 text-center text-[0.92rem] text-body';
+
+type PreviewError =
+    | { kind: 'http'; status: number }
+    | { kind: 'contentType' }
+    | { kind: 'network'; message: string }
+    | { kind: 'image' };
+
+interface PreviewBodyProps {
+    url: string;
+    title: string;
+    fileContent: string;
+    loading: boolean;
+    loadError: PreviewError | null;
+    retryCount: number;
+    isImage: boolean;
+    isHtml: boolean;
+    isMarkdown: boolean;
+    isCsv: boolean;
+    isText: boolean;
+    iframeRef: React.RefObject<HTMLIFrameElement | null>;
+    iframeWidth: number;
+    iframeHeight: number;
+    iframeScale: number;
+    onRetry: () => void;
+    onImageError: () => void;
+    t: (key: string) => string;
+}
+
+const PreviewBody: React.FC<PreviewBodyProps> = ({
+    url,
+    title,
+    fileContent,
+    loading,
+    loadError,
+    retryCount,
+    isImage,
+    isHtml,
+    isMarkdown,
+    isCsv,
+    isText,
+    iframeRef,
+    iframeWidth,
+    iframeHeight,
+    iframeScale,
+    onRetry,
+    onImageError,
+    t,
+}) => {
+    const htmlContent = useMemo(() => (isHtml && url ? rewriteHtmlAssets(fileContent, url) : ''), [fileContent, isHtml, url]);
+
+    if (loading) {
+        return <div className={STATE} role="status">{t('preview.loading')}</div>;
+    }
+
+    if (loadError) {
+        let message = t('preview.loadError');
+        let detail = '';
+        if (loadError.kind === 'http') {
+            message = t('preview.errorHttp').replace('{status}', `HTTP ${loadError.status}`);
+        } else if (loadError.kind === 'contentType') {
+            message = t('preview.errorContentTypeMismatch');
+        } else if (loadError.kind === 'image') {
+            message = t('preview.errorImage');
+        } else if (loadError.kind === 'network') {
+            message = t('preview.errorNetwork');
+            detail = loadError.message;
+        }
+
+        return (
+            <div className="grid min-h-full w-full place-items-center p-6">
+                <Alert variant="destructive" aria-live="assertive" className="w-full max-w-md border-destructive/30 bg-white p-5 shadow-sm">
+                    <AlertTriangle className="size-4 shrink-0" aria-hidden="true" />
+                    <AlertTitle className="text-[15px] font-semibold">{t('preview.loadError')}</AlertTitle>
+                    <AlertDescription className="mt-1.5 space-y-3 text-body">
+                        <p className="m-0 text-[13px] leading-relaxed">{message}</p>
+                        {detail && (
+                            <p
+                                className="m-0 rounded-md bg-muted/60 px-2.5 py-1.5 font-mono text-[12px] break-words text-destructive"
+                                aria-label={t('errorBoundary.details')}
+                            >
+                                {detail}
+                            </p>
+                        )}
+                        <div className="pt-0.5">
+                            <Button type="button" variant="outline" size="sm" onClick={onRetry}>
+                                <RotateCcw className="size-3.5" aria-hidden="true" />
+                                <span>{t('preview.retry')}</span>
+                            </Button>
+                        </div>
+                    </AlertDescription>
+                </Alert>
+            </div>
+        );
+    }
+
+    if (isImage) {
+        return (
+            <img
+                key={retryCount}
+                className="block max-h-full max-w-full bg-white object-contain shadow-[0_12px_30px_-24px_rgba(28,25,23,0.72)]"
+                src={url}
+                alt={title || t('preview.file')}
+                onError={onImageError}
+            />
+        );
+    }
+
+    if (isHtml) {
+        return (
+            <div className="absolute top-0 left-0 origin-top-left" style={{ width: iframeWidth, height: iframeHeight, transform: `scale(${iframeScale})` }}>
+                <iframe ref={iframeRef} srcDoc={htmlContent} title={title || t('preview.title')} className="block border-0 bg-white" sandbox="allow-scripts allow-downloads allow-forms allow-popups" style={{ width: iframeWidth, height: iframeHeight }} />
+            </div>
+        );
+    }
+
+    if (isMarkdown) {
+        return (
+            <article className={cn(SHEET, CELLS, 'mx-auto max-w-[1000px] leading-[1.72] text-foreground [&_img]:mx-auto [&_img]:my-[18px] [&_img]:block [&_img]:h-auto [&_img]:max-w-full [&_img]:rounded-md [&_img]:border [&_img]:border-border [&_table]:w-full [&_table]:border-collapse [&_table]:text-[13px]', MARKDOWN_DOCUMENT)}>
+                <ReactMarkdown
+                    remarkPlugins={[remarkGfm]}
+                    components={{
+                        img: ({ src, alt, ...props }) => <img src={resolveWorkspaceAssetUrl(src, url || undefined)} alt={alt || ''} loading="lazy" {...props} />,
+                        a: ({ href, children, ...props }) => <a href={resolveWorkspaceAssetUrl(href, url || undefined)} target="_blank" rel="noopener noreferrer" {...props}>{children}</a>,
+                    }}
+                >
+                    {fileContent}
+                </ReactMarkdown>
+            </article>
+        );
+    }
+
+    if (isCsv) {
+        const rows = parseCsv(fileContent);
+        const headers = rows[0] || [];
+        return (
+            <div className={cn(SHEET, 'overflow-auto')}>
+                <table className={cn(CELLS, 'w-full min-w-[640px] border-collapse bg-white text-[13px]')}>
+                    <thead><tr>{headers.map((header, index) => <th key={index}>{header || t('preview.csvColumn').replace('{number}', String(index + 1))}</th>)}</tr></thead>
+                    <tbody>{rows.slice(1, 201).map((row, rowIndex) => <tr key={rowIndex}>{headers.map((_, columnIndex) => <td key={columnIndex}>{row[columnIndex] || ''}</td>)}</tr>)}</tbody>
+                </table>
+                {rows.length > 201 && <div className="pt-3 text-xs text-muted-foreground">{t('preview.csvLimit')}</div>}
+            </div>
+        );
+    }
+
+    if (isText) {
+        return <pre className={cn(SHEET, 'm-0 overflow-auto font-mono text-[13px] leading-[1.65] break-words whitespace-pre-wrap text-foreground')}>{fileContent}</pre>;
+    }
+
+    return <div className={STATE} role="status">{t('preview.unsupported')}</div>;
+};
 
 const GlobalPreviewModal: React.FC = () => {
     const { isOpen, url, title, fileType, closePreview, emitPreviewMessage } = usePreview();
@@ -124,7 +279,8 @@ const GlobalPreviewModal: React.FC = () => {
     const [bodySize, setBodySize] = useState({ width: 0, height: 0 });
     const [fileContent, setFileContent] = useState('');
     const [loading, setLoading] = useState(false);
-    const [loadError, setLoadError] = useState('');
+    const [loadError, setLoadError] = useState<PreviewError | null>(null);
+    const [retryCount, setRetryCount] = useState(0);
     // While the window is dragged or resized, a full-screen layer carries the cursor and keeps the iframe from taking the pointer.
     const [interaction, setInteraction] = useState<'move' | 'resize' | null>(null);
     // A narrow window shows the preview full screen, ignoring the dragged position and size.
@@ -142,22 +298,28 @@ const GlobalPreviewModal: React.FC = () => {
         if (!isOpen) return;
         userAdjustedRef.current = false;
         setRect(initialPreviewRect());
+        setLoadError(null);
+        setRetryCount(0);
     }, [isOpen, url]);
 
     useEffect(() => {
         if (!isOpen || !url || !needsTextFetch) {
             setFileContent('');
-            setLoadError('');
+            if (!isImage) setLoadError(null);
             setLoading(false);
             return undefined;
         }
 
         const controller = new AbortController();
         setLoading(true);
-        setLoadError('');
+        setLoadError(null);
         fetch(url, { signal: controller.signal })
             .then(async (response) => {
-                if (!response.ok) throw new Error(`HTTP ${response.status}`);
+                if (!response.ok) {
+                    const err = new Error(`HTTP ${response.status}`);
+                    (err as Error & { status?: number }).status = response.status;
+                    throw err;
+                }
                 const contentType = response.headers.get('content-type')?.split(';', 1)[0].trim().toLowerCase() || '';
                 // A missing preview route commonly falls through to the SPA and
                 // returns index.html. Never feed that HTML shell to a CSV,
@@ -167,11 +329,25 @@ const GlobalPreviewModal: React.FC = () => {
             })
             .then((text) => setFileContent(text))
             .catch((error: unknown) => {
-                if (!(error instanceof DOMException && error.name === 'AbortError')) setLoadError(t('preview.loadError'));
+                if (error instanceof DOMException && error.name === 'AbortError') return;
+                if (error instanceof Error) {
+                    if (error.message === 'PREVIEW_CONTENT_TYPE_MISMATCH') {
+                        setLoadError({ kind: 'contentType' });
+                        return;
+                    }
+                    const status = (error as Error & { status?: number }).status;
+                    if (typeof status === 'number') {
+                        setLoadError({ kind: 'http', status });
+                        return;
+                    }
+                    setLoadError({ kind: 'network', message: error.message });
+                    return;
+                }
+                setLoadError({ kind: 'network', message: String(error ?? '') });
             })
             .finally(() => setLoading(false));
         return () => controller.abort();
-    }, [isHtml, isOpen, needsTextFetch, t, url]);
+    }, [isHtml, isImage, isOpen, needsTextFetch, retryCount, url]);
 
     // A live dashboard the app generated can ask for a refresh; its nonce ties the page to this file.
     const dashboardTarget = useMemo(() => (isHtml && url && fileContent ? dashboardBridgeTarget(fileContent, url) : null), [fileContent, isHtml, url]);
@@ -303,54 +479,32 @@ const GlobalPreviewModal: React.FC = () => {
         });
     };
 
-    const htmlContent = useMemo(() => (url ? rewriteHtmlAssets(fileContent, url) : ''), [fileContent, url]);
     const iframeScale = bodySize.width > 0 ? Math.min(1, bodySize.width / BASE_IFRAME_WIDTH) : 1;
     const iframeWidth = iframeScale < 1 ? BASE_IFRAME_WIDTH : Math.max(bodySize.width, BASE_IFRAME_WIDTH);
     const iframeHeight = bodySize.height > 0 ? bodySize.height / iframeScale : rect.height;
 
-    const renderCsv = () => {
-        const rows = parseCsv(fileContent);
-        const headers = rows[0] || [];
-        return (
-            <div className={cn(SHEET, 'overflow-auto')}>
-                <table className={cn(CELLS, 'w-full min-w-[640px] border-collapse bg-white text-[13px]')}>
-                    <thead><tr>{headers.map((header, index) => <th key={index}>{header || t('preview.csvColumn').replace('{number}', String(index + 1))}</th>)}</tr></thead>
-                    <tbody>{rows.slice(1, 201).map((row, rowIndex) => <tr key={rowIndex}>{headers.map((_, columnIndex) => <td key={columnIndex}>{row[columnIndex] || ''}</td>)}</tr>)}</tbody>
-                </table>
-                {rows.length > 201 && <div className="pt-3 text-xs text-muted-foreground">{t('preview.csvLimit')}</div>}
-            </div>
-        );
-    };
+    const handleRetry = useCallback(() => {
+        setLoadError(null);
+        setRetryCount((count) => count + 1);
+    }, []);
 
-    const renderMarkdown = () => (
-        <article className={cn(SHEET, CELLS, 'mx-auto max-w-[1000px] leading-[1.72] text-foreground [&_img]:mx-auto [&_img]:my-[18px] [&_img]:block [&_img]:h-auto [&_img]:max-w-full [&_img]:rounded-md [&_img]:border [&_img]:border-border [&_table]:w-full [&_table]:border-collapse [&_table]:text-[13px]', MARKDOWN_DOCUMENT)}>
-            <ReactMarkdown
-                remarkPlugins={[remarkGfm]}
-                components={{
-                    img: ({ src, alt, ...props }) => <img src={resolveWorkspaceAssetUrl(src, url || undefined)} alt={alt || ''} loading="lazy" {...props} />,
-                    a: ({ href, children, ...props }) => <a href={resolveWorkspaceAssetUrl(href, url || undefined)} target="_blank" rel="noopener noreferrer" {...props}>{children}</a>,
-                }}
-            >
-                {fileContent}
-            </ReactMarkdown>
-        </article>
-    );
+    const handleImageError = useCallback(() => {
+        setLoadError({ kind: 'image' });
+    }, []);
 
     if (!isOpen || !url) return null;
 
     const ICON_BUTTON = 'inline-flex size-[34px] items-center justify-center rounded-lg border border-transparent bg-transparent text-body transition-[background-color,border-color,color,transform] hover:border-border hover:bg-white hover:text-foreground active:scale-[0.96]';
-    const STATE = 'grid min-h-full place-items-center p-7 text-center text-[0.92rem] text-body';
-    const ready = !loading && !loadError;
 
     return (
         <div className="pointer-events-none fixed inset-0 z-[2200] p-0 min-[721px]:p-6" role="dialog" aria-modal="false" aria-label={title || t('preview.title')}>
             <div
-                className="pointer-events-auto fixed inset-0 bg-[rgba(28,25,23,0.32)] backdrop-blur-[3px]"
+                className="pointer-events-auto fixed inset-0 bg-overlay-subtle backdrop-blur-[3px]"
                 aria-hidden="true"
                 onClick={closePreview}
             />
             <section
-                className="pointer-events-auto fixed inset-0 z-[1] flex h-screen w-screen animate-rise-sm [animation-duration:220ms] flex-col overflow-hidden rounded-none border border-border bg-white shadow-[0_34px_90px_-42px_rgba(28,25,23,0.78)] motion-reduce:animate-none min-[721px]:inset-auto min-[721px]:h-auto min-[721px]:min-h-[420px] min-[721px]:w-auto min-[721px]:rounded-2xl"
+                className="pointer-events-auto fixed inset-0 z-[1] flex h-screen w-screen animate-rise-sm [animation-duration:220ms] flex-col overflow-hidden rounded-none border border-border bg-white shadow-[0_34px_90px_-42px_rgba(28,25,23,0.78)] motion-reduce:animate-none min-[721px]:inset-auto min-[721px]:h-auto min-[721px]:min-h-[420px] min-[721px]:w-auto min-[721px]:rounded-xl"
                 style={narrow ? undefined : { width: rect.width, height: rect.height, left: rect.left, top: rect.top }}
             >
                 <header
@@ -366,23 +520,33 @@ const GlobalPreviewModal: React.FC = () => {
                         <button type="button" className={ICON_BUTTON} onClick={closePreview} aria-label={t('preview.close')} title={t('preview.close')}><X className="size-[19px]" strokeWidth={2} /></button>
                     </div>
                 </header>
-                <div ref={bodyRef} className={cn('relative min-h-0 flex-1 overflow-auto bg-muted', isImage && 'grid place-items-center p-6')}>
-                    {loading && <div className={STATE} role="status">{t('preview.loading')}</div>}
-                    {!loading && loadError && <div className={cn(STATE, 'text-destructive')} role="alert" aria-live="assertive">{loadError}</div>}
-                    {ready && isImage && <img className="block max-h-full max-w-full bg-white object-contain shadow-[0_12px_30px_-24px_rgba(28,25,23,0.72)]" src={url} alt={title || t('preview.file')} />}
-                    {ready && isHtml && (
-                        <div className="absolute top-0 left-0 origin-top-left" style={{ width: iframeWidth, height: iframeHeight, transform: `scale(${iframeScale})` }}>
-                            <iframe ref={iframeRef} srcDoc={htmlContent} title={title || t('preview.title')} className="block border-0 bg-white" sandbox="allow-scripts allow-downloads allow-forms allow-popups" style={{ width: iframeWidth, height: iframeHeight }} />
-                        </div>
-                    )}
-                    {ready && isMarkdown && renderMarkdown()}
-                    {ready && isCsv && renderCsv()}
-                    {ready && isText && <pre className={cn(SHEET, 'm-0 overflow-auto font-mono text-[13px] leading-[1.65] break-words whitespace-pre-wrap text-foreground')}>{fileContent}</pre>}
-                    {ready && !isImage && !isHtml && !isMarkdown && !isCsv && !isText && <div className={STATE} role="status">{t('preview.unsupported')}</div>}
+                <div ref={bodyRef} className={cn('relative min-h-0 flex-1 overflow-auto bg-muted', isImage && !loadError && 'grid place-items-center p-6')}>
+                    <ErrorBoundary level="modal" resetKeys={[url, fileType, retryCount]} onReset={handleRetry}>
+                        <PreviewBody
+                            url={url}
+                            title={title}
+                            fileContent={fileContent}
+                            loading={loading}
+                            loadError={loadError}
+                            retryCount={retryCount}
+                            isImage={isImage}
+                            isHtml={isHtml}
+                            isMarkdown={isMarkdown}
+                            isCsv={isCsv}
+                            isText={isText}
+                            iframeRef={iframeRef}
+                            iframeWidth={iframeWidth}
+                            iframeHeight={iframeHeight}
+                            iframeScale={iframeScale}
+                            onRetry={handleRetry}
+                            onImageError={handleImageError}
+                            t={t}
+                        />
+                    </ErrorBoundary>
                 </div>
                 {!narrow && (
                     <div
-                        className="absolute right-0 bottom-0 size-[22px] cursor-nwse-resize touch-none after:absolute after:right-1.5 after:bottom-1.5 after:size-2.5 after:border-r-2 after:border-b-2 after:border-[rgba(87,83,78,0.52)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+                        className="absolute right-0 bottom-0 size-[22px] cursor-nwse-resize touch-none after:absolute after:right-1.5 after:bottom-1.5 after:size-2.5 after:border-r-2 after:border-b-2 after:border-body/52 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
                         role="button"
                         tabIndex={0}
                         aria-label={t('preview.resize')}

@@ -1,5 +1,5 @@
 import { createReadStream } from "node:fs";
-import { lstat, mkdir, open, readFile, readdir, realpath, rename, rm, stat } from "node:fs/promises";
+import { lstat, mkdir, open, readFile, readdir, realpath, rename, rm, stat, unlink } from "node:fs/promises";
 import { createHash, randomUUID } from "node:crypto";
 import path from "node:path";
 import { boundTextByLines, type BoundedReadResult, type LineRange } from "./bounded-read.js";
@@ -50,6 +50,37 @@ export class WorkspaceStore {
   async list(): Promise<string[]> {
     return (await readdir(this.root, { recursive: true }) as string[]).filter((entry) => !this.isPrivateRelativePath(entry));
   }
+  /** Lists regular files in this workspace with size and modified timestamp, hiding private and audit paths. */
+  async listArtifacts(): Promise<WorkspaceArtifact[]> {
+    const root = await realpath(this.root);
+    const results: WorkspaceArtifact[] = [];
+    const walk = async (dir: string): Promise<void> => {
+      const entries = await readdir(dir, { withFileTypes: true });
+      for (const entry of entries) {
+        if (entry.name === ".data-agent-private" || entry.name.endsWith(".audit.log")) continue;
+        const full = path.join(dir, entry.name);
+        let linkInfo;
+        try {
+          linkInfo = await lstat(full);
+        } catch {
+          continue;
+        }
+        if (linkInfo.isSymbolicLink()) continue;
+        if (linkInfo.isDirectory()) {
+          await walk(full);
+        } else if (linkInfo.isFile()) {
+          const canonical = await realpath(full);
+          if (!this.isWithin(root, canonical)) continue;
+          const relative = path.relative(root, canonical);
+          if (this.isPrivateRelativePath(relative)) continue;
+          const relativePath = relative.split(path.sep).join("/");
+          results.push({ path: relativePath, size: linkInfo.size, modifiedAt: linkInfo.mtimeMs, kind: "file" });
+        }
+      }
+    };
+    await walk(root);
+    return results.sort((a, b) => b.modifiedAt - a.modifiedAt || a.path.localeCompare(b.path));
+  }
   private async safeExisting(relativePath: string): Promise<string> {
     const target = await realpath(this.resolve(relativePath));
     const root = await realpath(this.root);
@@ -85,11 +116,21 @@ export class WorkspaceStore {
   async delete(relativePath: string): Promise<void> {
     this.assertPublicPath(relativePath);
     const lexicalTarget = this.resolve(relativePath);
-    if (this.samePath(this.root, lexicalTarget)) throw new Error("WORKSPACE_ROOT_DELETE_FORBIDDEN");
     const root = await realpath(this.root);
+    const lexicalInfo = await lstat(lexicalTarget);
+    if (lexicalInfo.isSymbolicLink() || !lexicalInfo.isFile()) {
+      throw new Error("WORKSPACE_DELETE_NOT_FILE");
+    }
     const target = await this.safeExisting(relativePath);
-    if (this.samePath(root, target)) throw new Error("WORKSPACE_ROOT_DELETE_FORBIDDEN");
-    await rm(target, { force: true, recursive: true });
+    if (this.samePath(root, target)) {
+      throw new Error("WORKSPACE_DELETE_NOT_FILE");
+    }
+    this.assertPublicTarget(root, target);
+    const targetInfo = await lstat(target);
+    if (targetInfo.isSymbolicLink() || !targetInfo.isFile()) {
+      throw new Error("WORKSPACE_DELETE_NOT_FILE");
+    }
+    await unlink(target);
   }
   async upload(sourcePath: string, relativePath: string): Promise<WorkspaceArtifact> {
     await this.writeStream(relativePath, async (write) => {
