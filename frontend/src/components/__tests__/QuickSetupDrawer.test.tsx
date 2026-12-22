@@ -80,8 +80,8 @@ describe('QuickSetupDrawer', () => {
             });
         });
 
-        // Step 2 shows the prominent sample SQLite button.
-        const sampleBtn = await screen.findByRole('button', { name: '用示例 SQLite 先试试' });
+        // Step 2 shows the prominent sample database button.
+        const sampleBtn = await screen.findByRole('button', { name: '用示例销售数据先试试' });
         expect(onClose).not.toHaveBeenCalled();
 
         // Clicking sample SQLite connects it and auto-closes the drawer once readiness.ready becomes true.
