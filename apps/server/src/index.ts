@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { pipeline } from "node:stream/promises";
 import { parseDataAgentCommandEnvelope, type DataAgentCommandEnvelope, type DataAgentEventEnvelope, type RequestContext } from "@data-agent/contracts";
-import type { ApplicationAuthService, ApplicationCommandHost } from "@data-agent/runtime";
+import { normalizeWorkspacePath, type ApplicationAuthService, type ApplicationCommandHost } from "@data-agent/runtime";
 
 interface WorkspaceHost {
   assertAccess(context: RequestContext): void;
@@ -86,8 +86,7 @@ export async function createRuntimeServer(
       const query = request.query as { path?: string };
       try {
         options.workspace!.assertAccess(context);
-        const workspacePath = query.path ?? "";
-        await assertSessionPathAccess(options.authorizeSession, context.userId, workspacePath);
+        const workspacePath = await assertSessionPathAccess(options.authorizeSession, context.userId, query.path ?? "");
         const bytes = await options.workspace!.readBytesWithRootFallback(workspacePath);
         return reply.type(workspaceContentType(workspacePath)).send(Buffer.from(bytes));
       } catch {
@@ -229,13 +228,13 @@ async function assertSessionPathAccess(
   authorizeSession: RuntimeServerOptions["authorizeSession"],
   userId: string,
   relativePath: string,
-): Promise<void> {
-  if (!authorizeSession) return;
-  const parts = relativePath.replaceAll("\\", "/").split("/").filter(Boolean);
-  // Session-scoped artifacts are addressed as <sessionId>/<path>. A path with
-  // a second segment is never treated as a root-relative escape when an
-  // authoritative SessionDirectory is available.
-  if (parts.length >= 2 && !(await authorizeSession(userId, parts[0]))) throw new Error("SESSION_ACCESS_DENIED");
+): Promise<string> {
+  const parsed = normalizeWorkspacePath(relativePath);
+  if (!authorizeSession) return parsed.normalizedPath;
+  // Session-scoped artifacts are addressed as <sessionId>/<path>. Traversal
+  // segments are rejected before authorizing the canonical leading session ID.
+  if (parsed.sessionId && !(await authorizeSession(userId, parsed.sessionId))) throw new Error("SESSION_ACCESS_DENIED");
+  return parsed.normalizedPath;
 }
 
 function safeUploadFileName(fileName: string): string {

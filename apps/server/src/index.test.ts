@@ -194,4 +194,54 @@ import { join } from "node:path";
     expect(response.json()).toMatchObject({ error: { code: "INVALID_COMMAND" } });
     await app.close();
   });
+
+  it("rejects path traversal and unauthorized session reads on /api/workspace/download", async () => {
+    const root = await mkdtemp(join(tmpdir(), "data-agent-server-traversal-"));
+    const workspace = new WorkspaceStore(root);
+    await workspace.write("root-only.txt", "ROOT_FILE");
+    await workspace.write("session-a/owned.txt", "OWNED_FILE");
+    await workspace.write("session-a/exports/report.csv", "a,b\n1,2\n");
+    await workspace.write("session-b/audit-marker.txt", "CROSS_SESSION_AUDIT_MARKER_2026");
+    await workspace.write(".data-agent-private/secret.txt", "PRIVATE_MARKER");
+
+    const app = await createRuntimeServer(new DataAgentRuntime(), {
+      ...trustedWebContext,
+      workspace,
+      authorizeSession: async (_userId, sessionId) => sessionId === "session-a",
+    });
+
+    const owned = await app.inject({ method: "GET", url: `/api/workspace/download?path=${encodeURIComponent("session-a/owned.txt")}` });
+    expect(owned.statusCode).toBe(200);
+    expect(owned.body).toBe("OWNED_FILE");
+
+    const nested = await app.inject({ method: "GET", url: `/api/workspace/download?path=${encodeURIComponent("session-a/exports/report.csv")}` });
+    expect(nested.statusCode).toBe(200);
+    expect(nested.body).toBe("a,b\n1,2\n");
+
+    const rootFile = await app.inject({ method: "GET", url: `/api/workspace/download?path=${encodeURIComponent("root-only.txt")}` });
+    expect(rootFile.statusCode).toBe(200);
+    expect(rootFile.body).toBe("ROOT_FILE");
+
+    const rejectedQueries = [
+      encodeURIComponent("session-b/audit-marker.txt"),
+      encodeURIComponent("session-a/../session-b/audit-marker.txt"),
+      encodeURIComponent("session-a\\..\\session-b\\audit-marker.txt"),
+      "session-a/%2e%2e/session-b/audit-marker.txt",
+      encodeURIComponent("/session-b/audit-marker.txt"),
+      encodeURIComponent("\\session-b\\audit-marker.txt"),
+      encodeURIComponent("session-a/./owned.txt"),
+      encodeURIComponent("session-a/owned.txt\0"),
+      encodeURIComponent("session-a/../.data-agent-private/secret.txt"),
+      encodeURIComponent("session-b/root-only.txt"),
+    ];
+
+    for (const encodedPath of rejectedQueries) {
+      const response = await app.inject({ method: "GET", url: `/api/workspace/download?path=${encodedPath}` });
+      expect(response.statusCode, `expected 403 for ${encodedPath}`).toBe(403);
+      expect(response.json()).toEqual({ error: { code: "WORKSPACE_ACCESS_DENIED" } });
+    }
+
+    await app.close();
+    await rm(root, { recursive: true, force: true });
+  });
 });

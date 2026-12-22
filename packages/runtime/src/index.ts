@@ -15,6 +15,7 @@ export {
 export type { ApplicationAuthService, ApplicationAuthUser, ApplicationCommandHost, ApplicationEventFilter, EventReplay } from "./application/protocol-host.js";
 export { ChannelHub, type ChannelHubOptions, type SubmitOutcome } from "./channels/hub.js";
 export { createDashboardSnapshotter, findBrowser, type DashboardSnapshotOptions } from "./channels/dashboard-snapshot.js";
+export { normalizeWorkspacePath, type NormalizedWorkspacePath } from "./workspace.js";
 
 export type {
   DataAgentCommand,

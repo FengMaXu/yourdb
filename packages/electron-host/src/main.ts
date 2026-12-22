@@ -4,6 +4,7 @@ import { createConfiguredQueryExecutor, testDatabaseConnection, type DatabaseSer
 import { feishuProvider } from "@data-agent/channel-feishu";
 import { weixinProvider } from "@data-agent/channel-weixin";
 import { createMcpPluginSupervisor, databaseHostServer } from "@data-agent/mcp-plugins";
+import { normalizeWorkspacePath } from "@data-agent/runtime";
 
 /**
  * Production Electron main entry for the TypeScript stack.
@@ -251,12 +252,12 @@ export async function registerApplicationProtocol(
         return new Response(`﻿${artifact.content}`, { headers: { "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": `attachment; filename="${publicationId}.csv"`, "Cache-Control": "no-store" } });
       }
       if (url.hostname !== "workspace" || !url.pathname.startsWith("/workspace/files/")) return new Response("Not found", { status: 404 });
-      const relativePath = url.searchParams.get("path") ?? "";
-      if (!relativePath) return new Response("File path is required", { status: 400 });
-      const parts = relativePath.replaceAll("\\", "/").split("/").filter(Boolean);
-      if (parts.length >= 2 && authorizeSession && !(await authorizeSession("local", parts[0]))) return new Response("Not found", { status: 404 });
-      const bytes = await workspace.readBytesWithRootFallback(relativePath);
-      return new Response(Buffer.from(bytes), { headers: { "Content-Type": contentTypeFor(relativePath), "Cache-Control": "no-store" } });
+      const rawPath = url.searchParams.get("path") ?? "";
+      if (!rawPath) return new Response("File path is required", { status: 400 });
+      const parsed = normalizeWorkspacePath(rawPath);
+      if (parsed.sessionId && authorizeSession && !(await authorizeSession("local", parsed.sessionId))) return new Response("Not found", { status: 404 });
+      const bytes = await workspace.readBytesWithRootFallback(parsed.normalizedPath);
+      return new Response(Buffer.from(bytes), { headers: { "Content-Type": contentTypeFor(parsed.normalizedPath), "Cache-Control": "no-store" } });
     } catch {
       return new Response("Not found", { status: 404 });
     }

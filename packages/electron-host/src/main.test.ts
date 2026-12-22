@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import path from "node:path";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { MetadataStore } from "@data-agent/runtime/testing";
+import { MetadataStore, WorkspaceStore } from "@data-agent/runtime/testing";
 import { registerApplicationProtocol, registerDesktopCapabilities, resolveRuntimePaths, startElectronHost, usePackagedDataFolder } from "./main.js";
 
 describe("usePackagedDataFolder", () => {
@@ -196,6 +196,58 @@ describe("resolveRuntimePaths", () => {
 
     unregister();
     expect(handlers.size).toBe(0);
+    await rm(root, { recursive: true, force: true });
+  });
+
+  it("rejects path traversal and unauthorized session reads on data-agent://workspace/workspace/files/", async () => {
+    const root = await mkdtemp(path.join(tmpdir(), "electron-protocol-traversal-"));
+    const workspace = new WorkspaceStore(root);
+    await workspace.write("root-only.txt", "ROOT_FILE");
+    await workspace.write("session-a/owned.txt", "OWNED_FILE");
+    await workspace.write("session-a/exports/report.csv", "a,b\n1,2\n");
+    await workspace.write("session-b/audit-marker.txt", "CROSS_SESSION_AUDIT_MARKER_2026");
+    await workspace.write(".data-agent-private/secret.txt", "PRIVATE_MARKER");
+
+    let handler: ((request: { url: string }) => Promise<Response>) | undefined;
+    await registerApplicationProtocol(
+      {
+        handle: async (_scheme, next) => { handler = next; },
+        unhandle: () => undefined,
+      },
+      workspace,
+      async (_userId, sessionId) => sessionId === "session-a",
+    );
+
+    const owned = await handler?.({ url: `data-agent://workspace/workspace/files/?path=${encodeURIComponent("session-a/owned.txt")}` });
+    expect(owned?.status).toBe(200);
+    expect(await owned?.text()).toBe("OWNED_FILE");
+
+    const nested = await handler?.({ url: `data-agent://workspace/workspace/files/?path=${encodeURIComponent("session-a/exports/report.csv")}` });
+    expect(nested?.status).toBe(200);
+    expect(await nested?.text()).toBe("a,b\n1,2\n");
+
+    const rootFile = await handler?.({ url: `data-agent://workspace/workspace/files/?path=${encodeURIComponent("root-only.txt")}` });
+    expect(rootFile?.status).toBe(200);
+    expect(await rootFile?.text()).toBe("ROOT_FILE");
+
+    const rejectedQueries = [
+      encodeURIComponent("session-b/audit-marker.txt"),
+      encodeURIComponent("session-a/../session-b/audit-marker.txt"),
+      encodeURIComponent("session-a\\..\\session-b\\audit-marker.txt"),
+      "session-a/%2e%2e/session-b/audit-marker.txt",
+      encodeURIComponent("/session-b/audit-marker.txt"),
+      encodeURIComponent("\\session-b\\audit-marker.txt"),
+      encodeURIComponent("session-a/./owned.txt"),
+      encodeURIComponent("session-a/owned.txt\0"),
+      encodeURIComponent("session-a/../.data-agent-private/secret.txt"),
+      encodeURIComponent("session-b/root-only.txt"),
+    ];
+
+    for (const encodedPath of rejectedQueries) {
+      const response = await handler?.({ url: `data-agent://workspace/workspace/files/?path=${encodedPath}` });
+      expect(response?.status, `expected 404 for ${encodedPath}`).toBe(404);
+    }
+
     await rm(root, { recursive: true, force: true });
   });
 });

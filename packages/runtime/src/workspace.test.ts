@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import { lstat, mkdtemp, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { WorkspaceStore } from "./workspace.js";
+import { normalizeWorkspacePath, WorkspaceStore } from "./workspace.js";
 
 describe("WorkspaceStore", () => {
   it("rejects paths outside the workspace root", async () => {
@@ -122,5 +122,61 @@ describe("WorkspaceStore", () => {
     expect(existsSync(join(root, "cancelled.csv"))).toBe(false);
     expect((await readdir(root)).some((name) => name.endsWith(".tmp"))).toBe(false);
     await rm(root, { recursive: true, force: true });
+  });
+
+  it("blocks .data-agent-private reads even through traversal segments", async () => {
+    const root = await mkdtemp(join(tmpdir(), "data-agent-workspace-private-"));
+    const store = new WorkspaceStore(root);
+    await store.write(".data-agent-private/secret.txt", "top-secret");
+    await store.write("session-a/owned.txt", "ok");
+
+    await expect(store.read(".data-agent-private/secret.txt")).rejects.toThrow("PRIVATE_WORKSPACE_PATH");
+    await expect(store.readBytes("session-a/../.data-agent-private/secret.txt")).rejects.toThrow("PRIVATE_WORKSPACE_PATH");
+    await expect(store.read("session-a\\..\\.data-agent-private\\secret.txt")).rejects.toThrow("PRIVATE_WORKSPACE_PATH");
+    await expect(store.sha256("session-a/../.data-agent-private/secret.txt")).rejects.toThrow("PRIVATE_WORKSPACE_PATH");
+    expect(await store.read("session-a/owned.txt")).toBe("ok");
+
+    await rm(root, { recursive: true, force: true });
+  });
+});
+
+describe("normalizeWorkspacePath", () => {
+  it("normalizes legitimate root, session, and nested session paths", () => {
+    expect(normalizeWorkspacePath("chart.png")).toEqual({
+      normalizedPath: "chart.png",
+      segments: ["chart.png"],
+    });
+    expect(normalizeWorkspacePath("session-a/chart.png")).toEqual({
+      normalizedPath: "session-a/chart.png",
+      segments: ["session-a", "chart.png"],
+      sessionId: "session-a",
+    });
+    expect(normalizeWorkspacePath("session-a\\exports\\report.csv")).toEqual({
+      normalizedPath: "session-a/exports/report.csv",
+      segments: ["session-a", "exports", "report.csv"],
+      sessionId: "session-a",
+    });
+  });
+
+  it("rejects traversal segments, leading slashes, control characters, and invalid session IDs", () => {
+    for (const invalid of [
+      "",
+      ".",
+      "..",
+      "session-a/../session-b/audit-marker.txt",
+      "session-a\\..\\session-b\\audit-marker.txt",
+      "session-a/./owned.txt",
+      "/session-b/audit-marker.txt",
+      "\\session-b\\audit-marker.txt",
+      "C:/session-b/audit-marker.txt",
+      "session-a//owned.txt",
+      "session-a/",
+      "session-a/owned.txt\0",
+      "session-a/owned\n.txt",
+      ".data-agent-private/secret.txt",
+      "-bad-session/file.txt",
+    ]) {
+      expect(() => normalizeWorkspacePath(invalid), `expected rejection for ${JSON.stringify(invalid)}`).toThrow();
+    }
   });
 });
