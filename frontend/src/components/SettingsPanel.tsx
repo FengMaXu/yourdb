@@ -697,7 +697,30 @@ const SettingsPanel: React.FC<SettingsPanelProps> = ({ section }) => {
                                     <span className={UI.cardIcon} aria-hidden="true"><Database size={18} /></span>
                                     <div className="grid min-w-0 gap-0.5">
                                         <div>{t('settings.database')}</div>
-                                        <div className={cn(UI.caption, 'truncate')}>-- {!dbSaved ? t('settings.dbNotConnected') : dbDriver === 'sqlite' ? `sqlite:///${dbFile}` : `${dbDriver === 'postgres' ? 'postgresql' : 'mysql'}://${dbHost || 'localhost'}:${dbPort}`}</div>
+                                        <div className={cn(UI.caption, 'truncate')}>
+                                            {!dbSaved
+                                                ? t('settings.dbNotConnected')
+                                                : dbDriver === 'sqlite'
+                                                    ? (() => {
+                                                        const base = dbFile.replace(/\\/g, '/').split('/').filter(Boolean).pop() ?? '';
+                                                        if (base === 'sample-sales.sqlite') return t('settings.dbSummarySample');
+                                                        const stem = base.replace(/\.(sqlite3?|db)$/i, '').trim() || base || 'SQLite';
+                                                        return t('settings.dbSummaryFile').replace('{name}', stem);
+                                                    })()
+                                                    : (() => {
+                                                        const driverLabel = dbDriver === 'postgres' ? 'PostgreSQL' : 'MySQL';
+                                                        const hostLabel = dbHost.trim() || 'localhost';
+                                                        const cleanName = dbName.trim();
+                                                        return cleanName
+                                                            ? t('settings.dbSummaryServer')
+                                                                .replace('{driver}', driverLabel)
+                                                                .replace('{name}', cleanName)
+                                                                .replace('{host}', hostLabel)
+                                                            : t('settings.dbSummaryServerNoName')
+                                                                .replace('{driver}', driverLabel)
+                                                                .replace('{host}', hostLabel);
+                                                    })()}
+                                        </div>
                                     </div>
                                 </div>
                             </div>

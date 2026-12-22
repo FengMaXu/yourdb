@@ -10,6 +10,7 @@ import {
     Upload,
     X,
     ChevronRight,
+    Database,
 } from 'lucide-react';
 import { FileIcon } from './FileIcons';
 import {
@@ -384,7 +385,11 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
 
     const { t, language } = useLanguage();
     // Until a model and a database are both set up, the empty page walks the user through them first.
-    const { ready: setupDone, usingSample } = useReadiness();
+    const readiness = useReadiness();
+    const { ready: setupDone, usingSample } = readiness;
+    const activeDatabaseLabel = readiness.database === 'ready'
+        ? (usingSample ? t('chat.sampleDatabaseBadge') : readiness.databaseLabel)
+        : undefined;
 
     const [inputValue, setInputValue] = useState('');
     const [messages, setMessages] = useState<ChatMessage[]>(() => currentTranscript.map(fromSnapshotMessage));
@@ -1269,7 +1274,19 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
                     <span className="max-w-[340px] min-w-0 shrink truncate font-medium max-[480px]:max-w-[76px]">{currentSession.name}</span>
                 </div>
 
-                <div className="flex shrink-0 items-center gap-1">
+                <div className="flex shrink-0 items-center gap-2">
+                    {activeDatabaseLabel && (
+                        <button
+                            type="button"
+                            onClick={() => readiness.openSettings('database')}
+                            aria-label={t('chat.activeDatabaseAria').replace('{name}', activeDatabaseLabel)}
+                            title={activeDatabaseLabel}
+                            className="inline-flex h-7 max-w-[200px] shrink-0 cursor-pointer items-center gap-1.5 rounded-full border border-border bg-paper px-2.5 text-[0.76rem] font-medium text-body transition-colors hover:border-border-strong hover:bg-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand max-[480px]:max-w-[120px]"
+                        >
+                            <Database size={13} className="shrink-0 text-muted-foreground" aria-hidden="true" />
+                            <span className="min-w-0 truncate">{activeDatabaseLabel}</span>
+                        </button>
+                    )}
                     <button
                         type="button"
                         className={`group/details inline-flex h-[34px] shrink-0 cursor-pointer items-center gap-0 rounded-none border-0 bg-transparent px-2 whitespace-nowrap transition-[background-color,border-color,color,transform] focus-visible:rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:cursor-not-allowed disabled:opacity-45 enabled:active:scale-[0.97] motion-reduce:transition-none motion-reduce:enabled:active:scale-100 ${isToolPanelOpen ? 'text-brand' : 'text-muted-foreground pointer-fine:enabled:hover:text-foreground'}`}

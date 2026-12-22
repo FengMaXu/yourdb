@@ -580,8 +580,8 @@ const Sidebar: React.FC<SidebarProps> = ({ activeView, onNavigate, collapsed = f
                         />
                         {!collapsed && pluginsExpanded && (
                             <div className={TREE}>
-                                <TreeRow depth={0} icon={<Cable size={15} />} label="MCP" title="MCP" active={isPluginsView('MCP')} onSelect={() => { onNavigate({ kind: 'plugins', tab: 'MCP' }); onCloseMobile?.(); }} />
-                                <TreeRow depth={0} icon={<Workflow size={15} />} label="Skills" title="Skills" active={isPluginsView('Skills')} onSelect={() => { onNavigate({ kind: 'plugins', tab: 'Skills' }); onCloseMobile?.(); }} />
+                                <TreeRow depth={0} icon={<Cable size={15} />} label={t('sidebar.integrations')} title={t('sidebar.integrationsTooltip')} active={isPluginsView('MCP')} onSelect={() => { onNavigate({ kind: 'plugins', tab: 'MCP' }); onCloseMobile?.(); }} />
+                                <TreeRow depth={0} icon={<Workflow size={15} />} label={t('sidebar.workflows')} title={t('sidebar.workflowsTooltip')} active={isPluginsView('Skills')} onSelect={() => { onNavigate({ kind: 'plugins', tab: 'Skills' }); onCloseMobile?.(); }} />
                             </div>
                         )}
                     </div>

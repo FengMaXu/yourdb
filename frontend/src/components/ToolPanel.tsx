@@ -396,6 +396,7 @@ const BasisAuditView: React.FC<{
 }> = ({ tools, turns, activeTurnKey, onSelectTurn, onSwitchToTrace }) => {
     const { t, language } = useLanguage();
     const isEn = language === 'en';
+    const [showTechnicalDetails, setShowTechnicalDetails] = useState(false);
     const audit = useMemo(() => extractBasisAudit(tools, isEn), [tools, isEn]);
 
     const turnSelector = turns.length > 1 && (
@@ -448,13 +449,29 @@ const BasisAuditView: React.FC<{
 
             {audit.specItems.length > 0 && (
                 <section className="flex flex-col gap-2">
-                    <div className="flex items-center justify-between">
-                        <span className="font-mono text-[11px] font-semibold tracking-[0.06em] text-muted-foreground uppercase">
-                            {t('audit.panel.specTree')}
-                        </span>
-                        <span className="font-mono text-[11px] text-faint">
-                            {t('audit.panel.clauses').replace('{count}', String(audit.specItems.length))}
-                        </span>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                            <span className="text-[12px] font-semibold tracking-[0.01em] text-muted-foreground">
+                                {t('audit.panel.specTree')}
+                            </span>
+                            <span className="text-[11px] text-faint">
+                                {t('audit.panel.clauses').replace('{count}', String(audit.specItems.length))}
+                            </span>
+                        </div>
+                        <button
+                            type="button"
+                            role="switch"
+                            aria-checked={showTechnicalDetails}
+                            onClick={() => setShowTechnicalDetails((prev) => !prev)}
+                            className={cn(
+                                'inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand',
+                                showTechnicalDetails
+                                    ? 'border-brand/40 bg-brand-soft text-brand'
+                                    : 'border-border bg-paper text-muted-foreground hover:border-border-strong hover:text-foreground',
+                            )}
+                        >
+                            <span>{t('audit.panel.technicalDetails')}</span>
+                        </button>
                     </div>
                     <div className="overflow-hidden rounded-xl border border-border bg-white">
                         {audit.specItems.map((item, index) => (
@@ -466,13 +483,15 @@ const BasisAuditView: React.FC<{
                                 )}
                             >
                                 <div className="flex items-center justify-between gap-2">
-                                    <div className="flex min-w-0 items-baseline gap-2">
-                                        <span className="shrink-0 font-mono text-[11px] font-semibold text-brand">{item.path}</span>
-                                        <span className="truncate text-[12px] font-medium text-muted-foreground">{item.label}</span>
+                                    <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                                        <span className="truncate text-[12.5px] font-semibold text-foreground">{item.label}</span>
+                                        {showTechnicalDetails && (
+                                            <span className="shrink-0 font-mono text-[11px] font-semibold text-brand">{item.path}</span>
+                                        )}
                                     </div>
                                     <span
                                         className={cn(
-                                            'inline-flex shrink-0 items-center gap-1 rounded border px-1.5 py-0.5 font-mono text-[10.5px] font-medium whitespace-nowrap',
+                                            'inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[10.5px] font-medium whitespace-nowrap',
                                             item.status === 'verified'
                                                 ? 'border-success-border bg-success-soft text-success'
                                                 : 'border-warning-border bg-warning-soft text-warning',
