@@ -27,13 +27,26 @@ function Result({ result }: { result: ProbeResult | null }) {
     );
 }
 
+export interface SetupChecklistProps {
+    /** Opens the inline guided setup drawer when provided; falls back to full settings. */
+    onStartSetup?: (step: 'model' | 'database') => void;
+}
+
 /** The two things a first question needs, each with the one action that completes it. */
-export const SetupChecklist: React.FC = () => {
+export const SetupChecklist: React.FC<SetupChecklistProps> = ({ onStartSetup }) => {
     const { t } = useLanguage();
     const readiness = useReadiness();
     const [modelResult, setModelResult] = useState<ProbeResult | null>(null);
     const [sampleResult, setSampleResult] = useState<ProbeResult | null>(null);
     const [busy, setBusy] = useState<'model' | 'sample' | null>(null);
+
+    const openStep = (step: 'model' | 'database') => {
+        if (onStartSetup) {
+            onStartSetup(step);
+        } else {
+            readiness.openSettings(step);
+        }
+    };
 
     const testModel = async () => {
         setBusy('model');
@@ -65,7 +78,7 @@ export const SetupChecklist: React.FC = () => {
                                 {t('setup.model.test')}
                             </button>
                         ) : readiness.model === 'missing' && (
-                            <button type="button" className={PRIMARY} onClick={() => readiness.openSettings('model')}>{t('setup.model.configure')}</button>
+                            <button type="button" className={PRIMARY} onClick={() => openStep('model')}>{t('setup.model.configure')}</button>
                         )}
                     </div>
                     <Result result={modelResult} />
@@ -83,7 +96,7 @@ export const SetupChecklist: React.FC = () => {
                 <>
                     {readiness.databaseProblem && <p className="m-0 text-[0.8rem] leading-[1.5] break-words text-destructive">{readiness.databaseProblem}</p>}
                     <div className="flex flex-wrap gap-2">
-                        <button type="button" className={PRIMARY} onClick={() => readiness.openSettings('database')}>{t('setup.database.connect')}</button>
+                        <button type="button" className={PRIMARY} onClick={() => openStep('database')}>{t('setup.database.connect')}</button>
                         <button type="button" className={SECONDARY} disabled={busy === 'sample'} onClick={() => void trySample()}>
                             {busy === 'sample' && <LoaderCircle size={13} className="animate-spin motion-reduce:animate-none" aria-hidden="true" />}
                             {t('setup.database.sample')}

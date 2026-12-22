@@ -7,9 +7,10 @@ import SettingsPanel from './components/SettingsPanel';
 import PluginsPanel from './components/PluginsPanel';
 import { CHAT_VIEW, type WorkspaceView } from './components/workspace-view';
 import { SetupPrompt } from './components/ModelSetupPrompt';
+import { QuickSetupDrawer, type SetupDrawerStep } from './components/QuickSetupDrawer';
 import { ReadinessProvider, useReadiness } from './hooks/useReadiness';
 import type { SettingsSection } from './components/SettingsPanel';
-import { SessionProvider } from './hooks/useSession';
+import { SessionProvider, useSession } from './hooks/useSession';
 import { NARROW_QUERY, useMediaQuery } from './hooks/useMediaQuery';
 import { AuthProvider, useAuth } from './hooks/useAuth';
 import { useLanguage } from './context/LanguageContext';
@@ -44,13 +45,16 @@ const APP_LOADING = 'grid min-h-screen place-items-center bg-paper font-semibold
 /** The "N steps left" strip; it also re-checks setup on the way back from settings, which save without notifying the shell. */
 const SetupBanner: React.FC<{ isChatView: boolean; hidden: boolean }> = ({ isChatView, hidden }) => {
   const readiness = useReadiness();
+  const { currentTask, currentSession, currentTranscript } = useSession();
   const readyRef = useRef(readiness.ready);
   readyRef.current = readiness.ready;
   const { recheck } = readiness;
   useEffect(() => {
     if (isChatView && !readyRef.current) recheck();
   }, [isChatView, recheck]);
-  if (hidden || readiness.remaining === 0) return null;
+  // Hide the top strip on an empty chat session where SetupChecklist is already visible.
+  const checklistVisible = isChatView && Boolean(currentTask && currentSession) && currentTranscript.length === 0;
+  if (hidden || checklistVisible || readiness.remaining === 0) return null;
   const next = readiness.model === 'missing' ? 'model' : 'database';
   return <SetupPrompt remaining={readiness.remaining} next={next} onConfigure={() => readiness.openSettings(next)} />;
 };
@@ -69,6 +73,7 @@ const AppShell: React.FC<AppShellProps> = ({ startupState, onRetryStartup, model
   const isSidebarOpen = sidebarOverride ?? (!isToolPanelOpen && !isNarrow);
   const [isSidebarPeeking, setIsSidebarPeeking] = useState(false);
   const [activeView, setActiveView] = useState<WorkspaceView>(CHAT_VIEW);
+  const [setupDrawerStep, setSetupDrawerStep] = useState<SetupDrawerStep | null>(null);
   const sidebarPeekTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const previousToolsRef = useRef<ToolData[]>([]);
@@ -103,7 +108,20 @@ const AppShell: React.FC<AppShellProps> = ({ startupState, onRetryStartup, model
     if (sidebarPeekTimerRef.current) clearTimeout(sidebarPeekTimerRef.current);
   }, []);
 
-  const openSettings = useCallback((section: SettingsSection) => setActiveView({ kind: 'settings', section }), []);
+  const openSettings = useCallback((section: SettingsSection) => {
+    setSetupDrawerStep(null);
+    setActiveView({ kind: 'settings', section });
+  }, []);
+
+  const openSetupDrawer = useCallback((step: SetupDrawerStep) => {
+    setIsToolPanelOpen(false);
+    setToolFocusTarget(null);
+    setSetupDrawerStep(step);
+  }, []);
+
+  const closeSetupDrawer = useCallback(() => {
+    setSetupDrawerStep(null);
+  }, []);
 
   const handleUpdateTools = useCallback((newTools: ToolData[]) => {
     setTools(newTools);
@@ -330,8 +348,17 @@ const AppShell: React.FC<AppShellProps> = ({ startupState, onRetryStartup, model
                 isToolPanelOpen={isToolPanelOpen}
                 hasTools={tools.length > 0}
                 onModelNotConfigured={onModelMissing}
+                onStartSetup={openSetupDrawer}
               />
             </div>
+
+            {setupDrawerStep !== null && (
+              <QuickSetupDrawer
+                step={setupDrawerStep}
+                onStepChange={setSetupDrawerStep}
+                onClose={closeSetupDrawer}
+              />
+            )}
 
             {isToolPanelOpen && <ToolPanel tools={tools} focusTarget={toolFocusTarget} onClose={closeToolPanel} />}
           </div>

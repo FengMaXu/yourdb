@@ -15,16 +15,14 @@ import {
 } from '../api/client';
 import { getConfigViaRuntime, saveConfigViaRuntime, testDbViaRuntime, testLlmViaRuntime, testPythonRuntimeViaRuntime } from '../api/runtime-client';
 import { useLanguage } from '../context/LanguageContext';
-
-/** Server databases; SQLite is a file and has no host, port or user. */
-type ServerDatabaseDriver = Exclude<DatabaseDriver, 'sqlite'>;
-
-const DB_DRIVER_DEFAULTS: Record<ServerDatabaseDriver, { port: number; user: string }> = {
-    mysql: { port: 3306, user: 'root' },
-    postgres: { port: 5432, user: 'postgres' },
-};
-
-const DB_DRIVERS: readonly DatabaseDriver[] = ['mysql', 'postgres', 'sqlite'];
+import {
+    DB_DRIVER_DEFAULTS,
+    DB_DRIVERS,
+    PROVIDER_IDS,
+    PROVIDER_REGISTRY,
+    detectActiveProvider,
+    type ServerDatabaseDriver,
+} from './provider-registry';
 
 export type SettingsSection = 'model' | 'database' | 'environment' | 'channels';
 
@@ -50,34 +48,9 @@ const SettingsPanel: React.FC<SettingsPanelProps> = ({ section }) => {
     const [modelProvider, setModelProvider] = useState('模型设置');
     const [showPassword, setShowPassword] = useState(false);
 
-    const PROVIDER_REGISTRY: Record<string, { label: string; letter: string; baseUrl: string; models: string[]; apiKeyUrl: string }> = {
-        'DeepSeek':    { letter: 'D', label: 'DeepSeek',               baseUrl: 'https://api.deepseek.com',                   models: ['deepseek-chat', 'deepseek-reasoner'],                                                              apiKeyUrl: 'https://platform.deepseek.com/api_keys' },
-        'OpenAI':      { letter: 'O', label: 'OpenAI',                 baseUrl: 'https://api.openai.com/v1',                  models: ['gpt-4o', 'gpt-4o-mini', 'gpt-4-turbo', 'o1', 'o1-mini', 'o3-mini'],                               apiKeyUrl: 'https://platform.openai.com/api-keys' },
-        'Anthropic':   { letter: 'A', label: 'Anthropic',              baseUrl: 'https://api.anthropic.com/v1',               models: ['claude-sonnet-4-20250514', 'claude-3-5-haiku-20241022', 'claude-3-opus-20240229'],                   apiKeyUrl: 'https://console.anthropic.com/settings/keys' },
-        'Google':      { letter: 'G', label: 'Google',                 baseUrl: 'https://generativelanguage.googleapis.com/v1beta', models: ['gemini-2.5-flash', 'gemini-2.5-pro', 'gemini-2.0-flash'],                                     apiKeyUrl: 'https://aistudio.google.com/apikey' },
-        'Qwen':        { letter: 'Q', label: 'Qwen (阿里巴巴)',        baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1', models: ['qwen-max', 'qwen-plus', 'qwen-turbo', 'qwen-long'],                                         apiKeyUrl: 'https://bailian.console.aliyun.com/' },
-        'Z-AI':        { letter: 'Z', label: 'Z-AI / GLM (智谱AI)',    baseUrl: 'https://open.bigmodel.cn/api/paas/v4',       models: ['glm-4-plus', 'glm-4-flash', 'glm-4-long', 'glm-4'],                                               apiKeyUrl: 'https://open.bigmodel.cn/usercenter/apikeys' },
-        'Moonshot AI': { letter: 'M', label: 'Moonshot AI',            baseUrl: 'https://api.moonshot.cn/v1',                 models: ['moonshot-v1-128k', 'moonshot-v1-32k', 'moonshot-v1-8k'],                                           apiKeyUrl: 'https://platform.moonshot.cn/console/api-keys' },
-        'MiniMax':     { letter: 'M', label: 'MiniMax',                baseUrl: 'https://api.minimax.chat/v1',                models: ['MiniMax-M1', 'abab6.5s-chat', 'abab5.5-chat'],                                                     apiKeyUrl: 'https://platform.minimaxi.com/user-center/basic-information/interface-key' },
-        'xAI':         { letter: 'X', label: 'xAI',                    baseUrl: 'https://api.x.ai/v1',                       models: ['grok-3', 'grok-3-mini', 'grok-2'],                                                                 apiKeyUrl: 'https://console.x.ai/' },
-        'SiliconFlow': { letter: 'S', label: 'SiliconFlow (硅基流动)',  baseUrl: 'https://api.siliconflow.cn/v1',              models: ['Qwen/Qwen3-235B-A22B', 'deepseek-ai/DeepSeek-V3', 'deepseek-ai/DeepSeek-R1'],                      apiKeyUrl: 'https://cloud.siliconflow.cn/account/ak' },
-    };
-    const providerIds = Object.keys(PROVIDER_REGISTRY);
-
-    const detectActiveProvider = (baseUrl: string | undefined, provider?: string): string | null => {
-        if (provider === 'anthropic') return 'Anthropic';
-        if (baseUrl) {
-            for (const [id, reg] of Object.entries(PROVIDER_REGISTRY)) {
-                if (baseUrl.startsWith(reg.baseUrl) || reg.baseUrl.startsWith(baseUrl)) return id;
-            }
-        }
-        if (provider === 'openai') return 'OpenAI';
-        return null;
-    };
-
     const [saveFeedback, setSaveFeedback] = useState<string | null>(null);
 
-    const providers = providerIds.map(id => ({ id, ...PROVIDER_REGISTRY[id] }));
+    const providers = PROVIDER_IDS.map(id => ({ id, ...PROVIDER_REGISTRY[id] }));
 
     type ProviderConfig = {
         apiKey: string;
