@@ -16,6 +16,11 @@ import { WorkspaceStore } from "./workspace.js";
 import { formatPromptWithAttachments, type PromptAttachment } from "./attachments.js";
 import { runPythonJob } from "./python-job.js";
 import { KnowledgeIndex } from "./knowledge.js";
+import {
+  canonicalizeKnowledgePath,
+  isProtectedSystemPath,
+  resolveContainedKnowledgeTarget,
+} from "./knowledge-path.js";
 import { ClarificationManager } from "./clarification.js";
 import { AgentControllerError } from "./facets/agent-controller.js";
 import { loadSkillsFromRoots, resolveSkillRoots } from "./skills.js";
@@ -461,20 +466,41 @@ export class DataAgentRuntime implements ApplicationCommandHost {
         return { protocolVersion: ProtocolVersion, requestId: command.requestId, response: { type: "knowledge.list.result", files } };
       }
       if (command.command.type === "knowledge.save") {
-        const requestedPath = command.command.path.replaceAll("\\", "/");
-        if (requestedPath === ".pi" || requestedPath.startsWith(".pi/")) {
-          throw new DataAgentRuntimeError("INVALID_COMMAND", "SYSTEM_PROMPT_IMMUTABLE");
+        let canonicalPath: string;
+        let resolvedRoot: string;
+        let target: string;
+        try {
+          ({ canonicalPath, resolvedRoot, target } = canonicalizeKnowledgePath(this.knowledgeRoot as string, command.command.path));
+        } catch (error) {
+          if (error instanceof Error && error.message === "KNOWLEDGE_PATH_ESCAPE") {
+            throw new DataAgentRuntimeError("INVALID_COMMAND", "KNOWLEDGE_PATH_ESCAPE");
+          }
+          throw error;
         }
-        if (this.knowledge?.isBuiltinPath(requestedPath)) throw new DataAgentRuntimeError("INVALID_COMMAND", "KNOWLEDGE_BUILTIN_READ_ONLY");
+        const assertSaveAllowed = (relativePath: string): void => {
+          if (isProtectedSystemPath(relativePath)) {
+            throw new DataAgentRuntimeError("INVALID_COMMAND", "SYSTEM_PROMPT_IMMUTABLE");
+          }
+          if (this.knowledge?.isBuiltinPath(relativePath)) {
+            throw new DataAgentRuntimeError("INVALID_COMMAND", "KNOWLEDGE_BUILTIN_READ_ONLY");
+          }
+        };
+        assertSaveAllowed(canonicalPath);
+        let realTarget: string;
+        let realCanonicalPath: string;
+        try {
+          ({ realTarget, realCanonicalPath } = await resolveContainedKnowledgeTarget(resolvedRoot, target));
+        } catch (error) {
+          if (error instanceof Error && error.message === "KNOWLEDGE_PATH_ESCAPE") {
+            throw new DataAgentRuntimeError("INVALID_COMMAND", "KNOWLEDGE_PATH_ESCAPE");
+          }
+          throw error;
+        }
+        assertSaveAllowed(realCanonicalPath);
         const { writeFile, mkdir } = await import("node:fs/promises");
-        const root = resolvePath(this.knowledgeRoot as string);
-        const target = resolvePath(joinPath(root, command.command.path));
-        if (target !== root && !target.startsWith(`${root}${path.sep}`)) {
-          throw new DataAgentRuntimeError("INVALID_COMMAND", "Knowledge path escapes root");
-        }
-        await mkdir(path.dirname(target), { recursive: true });
-        await writeFile(target, command.command.content, "utf8");
-        return { protocolVersion: ProtocolVersion, requestId: command.requestId, response: { type: "knowledge.save.result", path: command.command.path } };
+        await mkdir(path.dirname(realTarget), { recursive: true });
+        await writeFile(realTarget, command.command.content, "utf8");
+        return { protocolVersion: ProtocolVersion, requestId: command.requestId, response: { type: "knowledge.save.result", path: realCanonicalPath } };
       }
       const root = resolvePath(this.knowledge?.locate(command.command.path)?.root ?? (this.knowledgeRoot as string));
       const target = resolvePath(joinPath(root, command.command.path));
