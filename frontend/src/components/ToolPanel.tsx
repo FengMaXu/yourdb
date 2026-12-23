@@ -179,20 +179,26 @@ type ThreadSectionProps = {
 
 const ThreadSection: React.FC<ThreadSectionProps> = ({ label, copyText, copyKey, copiedKey, onCopy, scroll, children }) => {
     const { t } = useLanguage();
+    const isCopied = copiedKey === copyKey;
     return (
         <section>
             <div className="mb-1 flex min-h-6 items-center gap-1.5 text-[0.64rem] font-medium tracking-[0.08em] text-[var(--thread-muted)] uppercase">
                 <span>{label}</span>
                 {copyText && (
-                    <button
-                        type="button"
-                        className={cn(ICON_ACTION, 'ml-auto min-h-6 min-w-6 rounded-sm p-1 text-muted-foreground hover:bg-warm-tint hover:text-foreground')}
-                        onClick={() => onCopy(copyText, copyKey)}
-                        title={t('tools.copy')}
-                        aria-label={t('tools.copy')}
-                    >
-                        {copiedKey === copyKey ? <Check className="size-3 text-success" /> : <Copy className="size-3" />}
-                    </button>
+                    <>
+                        <button
+                            type="button"
+                            className={cn(ICON_ACTION, 'ml-auto min-h-6 min-w-6 rounded-sm p-1 text-muted-foreground hover:bg-warm-tint hover:text-foreground')}
+                            onClick={() => onCopy(copyText, copyKey)}
+                            title={isCopied ? t('tools.copied') : t('tools.copy')}
+                            aria-label={isCopied ? t('tools.copied') : t('tools.copy')}
+                        >
+                            {isCopied ? <Check className="size-3 text-success" aria-hidden="true" /> : <Copy className="size-3" aria-hidden="true" />}
+                        </button>
+                        <span role="status" aria-live="polite" className="sr-only">
+                            {isCopied ? t('tools.copied') : ''}
+                        </span>
+                    </>
                 )}
             </div>
             <div className={cn('overflow-hidden rounded-lg bg-[var(--bubble-bg)]', scroll && 'max-h-[360px] overflow-auto')}>{children}</div>

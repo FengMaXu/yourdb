@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { pipeline } from "node:stream/promises";
 import { parseDataAgentCommandEnvelope, type DataAgentCommandEnvelope, type DataAgentErrorEnvelope, type DataAgentEventEnvelope, type RequestContext } from "@data-agent/contracts";
-import type { ApplicationAuthService, ApplicationCommandHost } from "@data-agent/runtime";
+import { normalizeWorkspacePath, type ApplicationAuthService, type ApplicationCommandHost } from "@data-agent/runtime";
 
 interface WorkspaceHost {
   assertAccess(context: RequestContext): void;
@@ -41,6 +41,15 @@ export async function createRuntimeServer(
 ): Promise<FastifyInstance> {
   if (options.queryExecutor) runtime.queryExecutor = options.queryExecutor;
   const app = Fastify({ logger: false });
+  app.addHook("onSend", async (_request, reply, payload) => {
+    if (!reply.hasHeader("cross-origin-opener-policy")) {
+      reply.header("Cross-Origin-Opener-Policy", "same-origin");
+    }
+    if (!reply.hasHeader("x-frame-options")) {
+      reply.header("X-Frame-Options", "DENY");
+    }
+    return payload;
+  });
   await app.register(multipart, { limits: { fileSize: 100 * 1024 * 1024 } });
   const auth = options.authService ?? runtime.authService;
   const corsOrigin = normalizeOrigin(options.corsOrigin);
@@ -130,8 +139,7 @@ export async function createRuntimeServer(
       const query = request.query as { path?: string };
       try {
         options.workspace!.assertAccess(context);
-        const workspacePath = query.path ?? "";
-        await assertSessionPathAccess(options.authorizeSession, context.userId, workspacePath);
+        const workspacePath = await assertSessionPathAccess(options.authorizeSession, context.userId, query.path ?? "");
         const bytes = await options.workspace!.readBytesWithRootFallback(workspacePath);
         reply.header("X-Content-Type-Options", "nosniff");
         reply.header("Content-Security-Policy", WORKSPACE_DOWNLOAD_CSP);
@@ -282,17 +290,13 @@ async function assertSessionPathAccess(
   authorizeSession: RuntimeServerOptions["authorizeSession"],
   userId: string,
   relativePath: string,
-): Promise<void> {
-  if (!authorizeSession) return;
-  const normalized = path.posix.normalize(relativePath.replaceAll("\\", "/"));
-  if (!normalized || normalized === "." || normalized === ".." || normalized.startsWith("../") || normalized.startsWith("/")) {
-    throw new Error("SESSION_ACCESS_DENIED");
-  }
-  const parts = normalized.split("/").filter(Boolean);
-  // Session-scoped artifacts are addressed as <sessionId>/<path>. A path with
-  // a second segment is never treated as a root-relative escape when an
-  // authoritative SessionDirectory is available.
-  if (parts.length >= 2 && !(await authorizeSession(userId, parts[0]!))) throw new Error("SESSION_ACCESS_DENIED");
+): Promise<string> {
+  const parsed = normalizeWorkspacePath(relativePath);
+  if (!authorizeSession) return parsed.normalizedPath;
+  // Session-scoped artifacts are addressed as <sessionId>/<path>. Traversal
+  // segments are rejected before authorizing the canonical leading session ID.
+  if (parsed.sessionId && !(await authorizeSession(userId, parsed.sessionId))) throw new Error("SESSION_ACCESS_DENIED");
+  return parsed.normalizedPath;
 }
 
 function safeUploadFileName(fileName: string): string {

@@ -92,8 +92,22 @@ const AppShell: React.FC<AppShellProps> = ({ startupState, startupError, onRetry
   const [isSidebarPeeking, setIsSidebarPeeking] = useState(false);
   const [activeView, setActiveView] = useState<WorkspaceView>(CHAT_VIEW);
   const [setupDrawerStep, setSetupDrawerStep] = useState<SetupDrawerStep | null>(null);
+  const activeViewRef = useRef<WorkspaceView>(activeView);
+  activeViewRef.current = activeView;
+  const rightPanelRef = useRef<RightPanelMode>(rightPanel);
+  rightPanelRef.current = rightPanel;
+  const setupDrawerStepRef = useRef<SetupDrawerStep | null>(setupDrawerStep);
+  setupDrawerStepRef.current = setupDrawerStep;
   useDocumentTitle(startupState === 'ready' ? getWorkspaceViewTitle(activeView, t) : undefined);
   const sidebarPeekTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const isSidebarHoveredRef = useRef(false);
+  const isSidebarFocusedRef = useRef(false);
+  const sidebarPeekDismissedRef = useRef(false);
+  const pendingFocusRafRef = useRef<number | null>(null);
+  const rightDrawerOpenerRef = useRef<HTMLElement | null>(null);
+  const toolPanelToggleButtonRef = useRef<HTMLButtonElement | null>(null);
+  const filesDrawerToggleButtonRef = useRef<HTMLButtonElement | null>(null);
+  const mobileSidebarOpenerRef = useRef<HTMLButtonElement | null>(null);
 
   const previousToolsRef = useRef<ToolData[]>([]);
   const chatPanelShellRef = useRef<HTMLDivElement>(null);
@@ -104,6 +118,60 @@ const AppShell: React.FC<AppShellProps> = ({ startupState, startupError, onRetry
   const [isResizingChat, setIsResizingChat] = useState(false);
   const [chatPaneWidth, setChatPaneWidth] = useState<number | null>(null);
 
+  const cancelPendingFocus = useCallback(() => {
+    if (pendingFocusRafRef.current != null) {
+      cancelAnimationFrame(pendingFocusRafRef.current);
+      pendingFocusRafRef.current = null;
+    }
+  }, []);
+
+  const scheduleFocus = useCallback((focusFn: () => void) => {
+    cancelPendingFocus();
+    pendingFocusRafRef.current = requestAnimationFrame(() => {
+      pendingFocusRafRef.current = null;
+      focusFn();
+    });
+  }, [cancelPendingFocus]);
+
+  const isFocusableElement = (element: HTMLElement | null): element is HTMLElement => (
+    Boolean(element && element.isConnected && !element.hasAttribute('disabled') && element.getAttribute('aria-disabled') !== 'true')
+  );
+
+  const captureRightDrawerOpener = useCallback(() => {
+    const active = document.activeElement;
+    if (!(active instanceof HTMLElement) || active === document.body) return;
+    const isInsideRightDrawer = Boolean(
+      chatPanelShellRef.current?.contains(active) && !chatMainPaneRef.current?.contains(active),
+    );
+    if (!isInsideRightDrawer) {
+      rightDrawerOpenerRef.current = active;
+    }
+  }, []);
+
+  const restoreRightDrawerFocus = useCallback((closedMode: Exclude<RightPanelMode, 'closed'> | 'setup') => {
+    const opener = rightDrawerOpenerRef.current;
+    rightDrawerOpenerRef.current = null;
+    if (activeViewRef.current.kind !== 'chat') return;
+    scheduleFocus(() => {
+      if (activeViewRef.current.kind !== 'chat') return;
+      if (rightPanelRef.current !== 'closed' || setupDrawerStepRef.current !== null) return;
+      if (isFocusableElement(opener)) {
+        opener.focus();
+        return;
+      }
+      const fallbackButton = closedMode === 'tools'
+        ? toolPanelToggleButtonRef.current
+        : closedMode === 'files'
+          ? filesDrawerToggleButtonRef.current
+          : null;
+      if (isFocusableElement(fallbackButton)) {
+        fallbackButton.focus();
+        return;
+      }
+      chatMainPaneRef.current?.focus();
+    });
+  }, [scheduleFocus]);
+
   const scheduleSidebarPeek = useCallback((peek: boolean) => {
     if (sidebarPeekTimerRef.current) clearTimeout(sidebarPeekTimerRef.current);
     sidebarPeekTimerRef.current = setTimeout(() => {
@@ -112,36 +180,87 @@ const AppShell: React.FC<AppShellProps> = ({ startupState, startupError, onRetry
     }, peek ? SIDEBAR_PEEK_OPEN_DELAY : SIDEBAR_PEEK_CLOSE_DELAY);
   }, []);
 
+  const handleSidebarMouseEnter = useCallback(() => {
+    isSidebarHoveredRef.current = true;
+    if (isNarrow || sidebarPeekDismissedRef.current) return;
+    scheduleSidebarPeek(true);
+  }, [isNarrow, scheduleSidebarPeek]);
+
+  const handleSidebarMouseLeave = useCallback(() => {
+    isSidebarHoveredRef.current = false;
+    if (isSidebarFocusedRef.current) return;
+    sidebarPeekDismissedRef.current = false;
+    scheduleSidebarPeek(false);
+  }, [scheduleSidebarPeek]);
+
+  const handleSidebarFocus = useCallback(() => {
+    isSidebarFocusedRef.current = true;
+    if (isNarrow || sidebarPeekDismissedRef.current) return;
+    scheduleSidebarPeek(true);
+  }, [isNarrow, scheduleSidebarPeek]);
+
+  const handleSidebarBlur = useCallback((event: React.FocusEvent<HTMLDivElement>) => {
+    if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
+    isSidebarFocusedRef.current = false;
+    if (isSidebarHoveredRef.current) return;
+    sidebarPeekDismissedRef.current = false;
+    scheduleSidebarPeek(false);
+  }, [scheduleSidebarPeek]);
+
+  const closeMobileSidebar = useCallback(() => {
+    if (!isNarrow) return;
+    setSidebarOverride(false);
+    scheduleFocus(() => {
+      if (mobileSidebarOpenerRef.current?.isConnected) {
+        mobileSidebarOpenerRef.current.focus();
+      }
+    });
+  }, [isNarrow, scheduleFocus]);
+
   const toggleSidebarPinned = useCallback(() => {
     if (sidebarPeekTimerRef.current) clearTimeout(sidebarPeekTimerRef.current);
     sidebarPeekTimerRef.current = null;
+    sidebarPeekDismissedRef.current = false;
     setIsSidebarPeeking(false);
+    if (isNarrow && isSidebarOpen) {
+      closeMobileSidebar();
+      return;
+    }
     setSidebarOverride(!isSidebarOpen);
-  }, [isSidebarOpen]);
-
-  const closeMobileSidebar = useCallback(() => {
-    if (isNarrow) setSidebarOverride(false);
-  }, [isNarrow]);
+  }, [closeMobileSidebar, isNarrow, isSidebarOpen]);
 
   useEffect(() => () => {
     if (sidebarPeekTimerRef.current) clearTimeout(sidebarPeekTimerRef.current);
+    if (pendingFocusRafRef.current != null) cancelAnimationFrame(pendingFocusRafRef.current);
   }, []);
+
+  const handleNavigate = useCallback((nextView: WorkspaceView) => {
+    if (nextView.kind !== 'chat') {
+      cancelPendingFocus();
+    }
+    setActiveView(nextView);
+  }, [cancelPendingFocus]);
 
   const openSettings = useCallback((section: SettingsSection) => {
+    cancelPendingFocus();
     setSetupDrawerStep(null);
     setActiveView({ kind: 'settings', section });
-  }, []);
+  }, [cancelPendingFocus]);
 
   const openSetupDrawer = useCallback((step: SetupDrawerStep) => {
+    cancelPendingFocus();
+    captureRightDrawerOpener();
     setRightPanel('closed');
     setToolFocusTarget(null);
     setSidebarOverride(null);
     setSetupDrawerStep(step);
-  }, []);
+  }, [cancelPendingFocus, captureRightDrawerOpener]);
 
   const closeSetupDrawer = useCallback(() => {
+    if (setupDrawerStepRef.current === null) return;
     setSetupDrawerStep(null);
-  }, []);
+    restoreRightDrawerFocus('setup');
+  }, [restoreRightDrawerFocus]);
 
   const handleUpdateTools = useCallback((newTools: ToolData[]) => {
     setTools((prev) => (prev.length === 0 && newTools.length === 0 ? prev : newTools));
@@ -172,19 +291,25 @@ const AppShell: React.FC<AppShellProps> = ({ startupState, startupError, onRetry
   }, [getMaxChatPaneWidth]);
 
   const openRightPanel = useCallback((mode: Exclude<RightPanelMode, 'closed'>) => {
+    cancelPendingFocus();
+    captureRightDrawerOpener();
     setSetupDrawerStep(null);
     if (rightPanel === 'closed') {
       recordChatPaneWidth(getAvailablePaneWidth() * DEFAULT_CHAT_RATIO);
       setSidebarOverride(null);
     }
     setRightPanel(mode);
-  }, [getAvailablePaneWidth, recordChatPaneWidth, rightPanel]);
+  }, [cancelPendingFocus, captureRightDrawerOpener, getAvailablePaneWidth, recordChatPaneWidth, rightPanel]);
 
   const closeRightPanel = useCallback(() => {
+    const closingMode = rightPanelRef.current;
     setSidebarOverride(null);
     setRightPanel('closed');
     setToolFocusTarget(null);
-  }, []);
+    if (closingMode !== 'closed') {
+      restoreRightDrawerFocus(closingMode);
+    }
+  }, [restoreRightDrawerFocus]);
 
   const openToolPanel = useCallback((target?: Omit<ToolPanelFocusTarget, 'seq'>) => {
     if (target) {
@@ -212,6 +337,40 @@ const AppShell: React.FC<AppShellProps> = ({ startupState, startupError, onRetry
     setToolFocusTarget(null);
     openRightPanel('files');
   }, [closeRightPanel, openRightPanel, rightPanel]);
+
+  useEffect(() => {
+    const canDismissDesktopPeek = isSidebarPeeking && !isSidebarOpen && !isNarrow;
+    const canCloseMobileSidebar = isNarrow && isSidebarOpen;
+    const canCloseMobileRightPanel = isNarrow && isRightPanelOpen && activeView.kind === 'chat';
+    if (!canDismissDesktopPeek && !canCloseMobileSidebar && !canCloseMobileRightPanel) {
+      return;
+    }
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      if (isNarrow && isSidebarOpen) {
+        event.preventDefault();
+        closeMobileSidebar();
+        return;
+      }
+      if (isNarrow && isRightPanelOpen && activeViewRef.current.kind === 'chat') {
+        if (event.target instanceof Element && event.target.closest('[role="dialog"]')) {
+          return;
+        }
+        event.preventDefault();
+        closeRightPanel();
+        return;
+      }
+      if (!isNarrow && !isSidebarOpen && isSidebarPeeking) {
+        event.preventDefault();
+        if (sidebarPeekTimerRef.current) clearTimeout(sidebarPeekTimerRef.current);
+        sidebarPeekTimerRef.current = null;
+        sidebarPeekDismissedRef.current = true;
+        setIsSidebarPeeking(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [activeView.kind, closeMobileSidebar, closeRightPanel, isNarrow, isRightPanelOpen, isSidebarOpen, isSidebarPeeking]);
 
   const handleChatResizeStart = useCallback((event: React.MouseEvent<HTMLDivElement>) => {
     event.preventDefault();
@@ -329,21 +488,25 @@ const AppShell: React.FC<AppShellProps> = ({ startupState, startupError, onRetry
             <div
               className="fixed inset-0 z-20 bg-black/20"
               aria-hidden="true"
-              onClick={() => setSidebarOverride(false)}
+              onClick={closeMobileSidebar}
             />
           )}
           {isNarrow && !isSidebarOpen && (
             <button
+              ref={mobileSidebarOpenerRef}
               type="button"
               className="absolute top-3 left-3 z-10 inline-flex size-8 cursor-pointer items-center justify-center rounded-lg border-0 bg-transparent p-0 text-muted-foreground transition-colors hover:bg-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
               onClick={() => setSidebarOverride(true)}
+              aria-expanded={false}
+              aria-controls="workspace-sidebar"
               title={t('sidebar.open')}
               aria-label={t('sidebar.open')}
             >
-              <PanelLeft size={18} />
+              <PanelLeft size={18} aria-hidden="true" />
             </button>
           )}
           <div
+            hidden={isNarrow && !isSidebarOpen}
             className={cn(
               'relative z-20 flex min-w-0 flex-none self-stretch border-r border-border bg-[var(--frame-rail)] transition-[width] motion-reduce:transition-none',
               isSidebarOpen || isSidebarPeeking ? 'w-[var(--sidebar-width)]' : 'w-[var(--sidebar-rail-width)]',
@@ -352,12 +515,14 @@ const AppShell: React.FC<AppShellProps> = ({ startupState, startupError, onRetry
                 : 'max-[720px]:hidden',
             )}
             // Tracked while open too, so the hover state is never stale when the sidebar auto-collapses.
-            onMouseEnter={() => scheduleSidebarPeek(true)}
-            onMouseLeave={() => scheduleSidebarPeek(false)}
+            onMouseEnter={handleSidebarMouseEnter}
+            onMouseLeave={handleSidebarMouseLeave}
+            onFocus={handleSidebarFocus}
+            onBlur={handleSidebarBlur}
           >
             <Sidebar
               activeView={activeView}
-              onNavigate={setActiveView}
+              onNavigate={handleNavigate}
               collapsed={!isSidebarOpen && !isSidebarPeeking}
               pinned={isSidebarOpen}
               onExpand={() => setSidebarOverride(true)}
@@ -379,7 +544,8 @@ const AppShell: React.FC<AppShellProps> = ({ startupState, startupError, onRetry
             >
               <div
                 ref={chatMainPaneRef}
-                className="relative flex min-h-0 min-w-[560px] flex-auto overflow-hidden max-[1100px]:min-w-0"
+                tabIndex={-1}
+                className="relative flex min-h-0 min-w-[560px] flex-auto overflow-hidden focus:outline-none max-[1100px]:min-w-0"
                 style={!isNarrow && isRightPanelOpen && chatPaneWidth ? { flex: `0 0 ${chatPaneWidth}px`, width: chatPaneWidth } : undefined}
               >
                 {isRightPanelOpen && !isNarrow && (
@@ -408,8 +574,10 @@ const AppShell: React.FC<AppShellProps> = ({ startupState, startupError, onRetry
                     onUpdateTools={handleUpdateTools}
                     onOpenToolPanel={openToolPanel}
                     onToggleToolPanel={toggleToolPanel}
+                    toolPanelToggleRef={toolPanelToggleButtonRef}
                     isToolPanelOpen={isToolPanelOpen}
                     onToggleFilesDrawer={toggleFilesDrawer}
+                    filesDrawerToggleRef={filesDrawerToggleButtonRef}
                     isFilesDrawerOpen={isFilesDrawerOpen}
                     hasTools={tools.length > 0}
                     onModelNotConfigured={onModelMissing}

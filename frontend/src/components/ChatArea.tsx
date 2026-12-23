@@ -27,6 +27,7 @@ import type { ToolData, ToolPanelFocusTarget } from './ToolPanel';
 import { asRecord, extractQueryRowCount, specPathLabel } from './tool-audit';
 import { useSession, type Session, type Task } from '../hooks/useSession';
 import { formatTemplate, translate, useLanguage, type Language } from '../context/LanguageContext';
+import { useOptionalPreview } from '../context/PreviewContext';
 import AgentOrbitIcon from './AgentOrbitIcon';
 import { IdCard } from 'lucide-react';
 import { isAgentMessageEmpty } from '../utils/agent-message';
@@ -87,8 +88,10 @@ interface ChatAreaProps {
     onUpdateTools?: (tools: ToolData[]) => void;
     onOpenToolPanel?: (target?: Omit<ToolPanelFocusTarget, 'seq'>) => void;
     onToggleToolPanel?: () => void;
+    toolPanelToggleRef?: React.Ref<HTMLButtonElement>;
     isToolPanelOpen?: boolean;
     onToggleFilesDrawer?: () => void;
+    filesDrawerToggleRef?: React.Ref<HTMLButtonElement>;
     isFilesDrawerOpen?: boolean;
     hasTools?: boolean;
     /** Called when the runtime refuses a turn because no model is configured. */
@@ -101,6 +104,15 @@ interface ChatAreaProps {
 const STARTER_PROMPTS = ['query', 'trend', 'dashboard', 'report'] as const;
 /** How long after this view saw its own run end a run-finished report is taken to be that run's. */
 const FOLLOWED_RUN_END_WINDOW_MS = 10_000;
+/** Maximum accepted length for a single drill-down or navigate-back preview message field. */
+const MAX_PREVIEW_FIELD_LENGTH = 500;
+
+function readPreviewField(value: unknown): string | null {
+    if (typeof value !== 'string') return null;
+    const trimmed = value.trim();
+    if (!trimmed || trimmed.length > MAX_PREVIEW_FIELD_LENGTH) return null;
+    return trimmed;
+}
 
 const STAGE_ORDER: AgentProgressStage[] = [
     'sent',
@@ -404,8 +416,10 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
     onUpdateTools,
     onOpenToolPanel,
     onToggleToolPanel,
+    toolPanelToggleRef,
     isToolPanelOpen = false,
     onToggleFilesDrawer,
+    filesDrawerToggleRef,
     isFilesDrawerOpen = false,
     hasTools = false,
     onModelNotConfigured,
@@ -421,6 +435,8 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
     } = useSession();
 
     const { t, language } = useLanguage();
+    const preview = useOptionalPreview();
+    const subscribePreviewMessage = preview?.subscribePreviewMessage;
     // Until a model and a database are both set up, the empty page walks the user through them first.
     const readiness = useReadiness();
     const { ready: setupDone, usingSample } = readiness;
@@ -740,35 +756,57 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
         }
     }, [messages, shouldAutoScroll, pendingClarification, isStreaming]);
 
-    // 监听 iframe 的 postMessage 事件（用于 HTML 看板下钻）
+    // 订阅来自 GlobalPreviewModal 校验后的预览消息（用于 HTML 看板下钻与回退）
     useEffect(() => {
-        const handleMessage = (event: MessageEvent) => {
-            if (!event.data || typeof event.data !== 'object') return;
-            const { type, dimension, value, chartTitle, targetLevel } = event.data as Record<string, unknown>;
+        if (!subscribePreviewMessage) return undefined;
+        const originSessionId = currentSession.id;
+        let cancelled = false;
+        let sendTimer: ReturnType<typeof setTimeout> | null = null;
+        const scheduleSend = (prompt: string) => {
+            if (cancelled || currentSessionIdRef.current !== originSessionId) return;
+            if (sendTimer !== null) clearTimeout(sendTimer);
+            composerRef.current?.setDraft(prompt);
+            sendTimer = setTimeout(() => {
+                sendTimer = null;
+                if (cancelled || currentSessionIdRef.current !== originSessionId) return;
+                void handleSendRef.current(prompt, undefined, originSessionId);
+            }, 100);
+        };
+        const unsubscribe = subscribePreviewMessage((message) => {
+            if (cancelled || currentSessionIdRef.current !== originSessionId) return;
+            if (!message || typeof message !== 'object') return;
 
-            if (type === 'drill_down') {
+            if (message.type === 'drill_down') {
+                const chartTitle = readPreviewField(message.chartTitle);
+                const value = readPreviewField(message.value);
+                const dimension = readPreviewField(message.dimension);
+                if (!chartTitle || !value || !dimension) return;
                 const drillMessage = formatTemplate(tRef.current('chat.drillDownPrompt'), {
-                    chartTitle: String(chartTitle ?? ''),
-                    value: String(value ?? ''),
-                    dimension: String(dimension ?? ''),
+                    chartTitle,
+                    value,
+                    dimension,
                 });
-                composerRef.current?.setDraft(drillMessage);
-                setTimeout(() => {
-                    void handleSendRef.current(drillMessage);
-                }, 100);
-            } else if (type === 'navigate_back') {
-                const backMessage = tRef.current('chat.navigateBackPrompt')
-                    .replace('{targetLevel}', () => String(targetLevel ?? ''));
-                composerRef.current?.setDraft(backMessage);
-                setTimeout(() => {
-                    void handleSendRef.current(backMessage);
-                }, 100);
+                scheduleSend(drillMessage);
+            } else if (message.type === 'navigate_back') {
+                const targetLevel = readPreviewField(message.targetLevel);
+                if (!targetLevel) return;
+                const backMessage = formatTemplate(tRef.current('chat.navigateBackPrompt'), {
+                    targetLevel,
+                });
+                scheduleSend(backMessage);
+            }
+        });
+
+        return () => {
+            cancelled = true;
+            unsubscribe();
+            if (sendTimer !== null) {
+                clearTimeout(sendTimer);
+                sendTimer = null;
+                composerRef.current?.clear();
             }
         };
-
-        window.addEventListener('message', handleMessage);
-        return () => window.removeEventListener('message', handleMessage);
-    }, []);
+    }, [subscribePreviewMessage, currentSession.id]);
 
     const handleScroll = () => {
         if (!chatContainerRef.current) return;
@@ -867,7 +905,8 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
     };
 
     /** `retry` re-sends an earlier prompt with its own attachments and leaves the current draft alone. */
-    const handleSend = async (rawContent: string, retry?: { attachments: string[] }) => {
+    const handleSend = async (rawContent: string, retry?: { attachments: string[] }, expectedSessionId?: string) => {
+        if (expectedSessionId && expectedSessionId !== currentSession.id) return;
         const content = rawContent.trim();
         if (!content) return;
 
@@ -1503,6 +1542,7 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
                     )}
                     {onToggleFilesDrawer && (
                         <button
+                            ref={filesDrawerToggleRef}
                             type="button"
                             className={`inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium whitespace-nowrap transition-[background-color,border-color,color,transform] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand active:scale-[0.97] motion-reduce:transition-none motion-reduce:active:scale-100 ${isFilesDrawerOpen ? 'border-brand/25 bg-brand-soft text-brand' : 'border-transparent bg-transparent text-muted-foreground pointer-fine:hover:bg-hover pointer-fine:hover:text-foreground'}`}
                             onClick={onToggleFilesDrawer}
@@ -1514,6 +1554,7 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
                         </button>
                     )}
                     <button
+                        ref={toolPanelToggleRef}
                         type="button"
                         className={`group/details inline-flex h-[34px] shrink-0 cursor-pointer items-center gap-0 rounded-none border-0 bg-transparent px-2 whitespace-nowrap transition-[background-color,border-color,color,transform] focus-visible:rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:cursor-not-allowed disabled:opacity-45 enabled:active:scale-[0.97] motion-reduce:transition-none motion-reduce:enabled:active:scale-100 ${isToolPanelOpen ? 'text-brand' : 'text-muted-foreground pointer-fine:enabled:hover:text-foreground'}`}
                         onClick={onToggleToolPanel}
@@ -1616,8 +1657,12 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
                     })()
                 ))}
 
+                <div role="status" aria-live="polite" aria-atomic="true" className="sr-only">
+                    {pendingClarification ? `${t('chat.clarificationTitle')}${t('common.colon')}${pendingClarification.question}` : ''}
+                </div>
+
                 {pendingClarification && (
-                    <div className={AGENT_ROW} role="alert" aria-live="assertive">
+                    <div className={AGENT_ROW}>
                         <div className={agentIcon(false)}>
                             <AgentOrbitIcon size={32} animated={false} className={AGENT_ICON_SVG} />
                         </div>

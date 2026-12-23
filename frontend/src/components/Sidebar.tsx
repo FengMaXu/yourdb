@@ -399,25 +399,21 @@ const Sidebar: React.FC<SidebarProps> = ({ activeView, onNavigate, collapsed = f
                 className="group/sidebar relative m-0 flex h-full w-full max-w-none min-w-0 shrink-0 flex-col justify-between overflow-hidden rounded-none border-0 bg-transparent p-0 pb-3 shadow-none"
                 aria-label={t('sidebar.navigation')}
             >
-                <div className={cn('flex h-14 flex-none items-center border-b border-border', collapsed ? 'justify-center p-0' : 'justify-between gap-2 pr-3 pl-5')}>
-                    {collapsed ? (
-                        <div className="flex items-center text-[0.82rem] leading-none font-bold tracking-[-0.02em] text-foreground [&_.brand-wordmark]:h-[13px]"><BrandWordmark title="yourdb" /></div>
-                    ) : (
-                        <>
-                            <div className="flex items-center text-xl leading-none font-bold tracking-[-0.04em] text-foreground max-[720px]:text-base max-[480px]:text-[0.95rem] [&_.brand-wordmark]:h-[22px]"><BrandWordmark title="yourdb" /></div>
-                            <button
-                                type="button"
-                                className="inline-flex size-8 flex-none cursor-pointer items-center justify-center rounded-lg border-0 bg-transparent p-0 text-muted-foreground transition-colors active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand pointer-fine:hover:bg-[var(--tree-row-hover)] pointer-fine:hover:text-foreground"
-                                onClick={onTogglePinned}
-                                aria-expanded={pinned}
-                                aria-controls="workspace-sidebar"
-                                title={pinned ? t('sidebar.close') : t('sidebar.open')}
-                                aria-label={pinned ? t('sidebar.close') : t('sidebar.open')}
-                            >
-                                <PanelLeft size={18} />
-                            </button>
-                        </>
+                <div className={cn('flex h-14 flex-none items-center border-b border-border', collapsed ? 'justify-center px-2' : 'justify-between gap-2 pr-3 pl-5')}>
+                    {!collapsed && (
+                        <div className="flex items-center text-xl leading-none font-bold tracking-[-0.04em] text-foreground max-[720px]:text-base max-[480px]:text-[0.95rem] [&_.brand-wordmark]:h-[22px]"><BrandWordmark title="yourdb" /></div>
                     )}
+                    <button
+                        type="button"
+                        className="inline-flex size-8 flex-none cursor-pointer items-center justify-center rounded-lg border-0 bg-transparent p-0 text-muted-foreground transition-colors active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand pointer-fine:hover:bg-[var(--tree-row-hover)] pointer-fine:hover:text-foreground"
+                        onClick={onTogglePinned}
+                        aria-expanded={pinned}
+                        aria-controls="workspace-sidebar"
+                        title={pinned ? t('sidebar.close') : t('sidebar.open')}
+                        aria-label={pinned ? t('sidebar.close') : t('sidebar.open')}
+                    >
+                        <PanelLeft size={18} aria-hidden="true" />
+                    </button>
                 </div>
                 <div className={cn('scrollable-area min-h-0 flex-1 pt-3.5', collapsed ? 'px-2.5' : 'pr-2 pl-2.5')}>
                     <div className={cn('flex flex-col', collapsed ? 'items-center gap-1.5' : 'gap-1')}>

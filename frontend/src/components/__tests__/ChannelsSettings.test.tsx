@@ -134,6 +134,123 @@ describe('ChannelsSettings', () => {
         expect(await screen.findByText(/没有启用消息渠道/)).toBeInTheDocument();
     });
 
+    it.each([
+        {
+            lang: 'zh' as const,
+            feishuChannel: feishu,
+            weixinChannel: weixin,
+            loadingChannels: '正在加载消息渠道…',
+            loadingAccess: '正在加载授权名单…',
+            rescanButton: '重新扫码',
+            rescanLoading: '正在重新获取二维码…',
+            qrLoading: '正在生成飞书二维码…',
+            qrAlt: '用飞书扫码接入',
+            pickWeixinButton: /微信.*扫码接入/,
+            pickWeixinLoading: '正在接入微信…',
+            forbidCjk: false,
+        },
+        {
+            lang: 'en' as const,
+            feishuChannel: { id: 'feishu', label: 'Feishu', provisionable: true },
+            weixinChannel: { id: 'weixin', label: 'WeChat', provisionable: true },
+            loadingChannels: 'Loading messaging channels…',
+            loadingAccess: 'Loading access list…',
+            rescanButton: 'Rescan QR',
+            rescanLoading: 'Refreshing QR code…',
+            qrLoading: 'Generating Feishu QR code…',
+            qrAlt: 'Scan with Feishu to connect',
+            pickWeixinButton: /WeChat.*Scan to connect/,
+            pickWeixinLoading: 'Connecting WeChat…',
+            forbidCjk: true,
+        },
+    ])('exposes localized polite role=status announcements and accessible names for all loading states in $lang', async ({
+        lang,
+        feishuChannel,
+        weixinChannel,
+        loadingChannels,
+        loadingAccess,
+        rescanButton,
+        rescanLoading,
+        qrLoading,
+        qrAlt,
+        pickWeixinButton,
+        pickWeixinLoading,
+        forbidCjk,
+    }) => {
+        localStorage.setItem('app_language', lang);
+        const assertNoCjk = (container: HTMLElement) => {
+            if (forbidCjk) {
+                expect(container.textContent ?? '').not.toMatch(/[\u4e00-\u9fff\u3000-\u303f\uff00-\uffef]/);
+            }
+        };
+
+        // 1. Initial channel list loading
+        let resolveChannels!: (value: unknown) => void;
+        api.listChannelsViaRuntime.mockReturnValueOnce(new Promise((resolve) => { resolveChannels = resolve; }));
+        // 2. Access list loading
+        let resolveAccess!: (value: unknown) => void;
+        api.listChannelAccessViaRuntime.mockReturnValueOnce(new Promise((resolve) => { resolveAccess = resolve; }));
+
+        const { container, unmount } = render(
+            <LanguageProvider>
+                <ChannelsSettings />
+            </LanguageProvider>,
+        );
+        expect(screen.getByRole('status')).toHaveTextContent(loadingChannels);
+        assertNoCjk(container);
+
+        // Resolve channels with a connected bot -> AccessList spinner shows
+        await act(async () => {
+            resolveChannels([{ ...feishuChannel, state: 'connected', settings: on }, { ...weixinChannel, state: 'unconfigured' }]);
+        });
+        expect(screen.getAllByRole('status').some((node) => node.textContent === loadingAccess)).toBe(true);
+        assertNoCjk(container);
+
+        await act(async () => {
+            resolveAccess({ members: [], requests: [] });
+        });
+
+        // 3. BotDetail rescan spinner while busy
+        let resolveRescan!: (value: unknown) => void;
+        api.provisionChannelViaRuntime.mockReturnValueOnce(new Promise((resolve) => { resolveRescan = resolve; }));
+        const rescanBtn = screen.getByRole('button', { name: rescanButton });
+        fireEvent.click(rescanBtn);
+        expect(rescanBtn).toBeDisabled();
+        expect(screen.getAllByRole('status').some((node) => node.textContent === rescanLoading)).toBe(true);
+        assertNoCjk(container);
+
+        // 4. QrLink spinner before QR image finishes generating
+        const QRCode = (await import('qrcode')).default;
+        let resolveQr!: (value: string) => void;
+        vi.mocked(QRCode.toDataURL).mockReturnValueOnce(new Promise((resolve) => { resolveQr = resolve; }) as never);
+        await act(async () => {
+            resolveRescan([{ ...feishuChannel, state: 'provisioning', provisioning: { url: 'https://accounts.feishu.cn/qr', expiresAt: Date.now() + 600_000 } }, { ...weixinChannel, state: 'unconfigured' }]);
+        });
+        expect(screen.getAllByRole('status').some((node) => node.textContent === qrLoading)).toBe(true);
+        assertNoCjk(container);
+        await act(async () => { resolveQr('data:image/png;base64,abc'); });
+        expect(await screen.findByRole('img', { name: qrAlt })).toBeInTheDocument();
+        unmount();
+
+        // 5. Picker spinner while provisioning
+        api.listChannelsViaRuntime.mockResolvedValueOnce([{ ...feishuChannel, state: 'unconfigured' }, { ...weixinChannel, state: 'unconfigured' }]);
+        let resolvePick!: (value: unknown) => void;
+        api.provisionChannelViaRuntime.mockReturnValueOnce(new Promise((resolve) => { resolvePick = resolve; }));
+
+        const pickerRender = render(
+            <LanguageProvider>
+                <ChannelsSettings />
+            </LanguageProvider>,
+        );
+        fireEvent.click(await screen.findByRole('button', { name: pickWeixinButton }));
+        expect(screen.getAllByRole('status').some((node) => node.textContent === pickWeixinLoading)).toBe(true);
+        assertNoCjk(pickerRender.container);
+
+        await act(async () => {
+            resolvePick([{ ...feishuChannel, state: 'unconfigured' }, { ...weixinChannel, state: 'connected', settings: on }]);
+        });
+    });
+
     it('renders English copy with en-US date formatting and no CJK characters when language is en', async () => {
         localStorage.setItem('app_language', 'en');
         const fixedAt = Date.UTC(2026, 2, 15, 14, 30);

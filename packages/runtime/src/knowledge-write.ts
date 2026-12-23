@@ -1,6 +1,11 @@
 import { appendFile, mkdir, readFile, rename, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
+import {
+  canonicalizeKnowledgePath,
+  isProtectedSystemPath,
+  resolveContainedKnowledgeTarget,
+} from "./knowledge-path.js";
 
 export type KnowledgeWriteOperation = "append_learning" | "write_draft" | "update_schema";
 
@@ -34,34 +39,38 @@ export class KnowledgeWriter {
     this.auditPath = auditPath ?? path.join(this.root, ".audit.log");
     this.isBuiltin = options.isBuiltin ?? (() => false);
   }
-  private resolve(relativePath: string): string { const target = path.resolve(this.root, relativePath); if (!target.startsWith(`${this.root}${path.sep}`) && target !== this.root) throw new Error("KNOWLEDGE_PATH_ESCAPE"); return target; }
-  assertAllowed(operation: KnowledgeWriteOperation, relativePath: string): void {
-    const normalized = relativePath.split(path.sep).join("/").replace(/^\.\//, "");
-    if (normalized === "agent.md" || normalized.startsWith(".pi/")) throw new KnowledgeWriteDeniedError("SYSTEM_PROMPT_IMMUTABLE");
+  private assertPolicyAllowed(operation: KnowledgeWriteOperation, canonicalPath: string): void {
+    if (isProtectedSystemPath(canonicalPath)) throw new KnowledgeWriteDeniedError("SYSTEM_PROMPT_IMMUTABLE");
     // A user-root copy would silently override the built-in document.
-    if (this.isBuiltin(normalized)) throw new KnowledgeWriteDeniedError(`BUILTIN_WRITE_DENIED:${normalized}`);
-    if (CANONICAL_DOCS.includes(normalized) && operation !== "update_schema") throw new KnowledgeWriteDeniedError(`CANONICAL_WRITE_DENIED:${normalized}`);
-    if (operation === "append_learning" && !normalized.startsWith("doc/learning")) throw new KnowledgeWriteDeniedError("LEARNING_APPEND_ONLY");
+    if (this.isBuiltin(canonicalPath)) throw new KnowledgeWriteDeniedError(`BUILTIN_WRITE_DENIED:${canonicalPath}`);
+    if (CANONICAL_DOCS.includes(canonicalPath) && operation !== "update_schema") throw new KnowledgeWriteDeniedError(`CANONICAL_WRITE_DENIED:${canonicalPath}`);
+    if (operation === "append_learning" && !canonicalPath.startsWith("doc/learning")) throw new KnowledgeWriteDeniedError("LEARNING_APPEND_ONLY");
+  }
+  assertAllowed(operation: KnowledgeWriteOperation, relativePath: string): void {
+    const { canonicalPath } = canonicalizeKnowledgePath(this.root, relativePath);
+    this.assertPolicyAllowed(operation, canonicalPath);
   }
   async write(operation: KnowledgeWriteOperation, relativePath: string, content: string): Promise<KnowledgeWriteResult> {
-    this.assertAllowed(operation, relativePath);
-    const target = this.resolve(relativePath);
-    await mkdir(path.dirname(target), { recursive: true });
+    const { canonicalPath, resolvedRoot, target } = canonicalizeKnowledgePath(this.root, relativePath);
+    this.assertPolicyAllowed(operation, canonicalPath);
+    const { realTarget, realCanonicalPath } = await resolveContainedKnowledgeTarget(resolvedRoot, target);
+    this.assertPolicyAllowed(operation, realCanonicalPath);
+    await mkdir(path.dirname(realTarget), { recursive: true });
     if (operation === "append_learning") {
-      let previous = ""; try { previous = await readFile(target, "utf8"); } catch { /* new file */ }
+      let previous = ""; try { previous = await readFile(realTarget, "utf8"); } catch { /* new file */ }
       if (learningAlreadyExists(previous, content)) {
-        await this.audit(operation, relativePath);
-        return { operation, path: relativePath, bytesWritten: 0 };
+        await this.audit(operation, realCanonicalPath);
+        return { operation, path: realCanonicalPath, bytesWritten: 0 };
       }
-      await writeFile(target, previous + (previous.endsWith("\n") || previous === "" ? "" : "\n") + content + "\n", "utf8");
-      await this.audit(operation, relativePath);
-      return { operation, path: relativePath, bytesWritten: content.length };
+      await writeFile(realTarget, previous + (previous.endsWith("\n") || previous === "" ? "" : "\n") + content + "\n", "utf8");
+      await this.audit(operation, realCanonicalPath);
+      return { operation, path: realCanonicalPath, bytesWritten: content.length };
     }
-    const temp = `${target}.${randomUUID()}.tmp`;
+    const temp = `${realTarget}.${randomUUID()}.tmp`;
     await writeFile(temp, content, "utf8");
-    await rename(temp, target);
-    await this.audit(operation, relativePath);
-    return { operation, path: relativePath, bytesWritten: (await stat(target)).size };
+    await rename(temp, realTarget);
+    await this.audit(operation, realCanonicalPath);
+    return { operation, path: realCanonicalPath, bytesWritten: (await stat(realTarget)).size };
   }
   private async audit(operation: string, relativePath: string): Promise<void> {
     await mkdir(path.dirname(this.auditPath), { recursive: true });

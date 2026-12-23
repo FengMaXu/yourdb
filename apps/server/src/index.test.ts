@@ -415,62 +415,6 @@ import { join } from "node:path";
     await app.close();
   });
 
-  it("isolates workspace .html, .htm, .svg, and unrecognized downloads with security headers", async () => {
-    const root = await mkdtemp(join(tmpdir(), "data-agent-server-xss-headers-"));
-    await writeFile(join(root, "report.html"), "<!doctype html><script>alert(1)</script>");
-    await writeFile(join(root, "legacy.htm"), "<html><body>hi</body></html>");
-    await writeFile(join(root, "chart.svg"), "<svg xmlns='http://www.w3.org/2000/svg'><rect width='10' height='10'/></svg>");
-    await writeFile(join(root, "销售图表.svg"), "<svg xmlns='http://www.w3.org/2000/svg'/>");
-    await writeFile(join(root, "payload.xhtml"), "<html xmlns='http://www.w3.org/1999/xhtml'/>");
-    const app = await createRuntimeServer(new DataAgentRuntime(), { ...trustedWebContext, workspace: new WorkspaceStore(root) });
-
-    for (const [file, expectedType] of [
-      ["report.html", "text/html"],
-      ["legacy.htm", "text/html"],
-      ["chart.svg", "image/svg+xml"],
-      ["payload.xhtml", "application/octet-stream"],
-    ] as const) {
-      const response = await app.inject({ method: "GET", url: `/api/workspace/download?path=${encodeURIComponent(file)}` });
-      expect(response.statusCode).toBe(200);
-      expect(String(response.headers["content-type"] ?? "")).toContain(expectedType);
-      expect(response.headers["x-content-type-options"]).toBe("nosniff");
-      expect(String(response.headers["content-disposition"] ?? "")).toBe(`attachment; filename="${file}"`);
-      expect(String(response.headers["content-security-policy"] ?? "")).toMatch(/\bsandbox\b/);
-      expect(String(response.headers["content-security-policy"] ?? "")).toContain("default-src 'none'");
-    }
-
-    const unicodeRes = await app.inject({ method: "GET", url: `/api/workspace/download?path=${encodeURIComponent("销售图表.svg")}` });
-    expect(unicodeRes.statusCode).toBe(200);
-    expect(unicodeRes.headers["x-content-type-options"]).toBe("nosniff");
-    expect(String(unicodeRes.headers["content-disposition"] ?? "")).toContain('attachment; filename="download.svg"');
-    expect(String(unicodeRes.headers["content-disposition"] ?? "")).toContain("filename*=UTF-8''");
-
-    await app.close(); await rm(root, { recursive: true, force: true });
-  });
-
-  it("sanitizes quotes and CR/LF from Content-Disposition filenames", async () => {
-    const app = await createRuntimeServer(new DataAgentRuntime(), {
-      ...trustedWebContext,
-      workspace: {
-        assertAccess: () => undefined,
-        readBytesWithRootFallback: async () => new TextEncoder().encode("<html></html>"),
-        scoped: async function () { return this; },
-        upload: async () => ({ size: 0 }),
-      },
-    });
-
-    const response = await app.inject({
-      method: "GET",
-      url: `/api/workspace/download?path=${encodeURIComponent('bad"\r\nX-Injected: 1;.html')}`,
-    });
-
-    expect(response.statusCode).toBe(200);
-    const cd = String(response.headers["content-disposition"] ?? "");
-    expect(cd).toMatch(/^attachment; filename="[^"\r\n;]+"$/);
-    expect(response.headers["x-injected"]).toBeUndefined();
-    await app.close();
-  });
-
   it("authorizes every session-scoped command before Runtime dispatch", async () => {
     let prompts = 0;
     const runtime = new DataAgentRuntime({ agent: { prompt: async () => { prompts += 1; return { operationId: "must-not-run" }; } } });
@@ -531,6 +475,146 @@ import { join } from "node:path";
     expect(response.statusCode).toBe(400);
     expect(response.json()).toMatchObject({ error: { code: "INVALID_COMMAND" } });
     await app.close();
+  });
+
+  it("rejects path traversal and unauthorized session reads on /api/workspace/download while preserving session reads and root fallback", async () => {
+    const root = await mkdtemp(join(tmpdir(), "data-agent-server-traversal-"));
+    const workspace = new WorkspaceStore(root);
+    await workspace.write("root-only.txt", "ROOT_FILE");
+    await workspace.write("session-a/owned.txt", "OWNED_FILE");
+    await workspace.write("session-a/exports/report.csv", "a,b\n1,2\n");
+    await workspace.write("session-b/audit-marker.txt", "CROSS_SESSION_AUDIT_MARKER_2026");
+    await mkdir(join(root, ".data-agent-private"), { recursive: true });
+    await mkdir(join(root, "session-a", ".data-agent-private"), { recursive: true });
+    await writeFile(join(root, ".data-agent-private", "secret.txt"), "PRIVATE_MARKER", "utf8");
+    await writeFile(join(root, "session-a", ".data-agent-private", "session-secret.txt"), "SESSION_PRIVATE_MARKER", "utf8");
+    await writeFile(join(root, "events.audit.log"), "AUDIT_MARKER", "utf8");
+
+    const app = await createRuntimeServer(new DataAgentRuntime(), {
+      ...trustedWebContext,
+      workspace,
+      authorizeSession: async (_userId, sessionId) => sessionId === "session-a",
+    });
+
+    try {
+      const owned = await app.inject({ method: "GET", url: `/api/workspace/download?path=${encodeURIComponent("session-a/owned.txt")}` });
+      expect(owned.statusCode).toBe(200);
+      expect(owned.body).toBe("OWNED_FILE");
+
+      const nested = await app.inject({ method: "GET", url: `/api/workspace/download?path=${encodeURIComponent("session-a/exports/report.csv")}` });
+      expect(nested.statusCode).toBe(200);
+      expect(nested.body).toBe("a,b\n1,2\n");
+
+      // Legacy root-directory compatibility: direct root file and authorized session fallback
+      const rootFile = await app.inject({ method: "GET", url: `/api/workspace/download?path=${encodeURIComponent("root-only.txt")}` });
+      expect(rootFile.statusCode).toBe(200);
+      expect(rootFile.body).toBe("ROOT_FILE");
+
+      const rootFallback = await app.inject({ method: "GET", url: `/api/workspace/download?path=${encodeURIComponent("session-a/root-only.txt")}` });
+      expect(rootFallback.statusCode).toBe(200);
+      expect(rootFallback.body).toBe("ROOT_FILE");
+
+      const rejectedQueries = [
+        encodeURIComponent("session-b/audit-marker.txt"),
+        encodeURIComponent("session-a/../session-b/audit-marker.txt"),
+        encodeURIComponent("session-a\\..\\session-b\\audit-marker.txt"),
+        "session-a/%2e%2e/session-b/audit-marker.txt",
+        encodeURIComponent("/session-b/audit-marker.txt"),
+        encodeURIComponent("\\session-b\\audit-marker.txt"),
+        encodeURIComponent("session-a/./owned.txt"),
+        encodeURIComponent("session-a/owned.txt\0"),
+        encodeURIComponent(".data-agent-private/secret.txt"),
+        encodeURIComponent("session-a/../.data-agent-private/secret.txt"),
+        encodeURIComponent("session-a/.data-agent-private/session-secret.txt"),
+        encodeURIComponent("events.audit.log"),
+        encodeURIComponent("session-a/events.audit.log"),
+        encodeURIComponent("session-b/root-only.txt"),
+      ];
+
+      for (const encodedPath of rejectedQueries) {
+        const response = await app.inject({ method: "GET", url: `/api/workspace/download?path=${encodedPath}` });
+        expect(response.statusCode, `expected 403 for ${encodedPath}`).toBe(403);
+        expect(response.json()).toEqual({ error: { code: "WORKSPACE_ACCESS_DENIED" } });
+      }
+    } finally {
+      await app.close();
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("isolates workspace .html, .htm, .svg, and unrecognized downloads with security headers while keeping safe inline files", async () => {
+    const root = await mkdtemp(join(tmpdir(), "data-agent-server-xss-headers-"));
+    const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    await writeFile(join(root, "chart.png"), png);
+    await writeFile(join(root, "report.html"), "<!doctype html><script>alert(1)</script>");
+    await writeFile(join(root, "legacy.htm"), "<html><body>hi</body></html>");
+    await writeFile(join(root, "chart.svg"), "<svg xmlns='http://www.w3.org/2000/svg'><rect width='10' height='10'/></svg>");
+    await writeFile(join(root, "销售图表.svg"), "<svg xmlns='http://www.w3.org/2000/svg'/>");
+    await writeFile(join(root, "payload.xhtml"), "<html xmlns='http://www.w3.org/1999/xhtml'/>");
+    const app = await createRuntimeServer(new DataAgentRuntime(), { ...trustedWebContext, workspace: new WorkspaceStore(root) });
+
+    try {
+      const pngRes = await app.inject({ method: "GET", url: "/api/workspace/download?path=chart.png" });
+      expect(pngRes.statusCode).toBe(200);
+      expect(pngRes.headers["content-type"]).toBe("image/png");
+      expect(pngRes.headers["x-content-type-options"]).toBe("nosniff");
+      expect(String(pngRes.headers["content-security-policy"] ?? "")).toMatch(/\bsandbox\b/);
+      expect(pngRes.headers["content-disposition"]).toBeUndefined();
+
+      for (const [file, expectedType] of [
+        ["report.html", "text/html"],
+        ["legacy.htm", "text/html"],
+        ["chart.svg", "image/svg+xml"],
+        ["payload.xhtml", "application/octet-stream"],
+      ] as const) {
+        const response = await app.inject({ method: "GET", url: `/api/workspace/download?path=${encodeURIComponent(file)}` });
+        expect(response.statusCode).toBe(200);
+        expect(String(response.headers["content-type"] ?? "")).toContain(expectedType);
+        expect(response.headers["x-content-type-options"]).toBe("nosniff");
+        expect(String(response.headers["content-disposition"] ?? "")).toBe(`attachment; filename="${file}"`);
+        expect(String(response.headers["content-security-policy"] ?? "")).toMatch(/\bsandbox\b/);
+        expect(String(response.headers["content-security-policy"] ?? "")).toContain("default-src 'none'");
+      }
+
+      const unicodeRes = await app.inject({ method: "GET", url: `/api/workspace/download?path=${encodeURIComponent("销售图表.svg")}` });
+      expect(unicodeRes.statusCode).toBe(200);
+      expect(unicodeRes.headers["x-content-type-options"]).toBe("nosniff");
+      expect(String(unicodeRes.headers["content-disposition"] ?? "")).toContain('attachment; filename="download.svg"');
+      expect(String(unicodeRes.headers["content-disposition"] ?? "")).toContain("filename*=UTF-8''");
+    } finally {
+      await app.close();
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("sanitizes quotes/semicolons in Content-Disposition and rejects CR/LF control characters in download paths", async () => {
+    const app = await createRuntimeServer(new DataAgentRuntime(), {
+      ...trustedWebContext,
+      workspace: {
+        assertAccess: () => undefined,
+        readBytesWithRootFallback: async () => new TextEncoder().encode("<html></html>"),
+        scoped: async function () { return this; },
+        upload: async () => ({ size: 0 }),
+      },
+    });
+
+    try {
+      const sanitized = await app.inject({
+        method: "GET",
+        url: `/api/workspace/download?path=${encodeURIComponent('bad"name;test.html')}`,
+      });
+      expect(sanitized.statusCode).toBe(200);
+      expect(String(sanitized.headers["content-disposition"] ?? "")).toMatch(/^attachment; filename="[^"\r\n;]+"$/);
+
+      const crlf = await app.inject({
+        method: "GET",
+        url: `/api/workspace/download?path=${encodeURIComponent('bad"\r\nX-Injected: 1;.html')}`,
+      });
+      expect(crlf.statusCode).toBe(403);
+      expect(crlf.headers["x-injected"]).toBeUndefined();
+    } finally {
+      await app.close();
+    }
   });
 
   it("isolates workspace commands by authorized session and blocks private paths and download traversal on Web Host", async () => {
@@ -776,6 +860,15 @@ import { join } from "node:path";
     });
     await app.close();
     await rm(root, { recursive: true, force: true });
+  });
+
+  it("sets Cross-Origin-Opener-Policy and X-Frame-Options isolation headers on responses", async () => {
+    const app = await createRuntimeServer(new DataAgentRuntime(), trustedWebContext);
+    const response = await app.inject({ method: "GET", url: "/auth/status" });
+    expect(response.statusCode).toBe(200);
+    expect(response.headers["cross-origin-opener-policy"]).toBe("same-origin");
+    expect(response.headers["x-frame-options"]).toBe("DENY");
+    await app.close();
   });
 
   it("rejects external Python executable overrides and unisolated python.run over POST /api/runtime/command", async () => {
