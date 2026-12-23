@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { lstat, readFile, readdir, realpath, stat } from "node:fs/promises";
-import { existsSync } from "node:fs";
+import type { BigIntStats } from "node:fs";
 import path from "node:path";
 import { boundTextByLines, truncateUtf8 } from "./bounded-read.js";
 import { normalizeKnowledgeLookupPath } from "./knowledge-path.js";
@@ -141,9 +141,22 @@ interface IndexedChunk {
   order: number;
 }
 
+/** A replacement can keep both the original length and modification time. */
+function fileStamp({ dev, ino, size, mtimeNs, ctimeNs }: BigIntStats): string {
+  return `${dev}:${ino}:${size}:${mtimeNs}:${ctimeNs}`;
+}
+
+async function resolveRoot(root: string): Promise<string | undefined> {
+  try {
+    return await realpath(root);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    throw error;
+  }
+}
+
 interface FailedFileRecord {
-  readonly mtimeMs: number;
-  readonly size: number;
+  readonly stamp: string;
   readonly diagnostic: KnowledgeDiagnostic;
 }
 
@@ -152,8 +165,7 @@ interface StoredDocument extends KnowledgeDocument {
   readonly indexedChunks: readonly IndexedChunk[];
   readonly contentStartLine: number;
   readonly root: string;
-  readonly mtimeMs: number;
-  readonly size: number;
+  readonly stamp: string;
 }
 
 interface ParsedFrontmatter {
@@ -596,9 +608,11 @@ export class KnowledgeIndex {
    * with the same knowledgeId in a writable root overrides it.
    */
   async loadDirectory(root: string, options: KnowledgeRootOptions = {}): Promise<number> {
-    if (!existsSync(root)) return 0;
-    const resolvedRoot = await realpath(root);
-    return this.loadResolvedDirectory(resolvedRoot, options.readOnly === true);
+    const resolvedRoot = await resolveRoot(root);
+    if (resolvedRoot) return this.loadResolvedDirectory(resolvedRoot, options.readOnly === true);
+    const missing = path.resolve(root);
+    if (this.roots.get(missing)?.readOnly === false) this.pruneUnseen(missing, new Set());
+    return 0;
   }
 
   private async loadResolvedDirectory(resolvedRoot: string, readOnly: boolean): Promise<number> {
@@ -606,18 +620,7 @@ export class KnowledgeIndex {
     if (readOnly) this.builtinDocsForRoot(resolvedRoot);
     const seen = new Set<string>();
     const loaded = await this.loadTree(resolvedRoot, resolvedRoot, "", seen);
-    for (const [relative, document] of this.docs) {
-      if (document.root === resolvedRoot && !seen.has(relative)) this.removeDocument(relative);
-    }
-    const failedFiles = this.failedFilesByRoot.get(resolvedRoot);
-    if (failedFiles) {
-      for (const relative of failedFiles.keys()) {
-        if (!seen.has(relative)) failedFiles.delete(relative);
-      }
-    }
-    for (const relative of this.diagnosticsByPath.keys()) {
-      if (!this.docs.has(relative) && !seen.has(relative) && !this.isBuiltinPath(relative)) this.diagnosticsByPath.delete(relative);
-    }
+    this.pruneUnseen(resolvedRoot, seen);
     if (readOnly) {
       this.builtinPathsByRoot.set(resolvedRoot, seen);
       const cachedDocs = this.builtinDocsByRoot.get(resolvedRoot);
@@ -630,12 +633,28 @@ export class KnowledgeIndex {
     return loaded;
   }
 
+  private pruneUnseen(root: string, seen: ReadonlySet<string>): void {
+    for (const [relative, document] of this.docs) {
+      if (document.root !== root || seen.has(relative)) continue;
+      this.removeDocument(relative);
+      this.diagnosticsByPath.delete(relative);
+    }
+    const failures = this.failedFilesByRoot.get(root);
+    if (!failures) return;
+    for (const [relative, failure] of failures) {
+      if (seen.has(relative)) continue;
+      failures.delete(relative);
+      if (this.diagnosticsByPath.get(relative) === failure.diagnostic) this.diagnosticsByPath.delete(relative);
+    }
+    if (!failures.size) this.failedFilesByRoot.delete(root);
+  }
+
   /** Rescan every loaded root, registering `writableRoot` first when it is new. Writable roots go first so a deleted override restores its built-in document. */
   async reload(writableRoot?: string): Promise<void> {
     let newlyLoadedRoot: string | undefined;
-    if (writableRoot && existsSync(writableRoot)) {
-      const resolvedWritable = await realpath(writableRoot);
-      if (!this.roots.has(resolvedWritable)) {
+    if (writableRoot) {
+      const resolvedWritable = await resolveRoot(writableRoot);
+      if (resolvedWritable && !this.roots.has(resolvedWritable)) {
         await this.loadResolvedDirectory(resolvedWritable, false);
         newlyLoadedRoot = resolvedWritable;
       }
@@ -645,7 +664,7 @@ export class KnowledgeIndex {
       if (root === newlyLoadedRoot) continue;
       if (state.readOnly && this.builtinDocsByRoot.has(root)) {
         this.reconcileBuiltinRoot(root);
-      } else if (existsSync(root)) {
+      } else {
         await this.loadResolvedDirectory(root, state.readOnly);
       }
     }
@@ -653,7 +672,11 @@ export class KnowledgeIndex {
 
   private async loadTree(directory: string, root: string, relativePrefix: string, seen: Set<string>): Promise<number> {
     let loaded = 0;
-    const entries = await readdir(directory, { withFileTypes: true });
+    const entries = await readdir(directory, { withFileTypes: true }).catch((error: NodeJS.ErrnoException) => {
+      // Keep the root registered for recreation, but evict its documents before restoring built-ins.
+      if (directory === root && error.code === "ENOENT") return [];
+      throw error;
+    });
     const subdirs: Array<{ readonly full: string; readonly prefix: string }> = [];
     const mdFiles: Array<{ readonly full: string; readonly relative: string }> = [];
     for (const entry of entries) {
@@ -668,29 +691,30 @@ export class KnowledgeIndex {
       const readOnly = this.roots.get(root)?.readOnly === true;
       const failedFiles = this.failedFilesByRoot.get(root);
       const cachedBuiltins = readOnly ? this.builtinDocsByRoot.get(root) : undefined;
-      const stats = await Promise.all(mdFiles.map(async (item) => ({ ...item, fileStat: await lstat(item.full) })));
+      const stats = await Promise.all(mdFiles.map(async (item) => ({ ...item, fileStat: await lstat(item.full, { bigint: true }) })));
       for (const { full, relative, fileStat } of stats) {
         if (fileStat.isSymbolicLink()) continue;
         seen.add(relative);
+        const stamp = fileStamp(fileStat);
         const samePath = this.docs.get(relative);
-        if (samePath && samePath.root === root && samePath.mtimeMs === fileStat.mtimeMs && samePath.size === fileStat.size) {
+        if (samePath?.root === root && samePath.stamp === stamp) {
           loaded += 1;
           continue;
         }
         const overriddenByWritablePath = Boolean(samePath && samePath.root !== root && readOnly && !samePath.readOnly);
         if (overriddenByWritablePath) {
           const cachedBuiltin = cachedBuiltins?.get(relative);
-          if (cachedBuiltin && cachedBuiltin.mtimeMs === fileStat.mtimeMs && cachedBuiltin.size === fileStat.size) {
+          if (cachedBuiltin?.stamp === stamp) {
             this.overrideBuiltin(relative);
             continue;
           }
         }
         const cachedFailure = failedFiles?.get(relative);
-        if (cachedFailure && cachedFailure.mtimeMs === fileStat.mtimeMs && cachedFailure.size === fileStat.size) {
+        if (cachedFailure?.stamp === stamp) {
           if (!overriddenByWritablePath) this.diagnosticsByPath.set(relative, cachedFailure.diagnostic);
           continue;
         }
-        if (await this.loadFileInternal(root, full)) loaded += 1;
+        if (await this.loadFileInternal(root, full, stamp)) loaded += 1;
       }
     }
 
@@ -730,8 +754,7 @@ export class KnowledgeIndex {
     relative: string,
     resolvedRoot: string,
     readOnly: boolean,
-    mtimeMs: number,
-    size: number,
+    stamp: string,
   ): StoredDocument {
     const revision = this.hash(text);
     const rawChunks = splitChunks(parsed.contentLines, parsed.contentStartLine, metadata);
@@ -755,8 +778,7 @@ export class KnowledgeIndex {
       root: resolvedRoot,
       readOnly,
       hasContent: parsed.contentLines.some((line) => line.trim().length > 0),
-      mtimeMs,
-      size,
+      stamp,
     };
     for (const chunk of chunks) {
       indexedChunks.push({ relative, document, chunk, order: 0 });
@@ -769,7 +791,7 @@ export class KnowledgeIndex {
     return this.loadFileInternal(resolvedRoot, filePath);
   }
 
-  private async loadFileInternal(resolvedRoot: string, filePath: string): Promise<boolean> {
+  private async loadFileInternal(resolvedRoot: string, filePath: string, scannedStamp?: string): Promise<boolean> {
     const resolvedFile = await realpath(filePath);
     if (resolvedFile !== resolvedRoot && !resolvedFile.startsWith(`${resolvedRoot}${path.sep}`)) throw new Error("KNOWLEDGE_SYMLINK_ESCAPE");
     const relative = path.relative(resolvedRoot, resolvedFile).split(path.sep).join("/");
@@ -786,24 +808,9 @@ export class KnowledgeIndex {
       }
     }
 
-    const fileStat = await stat(resolvedFile);
-    if (samePath && samePath.root === resolvedRoot && samePath.mtimeMs === fileStat.mtimeMs && samePath.size === fileStat.size) {
-      return true;
-    }
-    if (overriddenByWritablePath) {
-      const cachedBuiltin = this.builtinDocsByRoot.get(resolvedRoot)?.get(relative);
-      if (cachedBuiltin && cachedBuiltin.mtimeMs === fileStat.mtimeMs && cachedBuiltin.size === fileStat.size) {
-        this.overrideBuiltin(relative);
-        return false;
-      }
-    }
+    // Only directory scans may skip reads. An explicit loadFile always refreshes the content.
+    const stamp = scannedStamp ?? fileStamp(await stat(resolvedFile, { bigint: true }));
     const failedFiles = this.failedFilesByRoot.get(resolvedRoot);
-    const cachedFailure = failedFiles?.get(relative);
-    if (cachedFailure && cachedFailure.mtimeMs === fileStat.mtimeMs && cachedFailure.size === fileStat.size) {
-      if (!overriddenByWritablePath) this.diagnosticsByPath.set(relative, cachedFailure.diagnostic);
-      return false;
-    }
-
     const text = await readFile(resolvedFile, "utf8");
     let parsed: ParsedFrontmatter;
     try {
@@ -816,14 +823,14 @@ export class KnowledgeIndex {
       }
       if (this.docs.get(relative)?.root === resolvedRoot) this.removeDocument(relative);
       const diagnostic: KnowledgeDiagnostic = { code: "missing_metadata", path: relative, message: error.message };
-      this.failedFilesForRoot(resolvedRoot).set(relative, { mtimeMs: fileStat.mtimeMs, size: fileStat.size, diagnostic });
+      this.failedFilesForRoot(resolvedRoot).set(relative, { stamp, diagnostic });
       this.diagnosticsByPath.set(relative, diagnostic);
       return false;
     }
     failedFiles?.delete(relative);
     const metadata = parsed.metadata ?? fallbackMetadata(relative, parsed.contentLines);
     if (overriddenByWritablePath) {
-      const document = this.buildStoredDocument(text, parsed, metadata, relative, resolvedRoot, readOnly, fileStat.mtimeMs, fileStat.size);
+      const document = this.buildStoredDocument(text, parsed, metadata, relative, resolvedRoot, readOnly, stamp);
       this.builtinDocsForRoot(resolvedRoot).set(relative, document);
       this.overrideBuiltin(relative);
       return false;
@@ -832,7 +839,7 @@ export class KnowledgeIndex {
     const sameId = existingPath && existingPath !== relative ? this.docs.get(existingPath) : undefined;
     if (sameId) {
       if (readOnly && !sameId.readOnly) {
-        const document = this.buildStoredDocument(text, parsed, metadata, relative, resolvedRoot, readOnly, fileStat.mtimeMs, fileStat.size);
+        const document = this.buildStoredDocument(text, parsed, metadata, relative, resolvedRoot, readOnly, stamp);
         this.builtinDocsForRoot(resolvedRoot).set(relative, document);
         this.overrideBuiltin(sameId.path);
         return false;
@@ -843,7 +850,7 @@ export class KnowledgeIndex {
     if (sameId) this.overrideBuiltin(relative, sameId);
     if (samePath && samePath.root !== resolvedRoot) this.overrideBuiltin(relative, samePath);
     this.removeDocument(relative);
-    const document = this.buildStoredDocument(text, parsed, metadata, relative, resolvedRoot, readOnly, fileStat.mtimeMs, fileStat.size);
+    const document = this.buildStoredDocument(text, parsed, metadata, relative, resolvedRoot, readOnly, stamp);
     if (readOnly) this.builtinDocsForRoot(resolvedRoot).set(relative, document);
     this.addDocument(document);
     return true;
@@ -852,7 +859,7 @@ export class KnowledgeIndex {
   catalog(pathFilter?: (relativePath: string, knowledgeId: string) => boolean): KnowledgeCatalogEntry[] {
     return [...this.docs.values()]
       .filter((document) => pathFilter?.(document.path, document.knowledgeId) ?? true)
-      .map(({ chunks: _chunks, indexedChunks: _indexedChunks, content: _content, contentStartLine: _contentStartLine, root: _root, mtimeMs: _mtimeMs, size: _size, ...entry }) => entry)
+      .map(({ chunks: _chunks, indexedChunks: _indexedChunks, content: _content, contentStartLine: _contentStartLine, root: _root, stamp: _stamp, ...entry }) => entry)
       .sort((a, b) => a.knowledgeId.localeCompare(b.knowledgeId));
   }
 
@@ -860,7 +867,7 @@ export class KnowledgeIndex {
     const pathName = this.docsById.get(knowledgeId);
     const document = pathName ? this.docs.get(pathName) : undefined;
     if (!document) throw new Error(`KNOWLEDGE_NOT_FOUND:${knowledgeId}`);
-    const { chunks: _chunks, indexedChunks: _indexedChunks, contentStartLine: _contentStartLine, root: _root, mtimeMs: _mtimeMs, size: _size, ...publicDocument } = document;
+    const { chunks: _chunks, indexedChunks: _indexedChunks, contentStartLine: _contentStartLine, root: _root, stamp: _stamp, ...publicDocument } = document;
     return publicDocument;
   }
 

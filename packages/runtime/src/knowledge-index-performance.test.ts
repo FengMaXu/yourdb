@@ -125,6 +125,60 @@ describe("KnowledgeIndex stat diffing, built-in caching, inverted index, and O(S
     boundedReadSpies.boundTextByLinesCalls = 0;
   });
 
+  it.each(["loadFile", "reload"] as const)("refreshes a same-size edit with restored mtime via %s", async (method) => {
+    const root = await mkdtemp(join(tmpdir(), "knowledge-refresh-"));
+    try {
+      const file = join(root, "edit.md");
+      const stamp = new Date("2024-01-01T00:00:00Z");
+      const index = new KnowledgeIndex({ requireMetadata: true });
+      await writeFile(file, doc("edit", "oldkeyword"));
+      await utimes(file, stamp, stamp);
+      await index.loadDirectory(root);
+      await writeFile(file, doc("edit", "newkeyword"));
+      await utimes(file, stamp, stamp);
+      if (method === "loadFile") await index.loadFile(root, file);
+      else await index.reload();
+      expect(index.search("oldkeyword")).toHaveLength(0);
+      expect(index.search("newkeyword")).toHaveLength(1);
+      fsSpies.readFilePaths.length = 0;
+      await index.reload();
+      expect(fsSpies.readFilePaths).toHaveLength(0);
+      await index.loadFile(root, file);
+      expect(fsSpies.readFilePaths).toHaveLength(1);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("evicts a removed writable root, restores built-ins and detects recreation", async () => {
+    const base = await mkdtemp(join(tmpdir(), "knowledge-root-"));
+    const user = join(base, "user");
+    const builtin = join(base, "builtin");
+    try {
+      await mkdir(user);
+      await mkdir(builtin);
+      await writeFile(join(builtin, "rules.md"), doc("rules", "builtinword"));
+      await writeFile(join(user, "custom.md"), doc("rules", "customword"));
+      await writeFile(join(user, "broken.md"), "missing metadata");
+      const index = new KnowledgeIndex({ requireMetadata: true });
+      await index.loadDirectory(builtin, { readOnly: true });
+      await index.loadDirectory(user);
+      expect(index.search("customword")).toHaveLength(1);
+      expect(index.diagnostics()).toHaveLength(2);
+      await rm(user, { recursive: true });
+      await index.reload(user);
+      expect(index.search("customword")).toHaveLength(0);
+      expect(index.search("builtinword")).toHaveLength(1);
+      expect(index.diagnostics()).toEqual([]);
+      await mkdir(user);
+      await writeFile(join(user, "new.md"), doc("new", "recreatedword"));
+      await index.reload();
+      expect(index.search("recreatedword")).toHaveLength(1);
+    } finally {
+      await rm(base, { recursive: true, force: true });
+    }
+  });
+
   it("skips readFile on unchanged writable files and skips directory walks on readOnly roots during reload", async () => {
     const base = await mkdtemp(join(tmpdir(), "knowledge-stat-diff-"));
     const builtin = join(base, "builtin");
