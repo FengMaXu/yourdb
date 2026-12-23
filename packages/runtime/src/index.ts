@@ -23,6 +23,7 @@ export {
   type IsolatedPythonRunner,
 } from "./python-job.js";
 export { createDashboardSnapshotter, findBrowser, type DashboardSnapshotOptions } from "./channels/dashboard-snapshot.js";
+export { normalizeWorkspacePath, type NormalizedWorkspacePath } from "./workspace.js";
 
 export type {
   DataAgentCommand,

@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import { lstat, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { WorkspaceStore } from "./workspace.js";
+import { normalizeWorkspacePath, WorkspaceStore } from "./workspace.js";
 
 describe("WorkspaceStore", () => {
   it("rejects paths outside the workspace root", async () => {
@@ -141,6 +141,7 @@ describe("WorkspaceStore", () => {
       ".data-agent-private",
       "./.data-agent-private/audit-marker.txt",
       "sub/../.data-agent-private/audit-marker.txt",
+      "session-a\\..\\.data-agent-private\\audit-marker.txt",
       "session-a/.data-agent-private/session-marker.txt",
       "events.audit.log",
       "sub/../events.audit.log",
@@ -239,6 +240,47 @@ describe("WorkspaceStore", () => {
     } finally {
       await rm(root, { recursive: true, force: true });
       await rm(outside, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("normalizeWorkspacePath", () => {
+  it("normalizes legitimate root, session, and nested session paths", () => {
+    expect(normalizeWorkspacePath("chart.png")).toEqual({
+      normalizedPath: "chart.png",
+      segments: ["chart.png"],
+    });
+    expect(normalizeWorkspacePath("session-a/chart.png")).toEqual({
+      normalizedPath: "session-a/chart.png",
+      segments: ["session-a", "chart.png"],
+      sessionId: "session-a",
+    });
+    expect(normalizeWorkspacePath("session-a\\exports\\report.csv")).toEqual({
+      normalizedPath: "session-a/exports/report.csv",
+      segments: ["session-a", "exports", "report.csv"],
+      sessionId: "session-a",
+    });
+  });
+
+  it("rejects traversal segments, leading slashes, control characters, and invalid session IDs", () => {
+    for (const invalid of [
+      "",
+      ".",
+      "..",
+      "session-a/../session-b/audit-marker.txt",
+      "session-a\\..\\session-b\\audit-marker.txt",
+      "session-a/./owned.txt",
+      "/session-b/audit-marker.txt",
+      "\\session-b\\audit-marker.txt",
+      "C:/session-b/audit-marker.txt",
+      "session-a//owned.txt",
+      "session-a/",
+      "session-a/owned.txt\0",
+      "session-a/owned\n.txt",
+      ".data-agent-private/secret.txt",
+      "-bad-session/file.txt",
+    ]) {
+      expect(() => normalizeWorkspacePath(invalid), `expected rejection for ${JSON.stringify(invalid)}`).toThrow();
     }
   });
 });

@@ -7,6 +7,38 @@ import { boundTextByLines, type BoundedReadResult, type LineRange } from "./boun
 export interface WorkspaceArtifact { path: string; size: number; modifiedAt: number; kind: "file" }
 export type WorkspaceStreamProducer = (write: (chunk: string | Uint8Array) => Promise<void>) => Promise<void>;
 
+const SAFE_SESSION_SEGMENT = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+
+export interface NormalizedWorkspacePath {
+  readonly normalizedPath: string;
+  readonly segments: readonly string[];
+  readonly sessionId?: string;
+}
+
+/**
+ * Normalize and validate a workspace-relative file path before session
+ * authorization or file reads. Rejects traversal segments (`.` / `..`),
+ * leading slashes, Windows drive prefixes, empty segments, and control/null
+ * characters.
+ */
+export function normalizeWorkspacePath(rawPath: string): NormalizedWorkspacePath {
+  if (typeof rawPath !== "string" || rawPath.length === 0) throw new Error("INVALID_WORKSPACE_PATH");
+  if (/[\x00-\x1f\x7f]/.test(rawPath)) throw new Error("INVALID_WORKSPACE_PATH");
+  const unified = rawPath.replaceAll("\\", "/");
+  if (unified.startsWith("/") || /^[A-Za-z]:/.test(unified)) throw new Error("INVALID_WORKSPACE_PATH");
+  const segments = unified.split("/");
+  if (segments.length === 0 || segments.some((segment) => segment === "" || segment === "." || segment === "..")) {
+    throw new Error("INVALID_WORKSPACE_PATH");
+  }
+  const normalizedPath = segments.join("/");
+  if (segments.length >= 2) {
+    const sessionId = segments[0]!;
+    if (!SAFE_SESSION_SEGMENT.test(sessionId)) throw new Error("INVALID_WORKSPACE_SESSION");
+    return { normalizedPath, segments, sessionId };
+  }
+  return { normalizedPath, segments };
+}
+
 export class WorkspaceStore {
   readonly root: string;
   private readonly ownerUserId: string | undefined;
@@ -15,7 +47,7 @@ export class WorkspaceStore {
   assertAccess(context: { userId: string; sessionId?: string }): void { if (this.ownerUserId && context.userId !== this.ownerUserId) throw new Error("WORKSPACE_OWNER_MISMATCH"); if (this.ownerSessionId && context.sessionId !== this.ownerSessionId) throw new Error("WORKSPACE_SESSION_MISMATCH"); }
   /** Create an isolated direct-child workspace for one application session. */
   async scoped(sessionId: string): Promise<WorkspaceStore> {
-    if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(sessionId) || sessionId === "." || sessionId === "..") throw new Error("INVALID_WORKSPACE_SESSION");
+    if (!SAFE_SESSION_SEGMENT.test(sessionId) || sessionId === "." || sessionId === "..") throw new Error("INVALID_WORKSPACE_SESSION");
     const target = this.resolve(sessionId);
     await mkdir(target, { recursive: true });
     const info = await lstat(target);
@@ -37,14 +69,14 @@ export class WorkspaceStore {
   }
   private isPrivateRelativePath(relative: string): boolean {
     if (!relative) return false;
-    return relative.split(path.sep).includes(".data-agent-private") || relative.endsWith(".audit.log");
+    return relative.split(/[\\/]/).includes(".data-agent-private") || relative.endsWith(".audit.log");
   }
   private assertPublicTarget(root: string, target: string): void {
     const relative = path.relative(root, target);
     if (this.isPrivateRelativePath(relative)) throw new Error("PRIVATE_WORKSPACE_PATH");
   }
   private assertPublicPath(relativePath: string): void {
-    const resolved = this.resolve(relativePath);
+    const resolved = this.resolve(relativePath.replaceAll("\\", "/"));
     this.assertPublicTarget(this.root, resolved);
   }
   async list(): Promise<string[]> {
@@ -102,7 +134,7 @@ export class WorkspaceStore {
       // closed so stripping one segment cannot address another Session.
       const sessionId = parts[0];
       const fileName = parts[1];
-      if (parts.length !== 2 || !sessionId || !fileName || !/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(sessionId)) throw error;
+      if (normalized.startsWith("/") || parts.length !== 2 || !sessionId || !fileName || fileName === "." || fileName === ".." || !SAFE_SESSION_SEGMENT.test(sessionId)) throw error;
       return this.readBytes(fileName);
     }
   }
