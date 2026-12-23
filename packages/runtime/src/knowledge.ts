@@ -3,6 +3,7 @@ import { lstat, readFile, readdir, realpath, stat } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { boundTextByLines, truncateUtf8 } from "./bounded-read.js";
+import { normalizeKnowledgeLookupPath } from "./knowledge-path.js";
 import { unquoted } from "./primitives.js";
 
 export const DEFAULT_KNOWLEDGE_RESULTS = 5;
@@ -701,7 +702,8 @@ export class KnowledgeIndex {
 
   /** True when a read-only root ships this path, whether or not a user copy overrides it. */
   isBuiltinPath(relativePath: string): boolean {
-    const normalized = relativePath.replaceAll("\\", "/").replace(/^\.\//, "");
+    const normalized = normalizeKnowledgeLookupPath(relativePath);
+    if (!normalized) return false;
     return [...this.builtinPathsByRoot.values()].some((paths) => paths.has(normalized));
   }
 

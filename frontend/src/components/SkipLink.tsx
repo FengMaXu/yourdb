@@ -3,6 +3,15 @@ import { cn } from '@/lib/utils';
 
 /** "Skip to content": off screen until it takes keyboard focus. */
 export function SkipLink({ href, className, children }: { href: string; className?: string; children: React.ReactNode }) {
+    const handleClick = (event: React.MouseEvent<HTMLAnchorElement>) => {
+        if (!href.startsWith('#')) return;
+        const target = document.getElementById(href.slice(1));
+        if (!target) return;
+        event.preventDefault();
+        target.focus();
+        target.scrollIntoView?.({ block: 'start' });
+    };
+
     return (
         <a
             className={cn(
@@ -10,6 +19,7 @@ export function SkipLink({ href, className, children }: { href: string; classNam
                 className,
             )}
             href={href}
+            onClick={handleClick}
         >
             {children}
         </a>

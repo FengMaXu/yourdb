@@ -10,11 +10,21 @@ export interface AgentMessageLike {
     statusNotice?: string;
 }
 
-const IMMEDIATE_FEEDBACK_TEXT = '收到，我正在分析请求并检索可用工具…';
+/**
+ * Known backend runtime status prefixes that are stripped before rendering so
+ * they never leak to the UI. Keep them in an annotated protocol list rather
+ * than UI copy.
+ */
+const RUNTIME_IMMEDIATE_FEEDBACK_PREFIXES = [
+    // eslint-disable-next-line no-restricted-syntax -- Backend runtime protocol prefix stripped before display, never rendered to UI.
+    '收到，我正在分析请求并检索可用工具…',
+] as const;
 
 export const visibleAgentContent = (message: AgentMessageLike) => {
-    const normalizedContent = message.content.trimStart().startsWith(IMMEDIATE_FEEDBACK_TEXT)
-        ? message.content.trimStart().slice(IMMEDIATE_FEEDBACK_TEXT.length).trimStart()
+    const trimmed = message.content.trimStart();
+    const matchedPrefix = RUNTIME_IMMEDIATE_FEEDBACK_PREFIXES.find((prefix) => trimmed.startsWith(prefix));
+    const normalizedContent = matchedPrefix
+        ? trimmed.slice(matchedPrefix.length).trimStart()
         : message.content;
     return normalizedContent || message.transientContent;
 };

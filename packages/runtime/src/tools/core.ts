@@ -11,7 +11,7 @@ import { ChartDataResolver, describeSource } from "../facets/chart-data.js";
 import { MAX_DERIVED_ROWS, type DerivedDatasets, type DerivedInput } from "../facets/derived-datasets.js";
 import { DEFAULT_KNOWLEDGE_RESULTS, formatKnowledgeSearchResults, MAX_KNOWLEDGE_RESULTS, type KnowledgeIndex } from "../knowledge.js";
 import { KnowledgeWriter } from "../knowledge-write.js";
-import { runPythonJob } from "../python-job.js";
+import { runPythonJob, type IsolatedPythonRunner } from "../python-job.js";
 import type { WorkspaceStore } from "../workspace.js";
 import { CHART_WIDGET_CONTRACT_VERSION, validateWidgetSpec, widgetText, type WidgetPayload } from "../widget.js";
 import { trustedContext, type DataAgentToolContext } from "./answering.js";
@@ -75,6 +75,9 @@ export interface CoreToolOptions {
   readonly knowledge?: KnowledgeIndex;
   readonly knowledgeRoot?: string;
   readonly pythonExecutable?: string | (() => string | undefined);
+  readonly isolatedPythonRunner?: IsolatedPythonRunner;
+  /** When true (Web Host), run_python is only registered and permitted if isolatedPythonRunner is configured. */
+  readonly requireIsolatedPython?: boolean;
   readonly skills?: readonly { readonly name: string; readonly description: string; readonly content: string }[];
   readonly enableWidgets?: boolean;
   readonly clarifications?: Pick<ClarificationDialogs, "ask">;
@@ -227,7 +230,7 @@ export function createCoreAgentToolDefinitions(options: CoreToolOptions): readon
     }
   }
 
-  if (options.pythonExecutable) {
+  if (options.pythonExecutable && (!options.requireIsolatedPython || options.isolatedPythonRunner)) {
     definitions.push(defineDataAgentTool({
       name: "run_python",
       label: "run_python",
@@ -243,6 +246,9 @@ export function createCoreAgentToolDefinitions(options: CoreToolOptions): readon
         }, { additionalProperties: false })),
       }, { additionalProperties: false }),
       async execute(_toolCallId, input, _onUpdate, toolContext, invocation, context) {
+        if (options.requireIsolatedPython && !options.isolatedPythonRunner) {
+          throw new Error("PYTHON_ISOLATION_REQUIRED: Python execution on Web Host requires an isolated runner");
+        }
         const executable = executableOf(options.pythonExecutable);
         if (!executable) throw new Error("PYTHON_RUNTIME_NOT_AVAILABLE");
         const value = input as { code: string; description?: string; derive?: { inputs: string[]; outputs: { name: string; path: string }[] } };
@@ -263,7 +269,13 @@ export function createCoreAgentToolDefinitions(options: CoreToolOptions): readon
           // Outputs are written here by the job; the folder exists so scripts need not create it.
           await mkdir(path.join(options.workspace.root, "derived"), { recursive: true });
         }
-        const job = await runPythonJob(value.code, { workspace: options.workspace.root, executable, timeoutMs: 120_000, ...(context.abortSignal ? { signal: context.abortSignal } : {}) });
+        const job = await runPythonJob(value.code, {
+          workspace: options.workspace.root,
+          executable,
+          timeoutMs: 120_000,
+          ...(options.isolatedPythonRunner ? { isolatedRunner: options.isolatedPythonRunner } : {}),
+          ...(context.abortSignal ? { signal: context.abortSignal } : {}),
+        });
         const output = job.stdout || job.stderr || "(no output)";
         if (!derive || job.status !== "success") return textResult(output, { status: job.status, jobId: job.jobId, artifacts: job.artifacts, sessionId: toolContext?.sessionId });
         const derived = [];

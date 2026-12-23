@@ -1,12 +1,16 @@
-import React, { useState } from 'react';
-import { Check, ChevronRight, ExternalLink, Plus, PlugZap, Server, Terminal } from 'lucide-react';
+import React, { useId, useState } from 'react';
+import { Check, ChevronRight, Code, ExternalLink, Plus, PlugZap, Server, Terminal, Trash2 } from 'lucide-react';
 import type { MCPPreset, MCPPresetField, MCPServerConfig } from '../../api/client';
+import { Button } from '@/components/ui/button';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
+import { FormField } from '@/components/ui/form-field';
 import { Input } from '@/components/ui/input';
+import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { Switch } from '@/components/ui/switch';
-import { Textarea } from '@/components/ui/textarea';
 import { cn } from '@/lib/utils';
-import { MCP_CODE, MCP_INPUT, McpBadge, McpButton, McpDot, McpIconTile, McpStatus, REDUCED_MOTION } from './parts';
+import { MCP_CODE, McpBadge, McpDot, McpIconTile, McpStatus, REDUCED_MOTION } from './parts';
+
+export type McpFieldErrors = Partial<Record<'args_input' | 'env_input' | 'headers_input', string>>;
 
 export interface McpStatusMeta {
     label: string;
@@ -30,6 +34,9 @@ interface McpSettingsProps {
     saving: boolean;
     testing: boolean;
     testResult: { success: boolean; message: string } | null;
+    fieldErrors?: McpFieldErrors;
+    allowCustomStdio?: boolean;
+    allowedStdioCommands?: string[];
     t: (key: string) => string;
 }
 
@@ -69,7 +76,7 @@ const McpSettings: React.FC<McpSettingsProps> = (props) => {
     const server = selected === null ? undefined : servers[selected];
     return (
         // overflow-clip, not hidden: the footer below must stick to the page's scroller.
-        <div className={cn('grid min-h-0 flex-1 grid-cols-1 overflow-clip rounded-2xl border border-border bg-white min-[761px]:grid-cols-[232px_minmax(0,1fr)]', REDUCED_MOTION)}>
+        <div className={cn('grid min-h-0 flex-1 grid-cols-1 overflow-clip rounded-xl border border-border bg-white min-[761px]:grid-cols-[232px_minmax(0,1fr)]', REDUCED_MOTION)}>
             <aside className="flex min-h-0 flex-col gap-0.5 overflow-y-auto border-b border-border bg-paper px-2.5 py-3 min-[761px]:border-r min-[761px]:border-b-0" aria-label={t('plugins.listTitle')}>
                 <div className="flex items-center justify-between pt-0.5 pr-1 pb-2 pl-2 text-xs font-semibold text-muted-foreground">
                     <span>{t('plugins.listTitle')}</span>
@@ -122,7 +129,7 @@ const McpSettings: React.FC<McpSettingsProps> = (props) => {
     );
 };
 
-const Editor: React.FC<McpSettingsProps & { server: MCPServerConfig; index: number }> = ({ server, index, statusOf, onField, onRemove, onSave, onTest, saving, testing, testResult, t, onPresetValue }) => {
+const Editor: React.FC<McpSettingsProps & { server: MCPServerConfig; index: number }> = ({ server, index, statusOf, onField, onRemove, onSave, onTest, saving, testing, testResult, fieldErrors, allowCustomStdio = true, allowedStdioCommands, t, onPresetValue }) => {
     const status = statusOf(server);
     const Icon = server.preset ? PlugZap : server.transport === 'stdio' ? Terminal : Server;
     const switchId = `mcp-enabled-${index}`;
@@ -142,7 +149,6 @@ const Editor: React.FC<McpSettingsProps & { server: MCPServerConfig; index: numb
                         id={switchId}
                         checked={server.enabled}
                         onCheckedChange={(checked) => onField(index, 'enabled', checked)}
-                        className="data-[size=default]:h-5 data-[size=default]:w-9 data-checked:bg-brand data-unchecked:bg-border-strong hover:data-unchecked:bg-border-strong focus-visible:border-transparent focus-visible:ring-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
                     />
                     <label htmlFor={switchId} className="cursor-pointer text-[0.85rem] text-foreground select-none">{t('plugins.enableServer')}</label>
                 </div>
@@ -151,7 +157,7 @@ const Editor: React.FC<McpSettingsProps & { server: MCPServerConfig; index: numb
             <div className="flex flex-1 animate-rise-sm flex-col gap-7 overflow-y-auto px-4 pt-6 pb-8 [animation-duration:320ms] min-[761px]:px-7 [&>*]:max-w-[680px]">
                 {server.preset
                     ? <PresetForm preset={server.preset} server={server} index={index} onPresetValue={onPresetValue} t={t} />
-                    : <CustomForm server={server} index={index} onField={onField} onRemove={onRemove} t={t} />}
+                    : <CustomForm key={index} server={server} index={index} onField={onField} onRemove={onRemove} fieldErrors={fieldErrors} allowCustomStdio={allowCustomStdio} allowedStdioCommands={allowedStdioCommands} t={t} />}
             </div>
 
             <footer className="mt-auto flex flex-wrap items-center gap-2.5 border-t border-border bg-paper px-4 py-3.5 min-[761px]:flex-nowrap min-[761px]:px-7">
@@ -163,8 +169,8 @@ const Editor: React.FC<McpSettingsProps & { server: MCPServerConfig; index: numb
                         </span>
                     )}
                 </div>
-                <McpButton onClick={onTest} disabled={testing} busy={testing}>{t('plugins.test')}</McpButton>
-                <McpButton primary onClick={onSave} disabled={saving} busy={saving}>{t('plugins.saveConfig')}</McpButton>
+                <Button type="button" variant="outline" onClick={onTest} disabled={testing} busy={testing}>{t('plugins.test')}</Button>
+                <Button type="button" onClick={onSave} disabled={saving} busy={saving}>{t('plugins.saveConfig')}</Button>
             </footer>
         </>
     );
@@ -183,42 +189,49 @@ const TextField: React.FC<{ presetId: string; field: MCPPresetField; server: MCP
     const id = `mcp-preset-${presetId}-${field.key}`;
     const secret = field.kind === 'secret';
     const value = secret ? (server.field_inputs?.[field.key] ?? '') : String(server.field_values?.[field.key] ?? '');
+    const labelAside = (
+        <>
+            {secret && field.configured && <Configured>{t('plugins.secretConfigured')}</Configured>}
+            {field.link && (
+                <a
+                    className={cn('group/link ml-auto inline-flex items-center gap-1 rounded-sm text-[0.8rem] font-medium whitespace-nowrap text-brand no-underline hover:underline hover:underline-offset-[3px] focus-visible:outline-offset-2', BRAND_FOCUS)}
+                    href={field.link.url}
+                    target="_blank"
+                    rel="noreferrer"
+                >
+                    {field.link.label}<ExternalLink className="size-3 transition-transform group-hover/link:translate-x-px group-hover/link:-translate-y-px" aria-hidden="true" />
+                </a>
+            )}
+        </>
+    );
     return (
-        <div className={FIELD}>
-            <div className={FIELD_HEAD}>
-                <label htmlFor={id} className="cursor-pointer whitespace-nowrap">{field.label}{field.required && <Required />}</label>
-                {secret && field.configured && <Configured>{t('plugins.secretConfigured')}</Configured>}
-                {field.link && (
-                    <a
-                        className={cn('group/link ml-auto inline-flex items-center gap-1 rounded-sm text-[0.8rem] font-medium whitespace-nowrap text-brand no-underline hover:underline hover:underline-offset-[3px] focus-visible:outline-offset-2', BRAND_FOCUS)}
-                        href={field.link.url}
-                        target="_blank"
-                        rel="noreferrer"
-                    >
-                        {field.link.label}<ExternalLink className="size-3 transition-transform group-hover/link:translate-x-px group-hover/link:-translate-y-px" aria-hidden="true" />
-                    </a>
-                )}
-            </div>
-            <Input
-                id={id}
-                className={MCP_INPUT}
-                type={secret ? 'password' : 'text'}
-                autoComplete="off"
-                spellCheck={false}
-                value={value}
-                onChange={(e) => onPresetValue(index, field.key, e.target.value, secret)}
-                placeholder={secret && field.configured ? t('plugins.secretKeep') : (field.placeholder || '')}
-            />
-            {field.help && <p className={HELP}>{field.help}</p>}
-        </div>
+        <FormField
+            id={id}
+            label={field.label}
+            labelAside={labelAside}
+            required={field.required}
+            help={field.help}
+            type={secret ? 'password' : 'text'}
+            autoComplete="off"
+            spellCheck={false}
+            value={value}
+            onChange={(e) => onPresetValue(index, field.key, e.target.value, secret)}
+            placeholder={secret && field.configured ? t('plugins.secretKeep') : (field.placeholder || '')}
+        />
     );
 };
 
 const ChoiceField: React.FC<{ field: MCPPresetField; server: MCPServerConfig; index: number; onPresetValue: McpSettingsProps['onPresetValue'] }> = ({ field, server, index, onPresetValue }) => {
+    const generatedId = useId();
+    const helpId = field.help ? `${generatedId}-help` : undefined;
     const saved = server.field_values?.[field.key];
     const chosen = Array.isArray(saved) ? saved : (field.defaultValue || []);
     return (
-        <fieldset className={FIELD}>
+        <fieldset
+            className={FIELD}
+            aria-required={field.required ? 'true' : undefined}
+            aria-describedby={helpId}
+        >
             <legend className={cn(FIELD_HEAD, 'mb-2')}>
                 <span>{field.label}{field.required && <Required />}</span>
                 {field.choices && <span className="ml-auto text-xs font-medium text-muted-foreground tabular-nums">{field.choices.filter((choice) => chosen.includes(choice.value)).length} / {field.choices.length}</span>}
@@ -232,7 +245,7 @@ const ChoiceField: React.FC<{ field: MCPPresetField; server: MCPServerConfig; in
                             data-checked={on ? 'true' : undefined}
                             className={cn(
                                 'group/choice relative flex cursor-pointer items-start gap-2.5 rounded-lg border border-input bg-white p-3 transition-[border-color,background-color,box-shadow,transform] hover:border-border-strong hover:bg-paper active:scale-[0.985]',
-                                'data-[checked=true]:border-brand/50 data-[checked=true]:bg-brand-soft data-[checked=true]:shadow-[inset_0_0_0_0.5px_rgba(194,65,12,0.5)]',
+                                'data-[checked=true]:border-brand/50 data-[checked=true]:bg-brand-soft data-[checked=true]:ring-1 data-[checked=true]:ring-brand/50',
                             )}
                         >
                             <input
@@ -242,7 +255,7 @@ const ChoiceField: React.FC<{ field: MCPPresetField; server: MCPServerConfig; in
                                 onChange={(e) => onPresetValue(index, field.key, e.target.checked ? [...chosen, choice.value] : chosen.filter((value) => value !== choice.value), false)}
                             />
                             <span
-                                className="mt-px grid size-4 flex-none place-items-center rounded-[5px] border-[1.5px] border-border-strong bg-white text-transparent transition-colors peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-brand group-data-[checked=true]/choice:animate-pop group-data-[checked=true]/choice:border-brand group-data-[checked=true]/choice:bg-brand group-data-[checked=true]/choice:text-white"
+                                className="mt-px grid size-4 flex-none place-items-center rounded-sm border-[1.5px] border-border-strong bg-white text-transparent transition-colors peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-brand group-data-[checked=true]/choice:animate-pop group-data-[checked=true]/choice:border-brand group-data-[checked=true]/choice:bg-brand group-data-[checked=true]/choice:text-white"
                                 aria-hidden="true"
                             >
                                 <Check className="size-[11px]" />
@@ -255,90 +268,356 @@ const ChoiceField: React.FC<{ field: MCPPresetField; server: MCPServerConfig; in
                     );
                 })}
             </div>
-            {field.help && <p className={cn(HELP, 'mt-2')}>{field.help}</p>}
+            {field.help && <p id={helpId} className={cn(HELP, 'mt-2')}>{field.help}</p>}
         </fieldset>
     );
 };
 
-const CustomForm: React.FC<{ server: MCPServerConfig; index: number; onField: McpSettingsProps['onField']; onRemove: McpSettingsProps['onRemove']; t: McpSettingsProps['t'] }> = ({ server, index, onField, onRemove, t }) => {
+interface ArgRow {
+    value: string;
+    isPlaceholder: boolean;
+}
+
+interface KeyValueRow {
+    key: string;
+    value: string;
+}
+
+function parseArgsRows(server: MCPServerConfig): { ok: true; rows: ArgRow[] } | { ok: false } {
+    if (server.args_input?.trim()) {
+        try {
+            const parsed = JSON.parse(server.args_input);
+            if (!Array.isArray(parsed) || parsed.some((item) => typeof item !== 'string')) return { ok: false };
+            return { ok: true, rows: parsed.map((value) => ({ value, isPlaceholder: false })) };
+        } catch {
+            return { ok: false };
+        }
+    }
+    return { ok: true, rows: (server.args || []).map((value) => ({ value, isPlaceholder: false })) };
+}
+
+function serializeArgsRows(rows: ArgRow[]): string {
+    return JSON.stringify(rows.filter((row) => !row.isPlaceholder).map((row) => row.value));
+}
+
+function parseKeyValueRows(raw?: string): { ok: true; rows: KeyValueRow[] } | { ok: false } {
+    if (!raw?.trim()) return { ok: true, rows: [] };
+    try {
+        const parsed = JSON.parse(raw);
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return { ok: false };
+        return {
+            ok: true,
+            rows: Object.entries(parsed as Record<string, unknown>).map(([key, value]) => ({
+                key,
+                value: typeof value === 'string' ? value : String(value ?? ''),
+            })),
+        };
+    } catch {
+        return { ok: false };
+    }
+}
+
+function serializeKeyValueRows(rows: KeyValueRow[]): string {
+    const entries = rows.filter((row) => row.key.trim().length > 0);
+    if (entries.length === 0) return '';
+    const record: Record<string, string> = {};
+    for (const row of entries) {
+        record[row.key.trim()] = row.value;
+    }
+    return JSON.stringify(record, null, 2);
+}
+
+const CustomForm: React.FC<{ server: MCPServerConfig; index: number; onField: McpSettingsProps['onField']; onRemove: McpSettingsProps['onRemove']; fieldErrors?: McpFieldErrors; allowCustomStdio: boolean; allowedStdioCommands?: string[]; t: McpSettingsProps['t'] }> = ({ server, index, onField, onRemove, fieldErrors, allowCustomStdio, allowedStdioCommands, t }) => {
     const [advancedOpen, setAdvancedOpen] = useState(false);
+    const [rawJsonMode, setRawJsonMode] = useState(() => (
+        !parseArgsRows(server).ok
+        || !parseKeyValueRows(server.env_input).ok
+        || !parseKeyValueRows(server.headers_input).ok
+    ));
+    const [rawJsonError, setRawJsonError] = useState<string | null>(null);
+    const [argRows, setArgRows] = useState<ArgRow[]>(() => {
+        const parsed = parseArgsRows(server);
+        return parsed.ok ? parsed.rows : [];
+    });
+    const [envRows, setEnvRows] = useState<KeyValueRow[]>(() => {
+        const parsed = parseKeyValueRows(server.env_input);
+        return parsed.ok ? parsed.rows : [];
+    });
+    const [headerRows, setHeaderRows] = useState<KeyValueRow[]>(() => {
+        const parsed = parseKeyValueRows(server.headers_input);
+        return parsed.ok ? parsed.rows : [];
+    });
+
     const stdio = server.transport === 'stdio';
-    const text = (id: string, label: string, field: keyof MCPServerConfig, placeholder: string, required = false) => (
-        <div className={FIELD}>
-            <div className={FIELD_HEAD}><label htmlFor={id} className="cursor-pointer whitespace-nowrap">{label}{required && <Required />}</label></div>
-            <Input id={id} className={MCP_INPUT} value={String(server[field] ?? '')} onChange={(e) => onField(index, field, e.target.value)} placeholder={placeholder} spellCheck={false} />
-        </div>
+    const stdioBlocked = stdio && !allowCustomStdio;
+    const transportValue: MCPServerConfig['transport'] =
+        server.transport === 'streamable-http' ? 'http' : server.transport;
+
+    const syncArgs = (nextRows: ArgRow[]) => {
+        setArgRows(nextRows);
+        onField(index, 'args_input', serializeArgsRows(nextRows));
+    };
+
+    const syncKeyValues = (field: 'env_input' | 'headers_input', nextRows: KeyValueRow[]) => {
+        if (field === 'env_input') setEnvRows(nextRows);
+        else setHeaderRows(nextRows);
+        onField(index, field, serializeKeyValueRows(nextRows));
+    };
+
+    const handleToggleRawJson = () => {
+        if (!rawJsonMode) {
+            setRawJsonError(null);
+            setRawJsonMode(true);
+            return;
+        }
+        const parsedArgs = parseArgsRows(server);
+        const parsedEnv = parseKeyValueRows(server.env_input);
+        const parsedHeaders = parseKeyValueRows(server.headers_input);
+        if (!parsedArgs.ok || !parsedEnv.ok || !parsedHeaders.ok) {
+            setRawJsonError(t('plugins.rawJsonSwitchError'));
+            return;
+        }
+        setArgRows(parsedArgs.rows);
+        setEnvRows(parsedEnv.rows);
+        setHeaderRows(parsedHeaders.rows);
+        setRawJsonError(null);
+        setRawJsonMode(false);
+    };
+
+    const text = (id: string, label: string, field: keyof MCPServerConfig, placeholder: string, required = false, help?: string) => (
+        <FormField
+            id={id}
+            label={label}
+            required={required}
+            help={help}
+            value={String(server[field] ?? '')}
+            onChange={(e) => onField(index, field, e.target.value)}
+            placeholder={placeholder}
+            spellCheck={false}
+        />
     );
-    const mapping = (id: string, label: string, field: 'env_input' | 'headers_input', summary: MCPServerConfig['env'], placeholder: string) => (
-        <div className={FIELD}>
-            <div className={FIELD_HEAD}>
-                <label htmlFor={id} className="cursor-pointer whitespace-nowrap">{label}</label>
-                {summary?.configured && <Configured>{t('plugins.configured').replace('{count}', String(summary.count))}</Configured>}
-            </div>
-            <Textarea
+
+    const mapping = (
+        id: string,
+        label: string,
+        field: 'env_input' | 'headers_input',
+        rows: KeyValueRow[],
+        summary: MCPServerConfig['env'],
+        placeholder: string,
+        addLabel: string,
+    ) => (
+        rawJsonMode ? (
+            <FormField
                 id={id}
-                className={cn(MCP_INPUT, MCP_CODE, 'h-auto min-h-[76px] resize-y py-2.5 leading-[1.55]')}
+                label={label}
+                multiline
+                labelAside={summary?.configured ? <Configured>{t('plugins.configured').replace('{count}', String(summary.count))}</Configured> : undefined}
+                error={fieldErrors?.[field]}
+                controlClassName={cn(MCP_CODE, 'h-auto min-h-[76px] resize-y py-2.5 leading-[1.55]')}
                 rows={3}
                 value={server[field] ?? ''}
-                onChange={(e) => onField(index, field, e.target.value)}
+                onChange={(e) => { setRawJsonError(null); onField(index, field, e.target.value); }}
                 placeholder={placeholder}
                 spellCheck={false}
             />
-        </div>
+        ) : (
+            <div className={FIELD}>
+                <div className={FIELD_HEAD}>
+                    <span className="whitespace-nowrap">{label}</span>
+                    {summary?.configured && <Configured>{t('plugins.configured').replace('{count}', String(summary.count))}</Configured>}
+                </div>
+                <div className="flex flex-col gap-2">
+                    {rows.length === 0 ? (
+                        <p className={HELP}>{t('plugins.noKeyValues')}</p>
+                    ) : (
+                        rows.map((row, rowIndex) => (
+                            <div key={rowIndex} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)_auto] items-center gap-2">
+                                <Input
+                                    aria-label={`${label} ${t('plugins.keyPlaceholder')} ${rowIndex + 1}`}
+                                    className={MCP_CODE}
+                                    value={row.key}
+                                    onChange={(e) => {
+                                        const next = rows.map((item, i) => i === rowIndex ? { ...item, key: e.target.value } : item);
+                                        syncKeyValues(field, next);
+                                    }}
+                                    placeholder={t('plugins.keyPlaceholder')}
+                                    spellCheck={false}
+                                />
+                                <Input
+                                    aria-label={`${label} ${t('plugins.valuePlaceholder')} ${rowIndex + 1}`}
+                                    className={MCP_CODE}
+                                    value={row.value}
+                                    onChange={(e) => {
+                                        const next = rows.map((item, i) => i === rowIndex ? { ...item, value: e.target.value } : item);
+                                        syncKeyValues(field, next);
+                                    }}
+                                    placeholder={t('plugins.valuePlaceholder')}
+                                    spellCheck={false}
+                                />
+                                <button
+                                    type="button"
+                                    aria-label={t('plugins.removeRow')}
+                                    onClick={() => syncKeyValues(field, rows.filter((_, i) => i !== rowIndex))}
+                                    className={cn('inline-grid size-9 place-items-center rounded-md border border-border bg-paper text-muted-foreground transition-colors hover:border-border-strong hover:bg-hover hover:text-destructive', BRAND_FOCUS)}
+                                >
+                                    <Trash2 className="size-3.5" aria-hidden="true" />
+                                </button>
+                            </div>
+                        ))
+                    )}
+                    <button
+                        type="button"
+                        onClick={() => syncKeyValues(field, [...rows, { key: '', value: '' }])}
+                        className={cn('inline-flex w-fit cursor-pointer items-center gap-1.5 rounded-lg border border-border bg-paper px-2.5 py-1.5 text-[0.78rem] font-medium text-body transition-colors hover:border-border-strong hover:bg-hover hover:text-foreground', BRAND_FOCUS)}
+                    >
+                        <Plus className="size-3.5" aria-hidden="true" />
+                        <span>{addLabel}</span>
+                    </button>
+                </div>
+            </div>
+        )
     );
+
     return (
         <>
             <div className={GROUP}>
                 {text('mcp-server-name', t('plugins.name'), 'name', 'my-server', true)}
                 <div className={FIELD}>
                     <div className={FIELD_HEAD}><span id="mcp-transport-label">{t('plugins.transport')}</span></div>
-                    <div className="grid grid-cols-3 gap-1 rounded-xl bg-muted p-1" role="radiogroup" aria-labelledby="mcp-transport-label">
-                        {TRANSPORTS.map((option) => (
-                            <button
-                                key={option.value}
-                                type="button"
-                                role="radio"
-                                aria-checked={server.transport === option.value || (option.value === 'http' && server.transport === 'streamable-http')}
-                                className={cn(
-                                    'grid gap-0.5 rounded-md p-2 text-center transition-[background-color,box-shadow] focus-visible:outline-offset-1',
-                                    'not-aria-checked:hover:bg-white/55 aria-checked:bg-white aria-checked:shadow-[0_1px_2px_rgba(28,25,23,0.08),0_0_0_1px_var(--border)]',
-                                    BRAND_FOCUS,
-                                )}
-                                onClick={() => onField(index, 'transport', option.value)}
-                            >
-                                <span className="text-[0.85rem] font-semibold text-foreground">{option.labelKey}</span>
-                                <small className="text-[0.72rem] text-muted-foreground">{t(option.captionKey)}</small>
-                            </button>
-                        ))}
-                    </div>
+                    <RadioGroup
+                        aria-labelledby="mcp-transport-label"
+                        value={transportValue}
+                        onValueChange={(value) => {
+                            const nextTransport = value as MCPServerConfig['transport'];
+                            if (nextTransport === 'stdio' && !allowCustomStdio) return;
+                            onField(index, 'transport', nextTransport);
+                        }}
+                        className="grid grid-cols-3 gap-1 rounded-xl bg-muted p-1"
+                    >
+                        {TRANSPORTS.map((option) => {
+                            const disabled = option.value === 'stdio' && !allowCustomStdio;
+                            return (
+                                <RadioGroupItem
+                                    key={option.value}
+                                    value={option.value}
+                                    disabled={disabled}
+                                    className={cn(
+                                        'grid gap-0.5 rounded-md p-2 text-center transition-[background-color,box-shadow] focus-visible:ring-0 focus-visible:outline-offset-1',
+                                        'not-aria-checked:enabled:hover:bg-white/55 aria-checked:bg-white aria-checked:shadow-[0_1px_2px_rgba(28,25,23,0.08),0_0_0_1px_var(--border)]',
+                                        'disabled:cursor-not-allowed disabled:opacity-50',
+                                        BRAND_FOCUS,
+                                    )}
+                                >
+                                    <span className="text-[0.85rem] font-semibold text-foreground">{option.labelKey}</span>
+                                    <small className="text-[0.72rem] text-muted-foreground">{t(option.captionKey)}</small>
+                                </RadioGroupItem>
+                            );
+                        })}
+                    </RadioGroup>
+                    {stdioBlocked && (
+                        <div role="alert" className="rounded-lg border border-destructive/30 bg-destructive-soft px-3 py-2 text-[0.8rem] leading-relaxed text-destructive">
+                            {t('plugins.stdioDisabledByPolicy')}
+                        </div>
+                    )}
+                    <p className={HELP}>{t('plugins.transportHelp')}</p>
                 </div>
             </div>
 
             <div className={GROUP}>
-                <h5 className="m-0 text-xs font-semibold text-muted-foreground">{t('plugins.sectionConnection')}</h5>
+                <div className="flex items-center justify-between gap-2">
+                    <h5 className="m-0 text-xs font-semibold text-muted-foreground">{t('plugins.sectionConnection')}</h5>
+                    <button
+                        type="button"
+                        role="switch"
+                        aria-checked={rawJsonMode}
+                        onClick={handleToggleRawJson}
+                        className={cn(
+                            'inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[0.74rem] font-medium transition-colors',
+                            rawJsonMode
+                                ? 'border-brand/40 bg-brand-soft text-brand'
+                                : 'border-border bg-paper text-muted-foreground hover:border-border-strong hover:text-foreground',
+                            BRAND_FOCUS,
+                        )}
+                    >
+                        <Code className="size-3" aria-hidden="true" />
+                        <span>{t('plugins.rawJson')}</span>
+                    </button>
+                </div>
+                {rawJsonError && (
+                    <p role="alert" className="m-0 text-[0.78rem] text-destructive">{rawJsonError}</p>
+                )}
                 {stdio ? (
                     <>
                         <div className={ROW}>
                             {text('mcp-server-command', t('plugins.command'), 'command', 'npx / python')}
                             {text('mcp-server-script', t('plugins.scriptArgs'), 'script', 'server.py')}
                         </div>
-                        <div className={FIELD}>
-                            <div className={FIELD_HEAD}><label htmlFor="mcp-server-args" className="cursor-pointer whitespace-nowrap">{t('plugins.arguments')}</label></div>
-                            <Input
+                        {allowCustomStdio && allowedStdioCommands && allowedStdioCommands.length > 0 && (
+                            <p className={HELP}>
+                                {t('plugins.stdioAllowedCommandsHint').replace('{commands}', allowedStdioCommands.join(', '))}
+                            </p>
+                        )}
+                        {rawJsonMode ? (
+                            <FormField
                                 id="mcp-server-args"
-                                className={cn(MCP_INPUT, MCP_CODE)}
+                                label={t('plugins.arguments')}
+                                error={fieldErrors?.args_input}
+                                controlClassName={MCP_CODE}
                                 value={server.args_input ?? JSON.stringify(server.args || [])}
-                                onChange={(e) => onField(index, 'args_input', e.target.value)}
+                                onChange={(e) => { setRawJsonError(null); onField(index, 'args_input', e.target.value); }}
                                 placeholder='["-y", "some-mcp-server"]'
                                 spellCheck={false}
                             />
-                        </div>
-                        {mapping('mcp-server-env', t('plugins.environment'), 'env_input', server.env, '{"API_KEY": "..."}')}
+                        ) : (
+                            <div className={FIELD}>
+                                <div className={FIELD_HEAD}>
+                                    <span className="whitespace-nowrap">{t('plugins.arguments')}</span>
+                                </div>
+                                <div className="flex flex-col gap-2">
+                                    {argRows.length === 0 ? (
+                                        <p className={HELP}>{t('plugins.noArguments')}</p>
+                                    ) : (
+                                        argRows.map((arg, rowIndex) => (
+                                            <div key={rowIndex} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
+                                                <Input
+                                                    aria-label={`${t('plugins.arguments')} ${rowIndex + 1}`}
+                                                    className={MCP_CODE}
+                                                    value={arg.value}
+                                                    onChange={(e) => {
+                                                        const next = argRows.map((item, i) => i === rowIndex ? { value: e.target.value, isPlaceholder: false } : item);
+                                                        syncArgs(next);
+                                                    }}
+                                                    placeholder={t('plugins.argumentPlaceholder')}
+                                                    spellCheck={false}
+                                                />
+                                                <button
+                                                    type="button"
+                                                    aria-label={t('plugins.removeRow')}
+                                                    onClick={() => syncArgs(argRows.filter((_, i) => i !== rowIndex))}
+                                                    className={cn('inline-grid size-9 place-items-center rounded-md border border-border bg-paper text-muted-foreground transition-colors hover:border-border-strong hover:bg-hover hover:text-destructive', BRAND_FOCUS)}
+                                                >
+                                                    <Trash2 className="size-3.5" aria-hidden="true" />
+                                                </button>
+                                            </div>
+                                        ))
+                                    )}
+                                    <button
+                                        type="button"
+                                        onClick={() => syncArgs([...argRows, { value: '', isPlaceholder: true }])}
+                                        className={cn('inline-flex w-fit cursor-pointer items-center gap-1.5 rounded-lg border border-border bg-paper px-2.5 py-1.5 text-[0.78rem] font-medium text-body transition-colors hover:border-border-strong hover:bg-hover hover:text-foreground', BRAND_FOCUS)}
+                                    >
+                                        <Plus className="size-3.5" aria-hidden="true" />
+                                        <span>{t('plugins.addArgument')}</span>
+                                    </button>
+                                </div>
+                            </div>
+                        )}
+                        {mapping('mcp-server-env', t('plugins.environment'), 'env_input', envRows, server.env, '{"API_KEY": "..."}', t('plugins.addEnvVar'))}
                     </>
                 ) : (
                     <>
                         {text('mcp-server-url', t('plugins.url'), 'url', 'https://example.com/mcp', true)}
-                        {mapping('mcp-server-headers', t('plugins.headers'), 'headers_input', server.headers, '{"Authorization": "Bearer ..."}')}
+                        {mapping('mcp-server-headers', t('plugins.headers'), 'headers_input', headerRows, server.headers, '{"Authorization": "Bearer ..."}', t('plugins.addHeader'))}
                     </>
                 )}
             </div>
@@ -354,8 +633,8 @@ const CustomForm: React.FC<{ server: MCPServerConfig; index: number; onField: Mc
                     <div className={cn(GROUP, 'mt-[18px] animate-rise-sm [animation-duration:260ms]')}>
                         {text('mcp-server-description', t('plugins.description'), 'description', t('plugins.descriptionPlaceholder'))}
                         <div className={ROW}>
-                            {text('mcp-server-tool-prefix', t('plugins.toolPrefix'), 'tool_prefix', 'db')}
-                            {text('mcp-server-type', t('plugins.serverType'), 'server_type', 'service')}
+                            {text('mcp-server-tool-prefix', t('plugins.toolPrefix'), 'tool_prefix', 'db', false, t('plugins.toolPrefixHelp'))}
+                            {text('mcp-server-type', t('plugins.serverType'), 'server_type', 'service', false, t('plugins.serverTypeHelp'))}
                         </div>
                         <button
                             type="button"

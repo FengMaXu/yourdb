@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import AgentTurn, { type TurnAgentMessage } from '../AgentTurn';
 import { LanguageProvider } from '../../context/LanguageContext';
 import { PreviewProvider } from '../../context/PreviewContext';
@@ -87,7 +87,7 @@ describe('AgentTurn', () => {
         );
 
         expect(screen.getByText(/口径：/)).toBeInTheDocument();
-        expect(screen.queryByText('-- BASIS')).not.toBeInTheDocument();
+        expect(screen.queryByText('数据口径')).not.toBeInTheDocument();
     });
 
     it('marks unverified SQL turns as assumed and deep-links trace & basis targets', () => {
@@ -118,7 +118,7 @@ describe('AgentTurn', () => {
         );
 
         expect(screen.getByText(/含 \d+ 项模型假设/)).toBeInTheDocument();
-        fireEvent.click(screen.getByRole('button', { name: /口径与 SQL 依据/ }));
+        fireEvent.click(screen.getByRole('button', { name: /查看来源与 SQL/ }));
         expect(onOpenToolPanel).toHaveBeenCalledWith({ turnKey: 'turn-1', messageId: 'a2', tab: 'basis' });
 
         fireEvent.click(screen.getByRole('button', { expanded: false }));
@@ -190,9 +190,51 @@ describe('AgentTurn', () => {
         expect(screen.getByRole('button', { name: /步骤:set_answer_spec/ })).toBeInTheDocument();
 
         // The footer states trust only; the definition itself lives in the Basis panel.
-        expect(screen.getByText('-- BASIS')).toBeInTheDocument();
+        expect(screen.getByText('数据口径')).toBeInTheDocument();
         expect(screen.getByText('已核实')).toBeInTheDocument();
         expect(screen.queryByText(/已核实 3 项口径/)).not.toBeInTheDocument();
-        expect(screen.getByRole('button', { name: /口径与 SQL 依据/ })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: /查看来源与 SQL/ })).toBeInTheDocument();
+    });
+
+    it('announces copy confirmation and retry/connection/status notices via polite role=status regions', async () => {
+        const writeText = vi.fn().mockResolvedValue(undefined);
+        Object.defineProperty(navigator, 'clipboard', {
+            value: { writeText },
+            configurable: true,
+        });
+
+        const { rerender } = render(
+            <LanguageProvider><PreviewProvider><AgentTurn
+                agents={[step('a1', { content: '最终回答内容', retryNotice: '正在重试查询 1/3' })]}
+                running={false}
+                startedAt={0}
+                currentSessionId="s1"
+                connectionNotice="连接中断，正在重连…"
+                toolLabel={(tool) => tool.name}
+                skillLabel={(skill) => skill.name}
+            /></PreviewProvider></LanguageProvider>,
+        );
+
+        const statusesBeforeCopy = screen.getAllByRole('status');
+        expect(statusesBeforeCopy.some((node) => node.textContent?.includes('正在重试查询 1/3'))).toBe(true);
+        expect(statusesBeforeCopy.some((node) => node.textContent?.includes('连接中断，正在重连…'))).toBe(true);
+
+        fireEvent.click(screen.getByRole('button', { name: '复制回答' }));
+        expect(writeText).toHaveBeenCalledWith('最终回答内容');
+        await waitFor(() => {
+            expect(screen.getAllByRole('status').some((node) => node.textContent === '已复制')).toBe(true);
+        });
+
+        rerender(
+            <LanguageProvider><PreviewProvider><AgentTurn
+                agents={[step('a2', { statusNotice: '已停止生成' })]}
+                running={false}
+                startedAt={0}
+                currentSessionId="s1"
+                toolLabel={(tool) => tool.name}
+                skillLabel={(skill) => skill.name}
+            /></PreviewProvider></LanguageProvider>,
+        );
+        expect(screen.getAllByRole('status').some((node) => node.textContent?.includes('已停止生成'))).toBe(true);
     });
 });
