@@ -87,8 +87,10 @@ interface ChatAreaProps {
     onUpdateTools?: (tools: ToolData[]) => void;
     onOpenToolPanel?: (target?: Omit<ToolPanelFocusTarget, 'seq'>) => void;
     onToggleToolPanel?: () => void;
+    toolPanelToggleRef?: React.Ref<HTMLButtonElement>;
     isToolPanelOpen?: boolean;
     onToggleFilesDrawer?: () => void;
+    filesDrawerToggleRef?: React.Ref<HTMLButtonElement>;
     isFilesDrawerOpen?: boolean;
     hasTools?: boolean;
     /** Called when the runtime refuses a turn because no model is configured. */
@@ -404,8 +406,10 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
     onUpdateTools,
     onOpenToolPanel,
     onToggleToolPanel,
+    toolPanelToggleRef,
     isToolPanelOpen = false,
     onToggleFilesDrawer,
+    filesDrawerToggleRef,
     isFilesDrawerOpen = false,
     hasTools = false,
     onModelNotConfigured,
@@ -1503,6 +1507,7 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
                     )}
                     {onToggleFilesDrawer && (
                         <button
+                            ref={filesDrawerToggleRef}
                             type="button"
                             className={`inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium whitespace-nowrap transition-[background-color,border-color,color,transform] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand active:scale-[0.97] motion-reduce:transition-none motion-reduce:active:scale-100 ${isFilesDrawerOpen ? 'border-brand/25 bg-brand-soft text-brand' : 'border-transparent bg-transparent text-muted-foreground pointer-fine:hover:bg-hover pointer-fine:hover:text-foreground'}`}
                             onClick={onToggleFilesDrawer}
@@ -1514,6 +1519,7 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
                         </button>
                     )}
                     <button
+                        ref={toolPanelToggleRef}
                         type="button"
                         className={`group/details inline-flex h-[34px] shrink-0 cursor-pointer items-center gap-0 rounded-none border-0 bg-transparent px-2 whitespace-nowrap transition-[background-color,border-color,color,transform] focus-visible:rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:cursor-not-allowed disabled:opacity-45 enabled:active:scale-[0.97] motion-reduce:transition-none motion-reduce:enabled:active:scale-100 ${isToolPanelOpen ? 'text-brand' : 'text-muted-foreground pointer-fine:enabled:hover:text-foreground'}`}
                         onClick={onToggleToolPanel}
