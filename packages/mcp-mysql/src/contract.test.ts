@@ -59,6 +59,60 @@ describe.runIf(enabled)("MySQL Reference MCP Server contract", () => {
     const dangerous = await client.callTool({ name: "execute_query_preview", arguments: { sql: "DELETE FROM contract_sales" } });
     expect(JSON.parse((dangerous.content as any)[0].text).error.code).toBe("FORBIDDEN_SQL");
 
+    const previewBreakout = await client.callTool({
+      name: "execute_query_preview",
+      arguments: { sql: "SELECT 'MYSQL_GUARD_MARKER' AS marker) __preview INTO/**/OUTFILE '/nonexistent/canary_marker.txt' #", limit: 1 },
+    });
+    expect(JSON.parse((previewBreakout.content as any)[0].text).error.code).toBe("FORBIDDEN_SQL");
+
+    const exportDumpfile = await client.callTool({
+      name: "execute_query_export",
+      arguments: { sql: "SELECT 'MYSQL_GUARD_MARKER' AS marker) __result INTO DUMPFILE '/nonexistent/canary_marker.bin' #", maxRows: 5 },
+    });
+    expect(JSON.parse((exportDumpfile.content as any)[0].text).error.code).toBe("FORBIDDEN_SQL");
+
+    const explainAnalyze = await client.callTool({
+      name: "explain_query",
+      arguments: { sql: "ANALYZE SELECT 'MYSQL_GUARD_MARKER' AS marker INTO DUMPFILE '/nonexistent/canary_explain.bin'" },
+    });
+    expect(JSON.parse((explainAnalyze.content as any)[0].text).error.code).toBe("FORBIDDEN_SQL");
+
+    const unbalancedParens = await client.callTool({
+      name: "execute_query_preview",
+      arguments: { sql: "SELECT * FROM contract_sales)", limit: 1 },
+    });
+    expect(JSON.parse((unbalancedParens.content as any)[0].text).error.code).toBe("FORBIDDEN_SQL");
+
+    const multiStatement = await client.callTool({
+      name: "execute_query_preview",
+      arguments: { sql: "SELECT 1; SELECT 2", limit: 1 },
+    });
+    expect(JSON.parse((multiStatement.content as any)[0].text).error.code).toBe("FORBIDDEN_SQL");
+
+    const withCte = await client.callTool({
+      name: "execute_query_preview",
+      arguments: { sql: "WITH cte AS (SELECT id FROM contract_sales) SELECT * FROM cte", limit: 1 },
+    });
+    expect(JSON.parse((withCte.content as any)[0].text).error).toBeUndefined();
+
+    const showCreate = await client.callTool({
+      name: "execute_query_preview",
+      arguments: { sql: "SHOW CREATE TABLE contract_sales" },
+    });
+    expect(JSON.parse((showCreate.content as any)[0].text).error).toBeUndefined();
+
+    const castCharsetAndReplace = await client.callTool({
+      name: "execute_query_preview",
+      arguments: { sql: "SELECT REPLACE(CAST(id AS CHAR CHARACTER SET utf8mb4), '1', 'one') AS label FROM contract_sales", limit: 1 },
+    });
+    expect(JSON.parse((castCharsetAndReplace.content as any)[0].text).error).toBeUndefined();
+
+    const explainSelect = await client.callTool({
+      name: "explain_query",
+      arguments: { sql: "SELECT * FROM contract_sales" },
+    });
+    expect(JSON.parse((explainSelect.content as any)[0].text).error).toBeUndefined();
+
     const schema = await client.callTool({ name: "get_schema", arguments: {} });
     expect(JSON.parse((schema.content as any)[0].text).schema[0].table).toBe("contract_sales");
 

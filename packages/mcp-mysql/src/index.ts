@@ -81,7 +81,278 @@ function redact(sql: string): string {
   return sql.replace(/'[^']*'/g, "'<REDACTED>'").slice(0, 200);
 }
 
-const FORBIDDEN = /\b(drop|truncate|delete|insert|update|alter|grant|revoke|call|replace|load_file|into\s+outfile)\b/i;
+export type ReadOnlySqlMode = "preview" | "export" | "explain";
+
+export type ReadOnlySqlValidationResult =
+  | { ok: true; sql: string; isIntrospection: boolean }
+  | { ok: false };
+
+type SqlToken =
+  | { kind: "word"; value: string }
+  | { kind: "string" }
+  | { kind: "identifier" }
+  | { kind: "lparen" }
+  | { kind: "rparen" }
+  | { kind: "semicolon" }
+  | { kind: "other" };
+
+const ALLOWED_LEADING_KEYWORDS: Record<ReadOnlySqlMode, ReadonlySet<string>> = {
+  preview: new Set(["SELECT", "WITH", "SHOW", "DESCRIBE", "DESC"]),
+  export: new Set(["SELECT", "WITH"]),
+  explain: new Set(["SELECT", "WITH"]),
+};
+
+const INTROSPECTION_KEYWORDS = new Set(["SHOW", "DESCRIBE", "DESC"]);
+
+const FORBIDDEN_KEYWORDS = new Set([
+  "DROP",
+  "TRUNCATE",
+  "DELETE",
+  "INSERT",
+  "UPDATE",
+  "ALTER",
+  "GRANT",
+  "REVOKE",
+  "CALL",
+  "REPLACE",
+  "LOAD_FILE",
+  "LOAD",
+  "INTO",
+  "OUTFILE",
+  "DUMPFILE",
+  "ANALYZE",
+  "SET",
+  "CREATE",
+]);
+
+const FORBIDDEN_SEQUENCES: ReadonlyArray<readonly string[]> = [
+  ["FOR", "UPDATE"],
+  ["FOR", "SHARE"],
+  ["LOCK", "IN", "SHARE", "MODE"],
+];
+
+function isAsciiWhitespaceOrControl(ch: string | undefined): boolean {
+  if (ch === undefined) return true;
+  return ch.charCodeAt(0) <= 0x20;
+}
+
+function isWordStart(ch: string): boolean {
+  const code = ch.charCodeAt(0);
+  return (code >= 65 && code <= 90) || (code >= 97 && code <= 122) || code === 95 || code === 36;
+}
+
+function isWordPart(ch: string): boolean {
+  const code = ch.charCodeAt(0);
+  return isWordStart(ch) || (code >= 48 && code <= 57);
+}
+
+/**
+ * Tokenizes MySQL SQL while stripping comments and isolating string literals
+ * and backtick identifiers. Returns null if the input contains unterminated
+ * literals/comments or MySQL executable conditional comments (`/*! ... *\/`).
+ */
+function tokenizeMysql(sql: string): SqlToken[] | null {
+  const tokens: SqlToken[] = [];
+  let i = 0;
+  const n = sql.length;
+
+  while (i < n) {
+    const ch = sql[i]!;
+
+    // Whitespace
+    if (isAsciiWhitespaceOrControl(ch)) {
+      i += 1;
+      continue;
+    }
+
+    // Hash line comment: # ... \n
+    if (ch === "#") {
+      while (i < n && sql[i] !== "\n") i += 1;
+      continue;
+    }
+
+    // Dash line comment: -- followed by whitespace, control char, or EOF
+    if (ch === "-" && sql[i + 1] === "-" && isAsciiWhitespaceOrControl(sql[i + 2])) {
+      i += 2;
+      while (i < n && sql[i] !== "\n") i += 1;
+      continue;
+    }
+
+    // Block comment: /* ... */
+    if (ch === "/" && sql[i + 1] === "*") {
+      // Reject MySQL executable conditional comments (/*! ... */)
+      if (sql[i + 2] === "!") return null;
+      const closeIdx = sql.indexOf("*/", i + 2);
+      if (closeIdx === -1) return null;
+      i = closeIdx + 2;
+      continue;
+    }
+
+    // Single- or double-quoted string literal
+    if (ch === "'" || ch === "\"") {
+      const quote = ch;
+      i += 1;
+      let closed = false;
+      while (i < n) {
+        const cur = sql[i]!;
+        if (cur === "\\") {
+          i += 2;
+          continue;
+        }
+        if (cur === quote) {
+          if (sql[i + 1] === quote) {
+            i += 2;
+            continue;
+          }
+          i += 1;
+          closed = true;
+          break;
+        }
+        i += 1;
+      }
+      if (!closed) return null;
+      tokens.push({ kind: "string" });
+      continue;
+    }
+
+    // Backtick-quoted identifier
+    if (ch === "`") {
+      i += 1;
+      let closed = false;
+      while (i < n) {
+        if (sql[i] === "`") {
+          if (sql[i + 1] === "`") {
+            i += 2;
+            continue;
+          }
+          i += 1;
+          closed = true;
+          break;
+        }
+        i += 1;
+      }
+      if (!closed) return null;
+      tokens.push({ kind: "identifier" });
+      continue;
+    }
+
+    if (ch === "(") {
+      tokens.push({ kind: "lparen" });
+      i += 1;
+      continue;
+    }
+    if (ch === ")") {
+      tokens.push({ kind: "rparen" });
+      i += 1;
+      continue;
+    }
+    if (ch === ";") {
+      tokens.push({ kind: "semicolon" });
+      i += 1;
+      continue;
+    }
+
+    if (isWordStart(ch)) {
+      const start = i;
+      i += 1;
+      while (i < n && isWordPart(sql[i]!)) i += 1;
+      tokens.push({ kind: "word", value: sql.slice(start, i).toUpperCase() });
+      continue;
+    }
+
+    // Numbers or punctuation
+    if (ch >= "0" && ch <= "9") {
+      i += 1;
+      while (i < n && isWordPart(sql[i]!)) i += 1;
+      tokens.push({ kind: "other" });
+      continue;
+    }
+
+    tokens.push({ kind: "other" });
+    i += 1;
+  }
+
+  return tokens;
+}
+
+function isAllowedContextualKeyword(tokens: readonly SqlToken[], index: number): boolean {
+  const token = tokens[index]!;
+  if (token.kind !== "word") return false;
+  const first = tokens[0]!;
+  const prev = index > 0 ? tokens[index - 1] : undefined;
+  const next = index + 1 < tokens.length ? tokens[index + 1] : undefined;
+
+  // Read-only metadata inspection: `SHOW CREATE TABLE/VIEW/DATABASE/...`
+  if (token.value === "CREATE") {
+    return index === 1 && first.kind === "word" && first.value === "SHOW";
+  }
+  // Read-only charset expressions and metadata: `CAST(... AS CHAR CHARACTER SET utf8mb4)`, `SHOW CHARACTER SET`
+  if (token.value === "SET") {
+    return prev?.kind === "word" && prev.value === "CHARACTER";
+  }
+  // Read-only string function call: `REPLACE(str, from_str, to_str)`
+  if (token.value === "REPLACE") {
+    return index > 0 && next?.kind === "lparen";
+  }
+  return false;
+}
+
+/**
+ * Validates that `sql` is a single read-only MySQL statement permitted for `mode`.
+ */
+export function validateReadOnlySql(sql: string, mode: ReadOnlySqlMode): ReadOnlySqlValidationResult {
+  const trimmed = sql.trim().replace(/;+\s*$/, "");
+  if (!trimmed) return { ok: false };
+
+  const tokens = tokenizeMysql(trimmed);
+  if (!tokens || tokens.length === 0) return { ok: false };
+
+  const first = tokens[0]!;
+  if (first.kind !== "word" || !ALLOWED_LEADING_KEYWORDS[mode].has(first.value)) {
+    return { ok: false };
+  }
+
+  let parenDepth = 0;
+  for (let i = 0; i < tokens.length; i += 1) {
+    const token = tokens[i]!;
+    if (token.kind === "semicolon") return { ok: false };
+    if (token.kind === "lparen") {
+      parenDepth += 1;
+      continue;
+    }
+    if (token.kind === "rparen") {
+      parenDepth -= 1;
+      if (parenDepth < 0) return { ok: false };
+      continue;
+    }
+    if (token.kind === "word") {
+      if (FORBIDDEN_KEYWORDS.has(token.value) && !isAllowedContextualKeyword(tokens, i)) {
+        return { ok: false };
+      }
+      for (const sequence of FORBIDDEN_SEQUENCES) {
+        if (token.value === sequence[0] && i + sequence.length <= tokens.length) {
+          let matched = true;
+          for (let j = 1; j < sequence.length; j += 1) {
+            const next = tokens[i + j]!;
+            if (next.kind !== "word" || next.value !== sequence[j]) {
+              matched = false;
+              break;
+            }
+          }
+          if (matched) return { ok: false };
+        }
+      }
+    }
+  }
+
+  if (parenDepth !== 0) return { ok: false };
+
+  return {
+    ok: true,
+    sql: trimmed,
+    isIntrospection: INTROSPECTION_KEYWORDS.has(first.value),
+  };
+}
 
 export async function createMysqlReferenceServer(options: MysqlReferenceServerOptions) {
   // dateStrings: DATE, DATETIME and TIMESTAMP arrive as the text MySQL sends. Parsed into a Date they
@@ -102,6 +373,47 @@ export async function createMysqlReferenceServer(options: MysqlReferenceServerOp
     if (threadId === undefined) return;
     pool.query(`KILL QUERY ${Math.floor(threadId)}`).catch(() => undefined);
   };
+
+  /**
+   * Runs one statement on a dedicated connection inside a read-only transaction.
+   * Ensures ROLLBACK runs on error or cancellation so pooled connections are
+   * never returned with an open transaction.
+   */
+  async function runReadOnly(statement: string, signal?: AbortSignal) {
+    if (signal?.aborted) throw new Error("QUERY_CANCELLED");
+    const connection = await pool.getConnection();
+    let inTransaction = false;
+    let killed = false;
+    let rollbackFailed = false;
+    const onAbort = () => {
+      killed = true;
+      killStatement(connection.threadId ?? undefined);
+    };
+    signal?.addEventListener("abort", onAbort, { once: true });
+    try {
+      if (signal?.aborted) throw new Error("QUERY_CANCELLED");
+      await connection.query("START TRANSACTION READ ONLY");
+      inTransaction = true;
+      const result = await connection.query(statement);
+      await connection.query("COMMIT");
+      inTransaction = false;
+      return result;
+    } catch (error) {
+      if (inTransaction) {
+        await connection.query("ROLLBACK").catch(() => { rollbackFailed = true; });
+        inTransaction = false;
+      }
+      throw error;
+    } finally {
+      signal?.removeEventListener("abort", onAbort);
+      if (killed || rollbackFailed) {
+        connection.destroy();
+      } else {
+        connection.release();
+      }
+    }
+  }
+
   const server = new McpServer({ name: "data-agent-mysql-reference", version: "1.0.0" });
 
   server.tool(
@@ -115,23 +427,22 @@ export async function createMysqlReferenceServer(options: MysqlReferenceServerOp
       timeoutMs: z.number().int().positive().optional(),
     },
     async ({ sql, limit, maxBytes, timeoutMs }, extra) => {
-      const trimmed = sql.trim().replace(/;+\s*$/, "");
-      if (FORBIDDEN.test(trimmed)) {
+      const validated = validateReadOnlySql(sql, "preview");
+      if (!validated.ok) {
         return { content: [{ type: "text", text: JSON.stringify({ error: { code: "FORBIDDEN_SQL" } }) }] };
       }
       const effectiveLimit = Math.min(limit ?? DEFAULT_PREVIEW_LIMIT, MAX_PREVIEW_LIMIT);
       // MySQL does not allow SHOW/DESCRIBE statements inside a derived table.
       // Stream these read-only introspection statements directly so a large SHOW
       // result is never buffered in full by the promise client.
-      const isIntrospectionQuery = /^(?:show|describe|desc)\b/i.test(trimmed);
       try {
-        const result = isIntrospectionQuery
-          ? await readIntrospectionPreview(trimmed, effectiveLimit, maxBytes, extra.signal)
-          : await readQueryPreview(trimmed, effectiveLimit, maxBytes, extra.signal, timeoutMs);
+        const result = validated.isIntrospection
+          ? await readIntrospectionPreview(validated.sql, effectiveLimit, maxBytes, extra.signal)
+          : await readQueryPreview(validated.sql, effectiveLimit, maxBytes, extra.signal, timeoutMs);
         return { content: [{ type: "text", text: JSON.stringify({ rows: result.rows, columns: result.columns, totalRows: result.totalRows, truncated: result.truncated, serverLimit: MAX_PREVIEW_LIMIT, contractVersion: DATABASE_MCP_CONTRACT_VERSION }) }] };
       } catch (error) {
         if (isStatementTimeout(error)) return { content: [{ type: "text", text: JSON.stringify(timeoutPayload(timeoutMs)) }] };
-        return { content: [{ type: "text", text: JSON.stringify({ error: { code: "QUERY_FAILED", message: redact(`${describeError(error)} in ${redact(trimmed)}`).slice(0, 500) } }) }] };
+        return { content: [{ type: "text", text: JSON.stringify({ error: { code: "QUERY_FAILED", message: redact(`${describeError(error)} in ${redact(validated.sql)}`).slice(0, 500) } }) }] };
       }
     },
   );
@@ -140,11 +451,11 @@ export async function createMysqlReferenceServer(options: MysqlReferenceServerOp
     "explain_query",
     "Compile a read-only MySQL query and return its EXPLAIN plan",
     { sql: z.string().min(1) },
-    async ({ sql }) => {
-      const trimmed = sql.trim().replace(/;+\s*$/, "");
-      if (FORBIDDEN.test(trimmed)) return { content: [{ type: "text", text: JSON.stringify({ error: { code: "FORBIDDEN_SQL" } }) }] };
+    async ({ sql }, extra) => {
+      const validated = validateReadOnlySql(sql, "explain");
+      if (!validated.ok) return { content: [{ type: "text", text: JSON.stringify({ error: { code: "FORBIDDEN_SQL" } }) }] };
       try {
-        const [rows, fields] = await pool.query(`EXPLAIN ${trimmed}`);
+        const [rows, fields] = await runReadOnly(`EXPLAIN ${validated.sql}`, extra.signal);
         const values = rows as Record<string, unknown>[];
         const columns = (fields as Array<{ name: string }> | undefined)?.map((field) => field.name) ?? (values.length > 0 ? Object.keys(values[0]) : []);
         return { content: [{ type: "text", text: JSON.stringify({ columns, rows: values, truncated: false, contractVersion: DATABASE_MCP_CONTRACT_VERSION }) }] };
@@ -155,11 +466,12 @@ export async function createMysqlReferenceServer(options: MysqlReferenceServerOp
   );
 
   /**
-   * Streams a bounded preview on its own connection. Once the preview has its
-   * rows, or the caller cancels, the statement is stopped on the server, so an
-   * abandoned or oversized query does not keep the connection and the server busy.
+   * Streams a bounded preview on its own connection inside START TRANSACTION READ ONLY.
+   * Once the preview has its rows, or the caller cancels, the statement is stopped on
+   * the server, so an abandoned or oversized query does not keep the connection and
+   * the server busy.
    */
-  function readQueryPreview(sql: string, limit: number, maxBytes?: number, signal?: AbortSignal, timeoutMs?: number): Promise<{ rows: any[]; columns: string[]; totalRows: number; truncated: boolean }> {
+  function readStreamingPreview(statement: string, limit: number, maxBytes?: number, signal?: AbortSignal): Promise<{ rows: any[]; columns: string[]; totalRows: number; truncated: boolean }> {
     return new Promise((resolve, reject) => {
       if (signal?.aborted) {
         reject(new Error("QUERY_CANCELLED"));
@@ -176,103 +488,107 @@ export async function createMysqlReferenceServer(options: MysqlReferenceServerOp
           reject(new Error("QUERY_CANCELLED"));
           return;
         }
-        const rows: any[] = [];
-        let settled = false;
-        let columns: string[] = [];
-        let released = false;
-        const release = () => {
-          if (released) return;
-          released = true;
-          connection.release();
-        };
-        const query = connection.query(timed(`SELECT * FROM (${sql}) __preview`, timeoutMs)) as any;
-        query.on("fields", (fields: Array<{ name: string }>) => { columns = fields.map((field) => field.name); });
-        const queryStream = query.stream({ highWaterMark: 1 });
-        const stop = () => {
-          killStatement(connection.threadId ?? undefined);
-          queryStream.destroy();
-        };
-        let onAbort = () => undefined;
-        const finish = (result: { rows: any[]; columns: string[]; totalRows: number; truncated: boolean }) => {
-          if (settled) return;
-          settled = true;
-          signal?.removeEventListener("abort", onAbort);
-          if (result.truncated) stop();
-          resolve(result);
-        };
-        onAbort = () => {
-          if (settled) return;
-          settled = true;
-          stop();
-          reject(new Error("QUERY_CANCELLED"));
-        };
-        signal?.addEventListener("abort", onAbort, { once: true });
-        queryStream.on("data", (row: any) => {
-          if (settled) return;
-          const candidate = [...rows, row];
-          const overRows = candidate.length > limit;
-          const overBytes = maxBytes !== undefined && Buffer.byteLength(JSON.stringify({ rows: candidate, columns }), "utf8") > maxBytes;
-          if (overRows || overBytes) {
-            finish({ rows, columns, totalRows: rows.length + 1, truncated: true });
+        connection.query("START TRANSACTION READ ONLY", (txError) => {
+          if (txError) {
+            connection.release();
+            reject(txError);
             return;
           }
-          rows.push(row);
-        });
-        // The connection returns to the pool only once MySQL has ended the statement.
-        query.on("end", release);
-        query.on("error", release);
-        queryStream.on("end", () => finish({ rows, columns, totalRows: rows.length, truncated: false }));
-        queryStream.on("error", (error: Error) => {
-          if (!settled) {
+          if (signal?.aborted) {
+            connection.query("ROLLBACK", (rbError) => {
+              if (rbError) connection.destroy();
+              else connection.release();
+            });
+            reject(new Error("QUERY_CANCELLED"));
+            return;
+          }
+
+          const rows: any[] = [];
+          let settled = false;
+          let columns: string[] = [];
+          let ending = false;
+          let failedOrStopped = false;
+          let killed = false;
+
+          const endTransactionAndRelease = (rollback: boolean, done?: () => void) => {
+            if (ending) {
+              done?.();
+              return;
+            }
+            ending = true;
+            const finishSql = rollback || failedOrStopped ? "ROLLBACK" : "COMMIT";
+            connection.query(finishSql, (endError) => {
+              if (endError || killed) {
+                connection.destroy();
+              } else {
+                connection.release();
+              }
+              done?.();
+            });
+          };
+
+          const query = connection.query(statement) as any;
+          query.on("fields", (fields: Array<{ name: string }>) => { columns = fields.map((field) => field.name); });
+          const queryStream = query.stream({ highWaterMark: 1 });
+          const stop = () => {
+            failedOrStopped = true;
+            killed = true;
+            killStatement(connection.threadId ?? undefined);
+            queryStream.destroy();
+          };
+          let onAbort = () => undefined;
+          const finish = (result: { rows: any[]; columns: string[]; totalRows: number; truncated: boolean }) => {
+            if (settled) return;
             settled = true;
             signal?.removeEventListener("abort", onAbort);
-            reject(error);
-          }
+            if (result.truncated) {
+              stop();
+              resolve(result);
+              return;
+            }
+            endTransactionAndRelease(false, () => resolve(result));
+          };
+          onAbort = () => {
+            if (settled) return;
+            settled = true;
+            stop();
+            reject(new Error("QUERY_CANCELLED"));
+          };
+          signal?.addEventListener("abort", onAbort, { once: true });
+          queryStream.on("data", (row: any) => {
+            if (settled) return;
+            const candidate = [...rows, row];
+            const overRows = candidate.length > limit;
+            const overBytes = maxBytes !== undefined && Buffer.byteLength(JSON.stringify({ rows: candidate, columns }), "utf8") > maxBytes;
+            if (overRows || overBytes) {
+              finish({ rows, columns, totalRows: rows.length + 1, truncated: true });
+              return;
+            }
+            rows.push(row);
+          });
+          // Once MySQL has ended an aborted or truncated statement, roll back and release/destroy the connection.
+          query.on("end", () => { if (settled) endTransactionAndRelease(failedOrStopped); });
+          query.on("error", () => { if (settled) endTransactionAndRelease(true); });
+          queryStream.on("end", () => finish({ rows, columns, totalRows: rows.length, truncated: false }));
+          queryStream.on("error", (error: Error) => {
+            if (!settled) {
+              settled = true;
+              failedOrStopped = true;
+              signal?.removeEventListener("abort", onAbort);
+              endTransactionAndRelease(true, () => reject(error));
+            }
+          });
         });
       });
     });
   }
 
+  function readQueryPreview(sql: string, limit: number, maxBytes?: number, signal?: AbortSignal, timeoutMs?: number): Promise<{ rows: any[]; columns: string[]; totalRows: number; truncated: boolean }> {
+    return readStreamingPreview(timed(`SELECT * FROM (${sql}\n) __preview`, timeoutMs), limit, maxBytes, signal);
+  }
+
   function readIntrospectionPreview(sql: string, limit: number, maxBytes?: number, signal?: AbortSignal): Promise<{ rows: any[]; columns: string[]; totalRows: number; truncated: boolean }> {
-    return new Promise((resolve, reject) => {
-      const rows: any[] = [];
-      let settled = false;
-      let columns: string[] = [];
-      const query = introspectionPool.query(sql) as any;
-      query.on("fields", (fields: Array<{ name: string }>) => { columns = fields.map((field) => field.name); });
-      const queryStream = query.stream({ highWaterMark: 1 });
-      let onAbort = () => undefined;
-      const finish = (result: { rows: any[]; columns: string[]; totalRows: number; truncated: boolean }) => {
-        if (settled) return;
-        settled = true;
-        signal?.removeEventListener("abort", onAbort);
-        queryStream.destroy();
-        resolve(result);
-      };
-      onAbort = () => {
-        if (settled) return;
-        settled = true;
-        queryStream.destroy();
-        reject(new Error("QUERY_CANCELLED"));
-      };
-      signal?.addEventListener("abort", onAbort, { once: true });
-      if (signal?.aborted) onAbort();
-      queryStream.on("data", (row: any) => {
-        if (settled) return;
-        rows.push(row);
-        if (rows.length > limit || (maxBytes !== undefined && Buffer.byteLength(JSON.stringify({ rows, columns }), "utf8") > maxBytes)) {
-          finish({ rows: rows.slice(0, Math.min(rows.length, limit)), columns, totalRows: rows.length, truncated: true });
-        }
-      });
-      queryStream.on("end", () => finish({ rows, columns, totalRows: rows.length, truncated: false }));
-      queryStream.on("error", (error: Error) => {
-        if (!settled) {
-          settled = true;
-          signal?.removeEventListener("abort", onAbort);
-          reject(error);
-        }
-      });
-    });
+    return readStreamingPreview(sql, limit, maxBytes, signal);
   }
 
   server.tool(
@@ -284,20 +600,20 @@ export async function createMysqlReferenceServer(options: MysqlReferenceServerOp
       /** Statement time limit in ms, enforced by MySQL. */
       timeoutMs: z.number().int().positive().optional(),
     },
-    async ({ sql, maxRows: requestedMaxRows, timeoutMs }) => {
-      const trimmed = sql.trim().replace(/;+\s*$/, "");
-      if (FORBIDDEN.test(trimmed)) return { content: [{ type: "text", text: JSON.stringify({ error: { code: "FORBIDDEN_SQL" } }) }] };
+    async ({ sql, maxRows: requestedMaxRows, timeoutMs }, extra) => {
+      const validated = validateReadOnlySql(sql, "export");
+      if (!validated.ok) return { content: [{ type: "text", text: JSON.stringify({ error: { code: "FORBIDDEN_SQL" } }) }] };
       const rowLimit = Math.min(requestedMaxRows ?? 100000, 100000);
       try {
         // One database statement produces the complete sealed Candidate input.
-        const [rows, fields] = await pool.query(timed(`SELECT * FROM (${trimmed}) __result LIMIT ${rowLimit + 1}`, timeoutMs));
+        const [rows, fields] = await runReadOnly(timed(`SELECT * FROM (${validated.sql}\n) __result LIMIT ${rowLimit + 1}`, timeoutMs), extra.signal);
         const list = rows as Record<string, unknown>[];
         if (list.length > rowLimit) return { content: [{ type: "text", text: JSON.stringify({ error: { code: "EXPORT_ROW_LIMIT_EXCEEDED", rowLimit } }) }] };
         const columns = (fields as Array<{ name: string }> | undefined)?.map((field) => field.name) ?? (list.length > 0 ? Object.keys(list[0]) : []);
         return { content: [{ type: "text", text: JSON.stringify({ rows: list, columns, truncated: false, contractVersion: DATABASE_MCP_CONTRACT_VERSION }) }] };
       } catch (error) {
         if (isStatementTimeout(error)) return { content: [{ type: "text", text: JSON.stringify(timeoutPayload(timeoutMs)) }] };
-        return { content: [{ type: "text", text: JSON.stringify({ error: { code: "QUERY_FAILED", message: redact(`${describeError(error)} in ${redact(trimmed)}`).slice(0, 500) } }) }] };
+        return { content: [{ type: "text", text: JSON.stringify({ error: { code: "QUERY_FAILED", message: redact(`${describeError(error)} in ${redact(validated.sql)}`).slice(0, 500) } }) }] };
       }
     },
   );
