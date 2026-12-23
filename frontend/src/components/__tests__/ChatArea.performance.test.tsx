@@ -1,4 +1,4 @@
-import React, { Profiler, useCallback, useState } from 'react';
+import React, { Profiler, useCallback, useEffect, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { SessionSnapshotMessage, SSEEvent } from '../../api/client';
@@ -122,7 +122,7 @@ import Sidebar from '../Sidebar';
 import ToolPanel from '../ToolPanel';
 import * as toolAudit from '../tool-audit';
 import { LanguageProvider } from '../../context/LanguageContext';
-import { PreviewProvider } from '../../context/PreviewContext';
+import { PreviewProvider, usePreview, type PreviewMessage } from '../../context/PreviewContext';
 import { ReadinessProvider } from '../../hooks/useReadiness';
 import { SessionProvider } from '../../hooks/useSession';
 import { CHAT_VIEW } from '../workspace-view';
@@ -245,10 +245,22 @@ const ShellHarness: React.FC = () => {
     );
 };
 
+let emitPreviewFromShell: ((message: PreviewMessage) => void) | null = null;
+
+const PreviewEmitterBridge: React.FC<{ onReady: (emit: (message: PreviewMessage) => void) => void }> = ({ onReady }) => {
+    const { emitPreviewMessage } = usePreview();
+    useEffect(() => {
+        onReady(emitPreviewMessage);
+    }, [emitPreviewMessage, onReady]);
+    return null;
+};
+
 function renderShell() {
+    emitPreviewFromShell = null;
     return render(
         <LanguageProvider>
             <PreviewProvider>
+                <PreviewEmitterBridge onReady={(emit) => { emitPreviewFromShell = emit; }} />
                 <ShellHarness />
             </PreviewProvider>
         </LanguageProvider>,
@@ -567,7 +579,7 @@ describe('ChatArea performance & render isolation', () => {
         expect(counters.widgetRenders).toBe(0);
     });
 
-    it('supports iframe postMessage drill_down draft injection and auto-send via composer handle', async () => {
+    it('supports PreviewContext drill_down draft injection and auto-send via composer handle', async () => {
         streamControl.transcript = [];
         renderShell();
 
@@ -577,14 +589,12 @@ describe('ChatArea performance & render isolation', () => {
 
         vi.useFakeTimers();
         act(() => {
-            window.dispatchEvent(new MessageEvent('message', {
-                data: {
-                    type: 'drill_down',
-                    dimension: '地区',
-                    value: '华东',
-                    chartTitle: '销售趋势',
-                },
-            }));
+            emitPreviewFromShell?.({
+                type: 'drill_down',
+                dimension: '地区',
+                value: '华东',
+                chartTitle: '销售趋势',
+            });
         });
 
         const textarea = screen.getByRole('textbox') as HTMLTextAreaElement;

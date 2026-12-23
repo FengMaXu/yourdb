@@ -37,6 +37,15 @@ export async function createRuntimeServer(
 ): Promise<FastifyInstance> {
   if (options.queryExecutor) runtime.queryExecutor = options.queryExecutor;
   const app = Fastify({ logger: false });
+  app.addHook("onSend", async (_request, reply, payload) => {
+    if (!reply.hasHeader("cross-origin-opener-policy")) {
+      reply.header("Cross-Origin-Opener-Policy", "same-origin");
+    }
+    if (!reply.hasHeader("x-frame-options")) {
+      reply.header("X-Frame-Options", "DENY");
+    }
+    return payload;
+  });
   await app.register(multipart, { limits: { fileSize: 100 * 1024 * 1024 } });
   const auth = options.authService ?? runtime.authService;
   const publicUser = (user: { id: string; username: string; displayName: string }) => ({ id: user.id, username: user.username, display_name: user.displayName });

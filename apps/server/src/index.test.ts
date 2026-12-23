@@ -631,6 +631,15 @@ import { join } from "node:path";
     await rm(root, { recursive: true, force: true });
   });
 
+  it("sets Cross-Origin-Opener-Policy and X-Frame-Options isolation headers on responses", async () => {
+    const app = await createRuntimeServer(new DataAgentRuntime(), trustedWebContext);
+    const response = await app.inject({ method: "GET", url: "/auth/status" });
+    expect(response.statusCode).toBe(200);
+    expect(response.headers["cross-origin-opener-policy"]).toBe("same-origin");
+    expect(response.headers["x-frame-options"]).toBe("DENY");
+    await app.close();
+  });
+
   it("rejects external Python executable overrides and unisolated python.run over POST /api/runtime/command", async () => {
     const { MetadataStore } = await import("@data-agent/runtime/testing");
     const root = await mkdtemp(join(tmpdir(), "data-agent-server-python-sec-"));
