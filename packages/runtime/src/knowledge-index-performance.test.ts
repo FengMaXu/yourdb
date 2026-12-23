@@ -142,9 +142,9 @@ describe("KnowledgeIndex stat diffing, built-in caching, inverted index, and O(S
       expect(index.search("newkeyword")).toHaveLength(1);
       fsSpies.readFilePaths.length = 0;
       await index.reload();
-      expect(fsSpies.readFilePaths).toHaveLength(0);
-      await index.loadFile(root, file);
+      // Backdated files cannot safely use the stat-only fast path, even if ctime repeats.
       expect(fsSpies.readFilePaths).toHaveLength(1);
+      expect(index.search("newkeyword")).toHaveLength(1);
     } finally {
       await rm(root, { recursive: true, force: true });
     }
@@ -206,6 +206,9 @@ describe("KnowledgeIndex stat diffing, built-in caching, inverted index, and O(S
 
       // Zero readFile calls for unchanged valid AND unchanged invalid (missing_metadata) files
       expect(fsSpies.readFilePaths).toEqual([]);
+      // An explicit refresh must read even when the directory scan can reuse the stamp.
+      await index.loadFile(user, join(user, "doc", "sales.md"));
+      expect(fsSpies.readFilePaths).toHaveLength(1);
       // Zero directory walks under the readOnly built-in root
       expect(fsSpies.readdirPaths.some((p) => p.startsWith(builtinReal))).toBe(false);
       // Writable root was walked, and diagnostics are preserved

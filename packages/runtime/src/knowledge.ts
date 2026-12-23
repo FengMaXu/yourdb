@@ -142,7 +142,10 @@ interface IndexedChunk {
 }
 
 /** A replacement can keep both the original length and modification time. */
-function fileStamp({ dev, ino, size, mtimeNs, ctimeNs }: BigIntStats): string {
+function fileStamp({ dev, ino, size, mtimeNs, ctimeNs, birthtimeNs }: BigIntStats): string | undefined {
+  // A restored mtime can predate creation or the last metadata change. Two writes
+  // within one filesystem tick may also share ctime, so read these files again.
+  if (mtimeNs < birthtimeNs || mtimeNs < ctimeNs) return undefined;
   return `${dev}:${ino}:${size}:${mtimeNs}:${ctimeNs}`;
 }
 
@@ -156,7 +159,7 @@ async function resolveRoot(root: string): Promise<string | undefined> {
 }
 
 interface FailedFileRecord {
-  readonly stamp: string;
+  readonly stamp: string | undefined;
   readonly diagnostic: KnowledgeDiagnostic;
 }
 
@@ -165,7 +168,7 @@ interface StoredDocument extends KnowledgeDocument {
   readonly indexedChunks: readonly IndexedChunk[];
   readonly contentStartLine: number;
   readonly root: string;
-  readonly stamp: string;
+  readonly stamp: string | undefined;
 }
 
 interface ParsedFrontmatter {
@@ -697,24 +700,24 @@ export class KnowledgeIndex {
         seen.add(relative);
         const stamp = fileStamp(fileStat);
         const samePath = this.docs.get(relative);
-        if (samePath?.root === root && samePath.stamp === stamp) {
+        if (stamp !== undefined && samePath?.root === root && samePath.stamp === stamp) {
           loaded += 1;
           continue;
         }
         const overriddenByWritablePath = Boolean(samePath && samePath.root !== root && readOnly && !samePath.readOnly);
         if (overriddenByWritablePath) {
           const cachedBuiltin = cachedBuiltins?.get(relative);
-          if (cachedBuiltin?.stamp === stamp) {
+          if (stamp !== undefined && cachedBuiltin?.stamp === stamp) {
             this.overrideBuiltin(relative);
             continue;
           }
         }
         const cachedFailure = failedFiles?.get(relative);
-        if (cachedFailure?.stamp === stamp) {
+        if (stamp !== undefined && cachedFailure?.stamp === stamp) {
           if (!overriddenByWritablePath) this.diagnosticsByPath.set(relative, cachedFailure.diagnostic);
           continue;
         }
-        if (await this.loadFileInternal(root, full, stamp)) loaded += 1;
+        if (await this.loadFileInternal(root, full, fileStat)) loaded += 1;
       }
     }
 
@@ -754,7 +757,7 @@ export class KnowledgeIndex {
     relative: string,
     resolvedRoot: string,
     readOnly: boolean,
-    stamp: string,
+    stamp: string | undefined,
   ): StoredDocument {
     const revision = this.hash(text);
     const rawChunks = splitChunks(parsed.contentLines, parsed.contentStartLine, metadata);
@@ -791,7 +794,7 @@ export class KnowledgeIndex {
     return this.loadFileInternal(resolvedRoot, filePath);
   }
 
-  private async loadFileInternal(resolvedRoot: string, filePath: string, scannedStamp?: string): Promise<boolean> {
+  private async loadFileInternal(resolvedRoot: string, filePath: string, scannedStat?: BigIntStats): Promise<boolean> {
     const resolvedFile = await realpath(filePath);
     if (resolvedFile !== resolvedRoot && !resolvedFile.startsWith(`${resolvedRoot}${path.sep}`)) throw new Error("KNOWLEDGE_SYMLINK_ESCAPE");
     const relative = path.relative(resolvedRoot, resolvedFile).split(path.sep).join("/");
@@ -809,7 +812,7 @@ export class KnowledgeIndex {
     }
 
     // Only directory scans may skip reads. An explicit loadFile always refreshes the content.
-    const stamp = scannedStamp ?? fileStamp(await stat(resolvedFile, { bigint: true }));
+    const stamp = fileStamp(scannedStat ?? await stat(resolvedFile, { bigint: true }));
     const failedFiles = this.failedFilesByRoot.get(resolvedRoot);
     const text = await readFile(resolvedFile, "utf8");
     let parsed: ParsedFrontmatter;
