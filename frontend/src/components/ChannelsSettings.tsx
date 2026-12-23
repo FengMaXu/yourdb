@@ -110,7 +110,12 @@ const QrLink: React.FC<{ channel: ChannelStatusView; url: string; expiresAt: num
     const remainingSeconds = seconds % 60;
     return (
         <div className="flex items-center gap-6 rounded-xl bg-paper p-4 max-[720px]:flex-col max-[720px]:items-start [&_img]:flex-none [&_img]:rounded-lg [&_img]:bg-white [&_img]:shadow-[0_0_0_1px_var(--border),0_8px_24px_-16px_rgba(28,25,23,0.3)]">
-            {image ? <img src={image} width={168} height={168} alt={t('channels.qr.alt').replace('{name}', platform.name)} /> : <Loader2 size={24} className="animate-spin" />}
+            {image ? <img src={image} width={168} height={168} alt={t('channels.qr.alt').replace('{name}', platform.name)} /> : (
+                <span role="status" aria-live="polite" className="inline-flex items-center text-muted-foreground">
+                    <Loader2 size={24} className="animate-spin" aria-hidden="true" />
+                    <span className="sr-only">{t('channels.qr.loading').replace('{name}', platform.name)}</span>
+                </span>
+            )}
             <div className="grid gap-1 text-[0.875rem] leading-[1.7] text-body-strong [&_a]:text-brand">
                 <div>{platform.scan}</div>
                 {channel.id === 'feishu' && (
@@ -224,7 +229,12 @@ const AccessList: React.FC<{ channelId: string; access: ChannelAccessView | unde
                 <Button type="button" variant="outline" onClick={() => { void apply(listChannelAccessViaRuntime); }}>{t('channels.access.refresh')}</Button>
             </Row>
             <div className="grid gap-4 border-t border-border px-5 py-4">
-                {!access ? <Loader2 size={20} className="animate-spin" /> : (
+                {!access ? (
+                    <div role="status" aria-live="polite" className="inline-flex items-center text-muted-foreground">
+                        <Loader2 size={20} className="animate-spin" aria-hidden="true" />
+                        <span className="sr-only">{t('channels.access.loading')}</span>
+                    </div>
+                ) : (
                     <>
                         <div>
                             <h4 className={UI.subhead}>{t('channels.access.pendingHeading')}</h4>
@@ -349,7 +359,12 @@ const Picker: React.FC<{ channels: ChannelStatusView[]; busy: string | undefined
                                 <span className="mt-0.5 block text-[0.82rem] leading-[1.6] text-muted-foreground">{platform.pitch}</span>
                             </span>
                             <span className="flex-none text-[0.82rem] font-semibold text-brand">
-                                {busy === channel.id ? <Loader2 size={16} className="animate-spin" /> : exists ? <span className="text-muted-foreground">{t('channels.picker.added')}</span> : t('channels.picker.scanToConnect')}
+                                {busy === channel.id ? (
+                                    <span role="status" aria-live="polite" className="inline-flex items-center">
+                                        <Loader2 size={16} className="animate-spin" aria-hidden="true" />
+                                        <span className="sr-only">{t('channels.picker.connecting').replace('{name}', platform.name)}</span>
+                                    </span>
+                                ) : exists ? <span className="text-muted-foreground">{t('channels.picker.added')}</span> : t('channels.picker.scanToConnect')}
                             </span>
                         </button>
                     );
@@ -417,10 +432,15 @@ const BotDetail: React.FC<{
                         {channel.state === 'paused' && <span className={UI.pill} data-tone="idle">{t('channels.detail.pillPaused')}</span>}
                         {channel.state === 'failed' && <span className={UI.pill} data-tone="error">{t('channels.detail.pillFailed')}</span>}
                         {channel.provisionable && (
-                            <Button type="button" variant="outline" disabled={busy} busy={busy} onClick={onRescan}>
-                                {!busy && <QrCode size={15} aria-hidden="true" />}
-                                {t('channels.detail.rescan')}
-                            </Button>
+                            <>
+                                <Button type="button" variant="outline" disabled={busy} busy={busy} onClick={onRescan}>
+                                    {!busy && <QrCode size={15} aria-hidden="true" />}
+                                    {t('channels.detail.rescan')}
+                                </Button>
+                                <span role="status" aria-live="polite" className="sr-only">
+                                    {busy ? t('channels.detail.rescanLoading') : ''}
+                                </span>
+                            </>
                         )}
                     </div>
                 </Row>
@@ -536,7 +556,14 @@ const ChannelsSettings: React.FC = () => {
     if (unavailable) {
         return <p className={cn(UI.lead, 'mx-auto w-full max-w-[640px]')}>{t('channels.unavailable')}</p>;
     }
-    if (!channels) return <Loader2 size={20} className="mx-auto animate-spin" />;
+    if (!channels) {
+        return (
+            <div role="status" aria-live="polite" className="mx-auto flex items-center justify-center text-muted-foreground">
+                <Loader2 size={20} className="animate-spin" aria-hidden="true" />
+                <span className="sr-only">{t('channels.loadingChannels')}</span>
+            </div>
+        );
+    }
 
     const bots = channels.filter(isBot);
     const current = selected === 'new' ? undefined : bots.find((bot) => bot.id === selected) ?? bots[0];
