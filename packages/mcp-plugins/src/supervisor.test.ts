@@ -2,6 +2,8 @@ import { afterEach, describe, expect, it } from "vitest";
 import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
+import type { JSONRPCMessage } from "@modelcontextprotocol/sdk/types.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { createMcpPluginSupervisor, defaultTransport, type McpPluginSupervisor, type McpPluginSupervisorOptions } from "./supervisor.js";
 import { isGeneralPurposeStdioCommand, type StoredMcpConfig } from "./config.js";
@@ -166,6 +168,363 @@ describe("MCP plugin supervisor", () => {
     expect(await supervisor.test("remote")).toEqual({ ok: true, message: "已连接，共 3 个工具" });
     expect(await supervisor.status()).toEqual([{ name: "remote", enabled: true, connected: true, toolCount: 3, hostManaged: false }]);
   }, 30_000);
+
+  it("isolates healthy tool calls and tools() snapshots while an unrelated plugin hangs in test() or restart()", async () => {
+    const healthyUrl = await httpEndpoint("ok");
+    const sockets = new Set<import("node:net").Socket>();
+    const hangingServer = http.createServer((_req, _res) => {
+      // Intentionally never respond so the client hits connectTimeoutMs.
+    });
+    hangingServer.on("connection", (socket) => {
+      sockets.add(socket);
+      socket.on("close", () => sockets.delete(socket));
+    });
+    servers.push(hangingServer);
+    await new Promise<void>((resolve) => hangingServer.listen(0, "127.0.0.1", resolve));
+    const hangingUrl = `http://127.0.0.1:${(hangingServer.address() as { port: number }).port}/mcp`;
+
+    let stored: unknown = {
+      servers: [
+        { name: "healthy", enabled: true, transport: "http", url: healthyUrl, headers: { Authorization: "Bearer ok" } },
+        { name: "slow", enabled: true, transport: "http", url: hangingUrl },
+      ],
+    };
+    const supervisor = createMcpPluginSupervisor({
+      readConfig: async () => stored,
+      writeConfig: async (config: StoredMcpConfig) => { stored = config; },
+      presets: [],
+      connectTimeoutMs: 1_200,
+      outboundPolicy: { allowLoopback: true },
+    });
+    supervisors.push(supervisor);
+
+    try {
+      expect(await supervisor.test("healthy")).toEqual({ ok: true, message: "已连接，共 3 个工具" });
+      // Kick off two concurrent hanging tests on the slow plugin.
+      const slow1 = supervisor.test("slow");
+      const slow2 = supervisor.test("slow");
+      await new Promise((resolve) => setTimeout(resolve, 40));
+
+      const toolsStart = performance.now();
+      const tools = await supervisor.tools();
+      const toolsElapsed = performance.now() - toolsStart;
+      expect(tools.map((tool) => tool.name)).toContain("healthy__echo");
+      expect(toolsElapsed).toBeLessThan(300);
+
+      const echo = tools.find((tool) => tool.name === "healthy__echo")!;
+      const callStart = performance.now();
+      expect(await echo.call({ text: "fast" })).toEqual({ text: "echo:fast", isError: false });
+      const callElapsed = performance.now() - callStart;
+      expect(callElapsed).toBeLessThan(300);
+
+      const [r1, r2] = await Promise.all([slow1, slow2]);
+      expect(r1.ok).toBe(false);
+      expect(r2.ok).toBe(false);
+    } finally {
+      for (const socket of sockets) socket.destroy();
+    }
+  }, 15_000);
+
+  it("enforces a single combined deadline across connect and listTools", async () => {
+    const timers: ReturnType<typeof setTimeout>[] = [];
+    let stored: unknown = { servers: [{ name: "stalling", enabled: true, transport: "http", url: "http://127.0.0.1/unused" }] };
+    const supervisor = createMcpPluginSupervisor({
+      readConfig: async () => stored,
+      writeConfig: async (config: StoredMcpConfig) => { stored = config; },
+      presets: [],
+      connectTimeoutMs: 300,
+      outboundPolicy: { allowLoopback: true },
+      createTransport: (): Transport => {
+        const transport: Transport = {
+          async start() {},
+          async send(message: JSONRPCMessage) {
+            const req = message as { id?: number; method?: string };
+            if (req.method === "initialize" && req.id !== undefined) {
+              timers.push(setTimeout(() => {
+                transport.onmessage?.({
+                  jsonrpc: "2.0",
+                  id: req.id!,
+                  result: {
+                    protocolVersion: "2025-03-26",
+                    capabilities: { tools: {} },
+                    serverInfo: { name: "stalling", version: "1.0.0" },
+                  },
+                });
+              }, 200));
+            }
+            // Intentionally never respond to tools/list.
+          },
+          async close() {
+            for (const timer of timers.splice(0)) clearTimeout(timer);
+            transport.onclose?.();
+          },
+        };
+        return transport;
+      },
+    });
+    supervisors.push(supervisor);
+
+    const start = performance.now();
+    const result = await supervisor.test("stalling");
+    const elapsed = performance.now() - start;
+    expect(result.ok).toBe(false);
+    expect(result.message).toContain("超时");
+    // Combined deadline is 300ms (200ms initialize + 100ms remaining for listTools);
+    // two separate 300ms timeouts would take >= 500ms.
+    expect(elapsed).toBeLessThan(450);
+  }, 10_000);
+
+  it("coalesces overlapping config reconciles and runs at most one follow-up pass when config changes mid-flight", async () => {
+    let stored: unknown = { servers: [] };
+    let readCalls = 0;
+    let releaseFirstRead: (() => void) | undefined;
+    const firstReadGate = new Promise<void>((resolve) => { releaseFirstRead = resolve; });
+
+    const supervisor = createMcpPluginSupervisor({
+      readConfig: async () => {
+        readCalls += 1;
+        if (readCalls === 1) await firstReadGate;
+        return stored;
+      },
+      writeConfig: async (config: StoredMcpConfig) => { stored = config; },
+      presets: [],
+      connectTimeoutMs: 1_000,
+      outboundPolicy: { allowLoopback: true },
+    });
+    supervisors.push(supervisor);
+
+    // 3 overlapping status() calls share a single in-flight readConfig().
+    const s1 = supervisor.status();
+    const s2 = supervisor.status();
+    const s3 = supervisor.status();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(readCalls).toBe(1);
+
+    // Mutate config mid-flight via save(), then fire 2 more overlapping status() calls.
+    await supervisor.save({ servers: [{ name: "disabled-one", enabled: false, transport: "stdio", command: process.execPath, args: [] }] });
+    const readsAfterSave = readCalls; // 1 (in-flight) + 1 (save's merge read) = 2
+    const s4 = supervisor.status();
+    const s5 = supervisor.status();
+
+    releaseFirstRead!();
+    const results = await Promise.all([s1, s2, s3, s4, s5]);
+    // At most one follow-up planConfig() read should have executed for s4 + s5 combined.
+    expect(readCalls).toBe(readsAfterSave + 1);
+    expect(results[3]).toEqual([{ name: "disabled-one", enabled: false, connected: false, toolCount: 0, hostManaged: false }]);
+    expect(results[4]).toEqual([{ name: "disabled-one", enabled: false, connected: false, toolCount: 0, hostManaged: false }]);
+  }, 10_000);
+
+  it("discards stale config snapshots when save() removes a plugin before status() or tools() finishes reading", async () => {
+    for (const mode of ["status", "tools"] as const) {
+      let stored: unknown = {
+        servers: [{ name: "ephemeral", enabled: true, transport: "http", url: "http://127.0.0.1/unused" }],
+      };
+      let readCalls = 0;
+      let transportCalls = 0;
+      let releaseFirstRead: (() => void) | undefined;
+      const firstReadGate = new Promise<void>((resolve) => { releaseFirstRead = resolve; });
+
+      const supervisor = createMcpPluginSupervisor({
+        readConfig: async () => {
+          readCalls += 1;
+          const snapshot = stored;
+          if (readCalls === 1) await firstReadGate;
+          return snapshot;
+        },
+        writeConfig: async (config: StoredMcpConfig) => { stored = config; },
+        presets: [],
+        connectTimeoutMs: 1_000,
+        outboundPolicy: { allowLoopback: true },
+        createTransport: (): Transport => {
+          transportCalls += 1;
+          const transport: Transport = {
+            async start() {},
+            async send() {},
+            async close() { transport.onclose?.(); },
+          };
+          return transport;
+        },
+      });
+      supervisors.push(supervisor);
+
+      const pending = mode === "status" ? supervisor.status() : supervisor.tools();
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      expect(readCalls).toBe(1);
+
+      // Remove the plugin via save() while the initial readConfig() is still awaiting with a stale snapshot.
+      await supervisor.save({ servers: [] });
+      releaseFirstRead!();
+
+      const result = await pending;
+      expect(result).toEqual([]);
+      expect(transportCalls).toBe(0);
+    }
+  }, 10_000);
+
+  it("aborts stale connect after async outbound URL validation when config changes mid-validation", async () => {
+    // 1. Plugin removed via save() while async DNS validation is in flight -> never creates transport.
+    {
+      let dnsStarted: (() => void) | undefined;
+      const dnsStartedPromise = new Promise<void>((resolve) => { dnsStarted = resolve; });
+      let releaseDns: (() => void) | undefined;
+      const dnsGate = new Promise<void>((resolve) => { releaseDns = resolve; });
+      let transportCalls = 0;
+
+      const { supervisor } = supervise(
+        { servers: [{ name: "ephemeral", enabled: true, transport: "http", url: "https://ephemeral.example/mcp" }] },
+        [],
+        [],
+        {
+          connectTimeoutMs: 5_000,
+          outboundPolicy: {
+            allowLoopback: false,
+            dnsLookup: async () => {
+              dnsStarted!();
+              await dnsGate;
+              return [{ address: "93.184.216.34", family: 4 as const }];
+            },
+          },
+          createTransport: (): Transport => {
+            transportCalls += 1;
+            const transport: Transport = {
+              async start() {},
+              async send() {},
+              async close() { transport.onclose?.(); },
+            };
+            return transport;
+          },
+        },
+      );
+
+      const pendingStatus = supervisor.status();
+      await dnsStartedPromise;
+      await supervisor.save({ servers: [] });
+      releaseDns!();
+
+      expect(await pendingStatus).toEqual([]);
+      expect(transportCalls).toBe(0);
+    }
+
+    // 2. Plugin URL updated via save() while async DNS validation for the old URL is in flight ->
+    //    never creates transport for the old URL and converges on connecting the new URL.
+    {
+      let oldDnsStarted: (() => void) | undefined;
+      const oldDnsStartedPromise = new Promise<void>((resolve) => { oldDnsStarted = resolve; });
+      let releaseOldDns: (() => void) | undefined;
+      const oldDnsGate = new Promise<void>((resolve) => { releaseOldDns = resolve; });
+      const createdUrls: string[] = [];
+
+      const { supervisor } = supervise(
+        { servers: [{ name: "remote", enabled: true, transport: "http", url: "https://old.example/mcp" }] },
+        [],
+        [],
+        {
+          connectTimeoutMs: 5_000,
+          outboundPolicy: {
+            allowLoopback: false,
+            dnsLookup: async (hostname) => {
+              if (hostname === "old.example") {
+                oldDnsStarted!();
+                await oldDnsGate;
+                return [{ address: "93.184.216.34", family: 4 as const }];
+              }
+              return [{ address: "93.184.216.35", family: 4 as const }];
+            },
+          },
+          createTransport: (spec): Transport => {
+            if (spec.transport !== "stdio") createdUrls.push(spec.url);
+            const transport: Transport = {
+              async start() {},
+              async send(message: JSONRPCMessage) {
+                const req = message as { id?: number; method?: string };
+                if (req.method === "initialize" && req.id !== undefined) {
+                  queueMicrotask(() => {
+                    transport.onmessage?.({
+                      jsonrpc: "2.0",
+                      id: req.id!,
+                      result: {
+                        protocolVersion: "2025-03-26",
+                        capabilities: { tools: {} },
+                        serverInfo: { name: "remote", version: "1.0.0" },
+                      },
+                    });
+                  });
+                } else if (req.method === "tools/list" && req.id !== undefined) {
+                  queueMicrotask(() => {
+                    transport.onmessage?.({
+                      jsonrpc: "2.0",
+                      id: req.id!,
+                      result: {
+                        tools: [{ name: "ping", description: "ping", inputSchema: { type: "object" } }],
+                      },
+                    });
+                  });
+                }
+              },
+              async close() { transport.onclose?.(); },
+            };
+            return transport;
+          },
+        },
+      );
+
+      const pendingStatus = supervisor.status();
+      await oldDnsStartedPromise;
+      await supervisor.save({
+        servers: [{ name: "remote", enabled: true, transport: "http", url: "https://new.example/mcp" }],
+      });
+      releaseOldDns!();
+
+      expect(await pendingStatus).toEqual([{ name: "remote", enabled: true, connected: true, toolCount: 1, hostManaged: false }]);
+      expect(createdUrls).toEqual(["https://new.example/mcp"]);
+    }
+  }, 10_000);
+
+  it("shuts down safely during an active connect without leaking clients or allowing new connections", async () => {
+    let started = 0;
+    let closedCount = 0;
+    let stored: unknown = { servers: [{ name: "hanging", enabled: true, transport: "http", url: "http://127.0.0.1/unused" }] };
+
+    const supervisor = createMcpPluginSupervisor({
+      readConfig: async () => stored,
+      writeConfig: async (config: StoredMcpConfig) => { stored = config; },
+      presets: [],
+      connectTimeoutMs: 5_000,
+      outboundPolicy: { allowLoopback: true },
+      createTransport: (): Transport => {
+        const transport: Transport = {
+          async start() {
+            started += 1;
+            await new Promise(() => undefined);
+          },
+          async send() {},
+          async close() {
+            closedCount += 1;
+            transport.onclose?.();
+          },
+        };
+        return transport;
+      },
+    });
+    supervisors.push(supervisor);
+
+    const pendingTest = supervisor.test("hanging");
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(started).toBe(1);
+
+    const closeStart = performance.now();
+    await supervisor.close();
+    const closeElapsed = performance.now() - closeStart;
+    expect(closeElapsed).toBeLessThan(500);
+    expect(closedCount).toBeGreaterThanOrEqual(1);
+
+    const testResult = await pendingTest;
+    expect(testResult.ok).toBe(false);
+
+    // No new connections may be started after close().
+    expect(await supervisor.tools()).toEqual([]);
+    expect(started).toBe(1);
+  }, 10_000);
 
   it("blocks loopback, private, cloud metadata, and DNS-resolved private MCP URLs under default Web Host policy before any request is sent", async () => {
     let hits = 0;
