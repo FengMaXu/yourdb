@@ -41,10 +41,33 @@ import { join } from "node:path";
     };
     expect(payload).toEqual({
       token: expect.any(String),
-      expires_at: 0,
+      expires_at: expect.any(Number),
       user: { id: expect.any(String), username: "alice", display_name: "Alice Admin" },
     });
+    expect(payload.expires_at).toBeGreaterThan(Date.now());
     expect(hashSpy).toHaveBeenCalledTimes(1);
+
+    const setCookie = registered.headers["set-cookie"] as string;
+    expect(setCookie).toContain(`data_agent_session=${encodeURIComponent(payload.token)}`);
+    expect(setCookie).toContain("HttpOnly");
+    expect(setCookie).toContain("SameSite=Lax");
+    const maxAgeMatch = /Max-Age=(\d+)/.exec(setCookie);
+    expect(maxAgeMatch).not.toBeNull();
+    const expectedMaxAge = Math.max(0, Math.floor((payload.expires_at - Date.now()) / 1000));
+    expect(Math.abs(Number(maxAgeMatch![1]) - expectedMaxAge)).toBeLessThanOrEqual(5);
+    const cookiePair = setCookie.split(";")[0]!;
+
+    const cookieStatus = await app.inject({
+      method: "GET",
+      url: "/auth/status",
+      headers: { cookie: cookiePair },
+    });
+    expect(cookieStatus.statusCode).toBe(200);
+    expect(cookieStatus.json()).toEqual({
+      authenticated: true,
+      user: payload.user,
+      registration_open: false,
+    });
 
     const status = await app.inject({
       method: "GET",
@@ -162,26 +185,234 @@ import { join } from "node:path";
     await app.close(); await rm(root, { recursive: true, force: true });
   });
 
-  it("accepts a query access token for authenticated inline workspace images", async () => {
+  it("authenticates inline workspace images via HttpOnly session cookie and rejects query access tokens", async () => {
     const root = await mkdtemp(join(tmpdir(), "data-agent-server-auth-image-"));
     const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
     await writeFile(join(root, "chart.png"), png);
     const runtime = new DataAgentRuntime();
     const app = await createRuntimeServer(runtime, { workspace: new WorkspaceStore(root) });
     const registered = await app.inject({ method: "POST", url: "/auth/register", payload: { username: "alice", password: "secret" } });
-    const token = registered.json().token as string;
+    expect(registered.statusCode).toBe(200);
+    const { token, expires_at } = registered.json() as { token: string; expires_at: number };
+    expect(expires_at).toBeGreaterThan(Date.now());
+    const setCookie = registered.headers["set-cookie"] as string;
+    expect(setCookie).toContain("data_agent_session=");
+    expect(setCookie).toContain("HttpOnly");
+    expect(setCookie).toContain("SameSite=Lax");
+    expect(setCookie).toContain("Path=/");
+    const cookiePair = setCookie.split(";")[0]!;
 
-    const response = await app.inject({
+    // Query parameter ?access_token= must be rejected on both /auth/status and /api/workspace/download.
+    const statusWithQuery = await app.inject({
+      method: "GET",
+      url: `/auth/status?access_token=${encodeURIComponent(token)}`,
+    });
+    expect(statusWithQuery.statusCode).toBe(200);
+    expect(statusWithQuery.json().authenticated).toBe(false);
+
+    const downloadWithQuery = await app.inject({
       method: "GET",
       url: `/api/workspace/download?path=session-A%2Fchart.png&access_token=${encodeURIComponent(token)}`,
     });
+    expect(downloadWithQuery.statusCode).toBe(401);
 
+    // HttpOnly session cookie authenticates GET requests.
+    const response = await app.inject({
+      method: "GET",
+      url: "/api/workspace/download?path=session-A%2Fchart.png",
+      headers: { cookie: cookiePair },
+    });
     expect(response.statusCode).toBe(200);
     expect(response.headers["content-type"]).toBe("image/png");
     expect(response.headers["x-content-type-options"]).toBe("nosniff");
     expect(response.headers["content-disposition"]).toBeUndefined();
     expect(response.rawPayload).toEqual(png);
+
+    // Logout revokes the session and clears the cookie.
+    const loggedOut = await app.inject({
+      method: "POST",
+      url: "/auth/logout",
+      headers: { cookie: cookiePair },
+    });
+    expect(loggedOut.statusCode).toBe(200);
+    expect(loggedOut.headers["set-cookie"]).toContain("Max-Age=0");
+    const afterLogout = await app.inject({
+      method: "GET",
+      url: "/api/workspace/download?path=session-A%2Fchart.png",
+      headers: { cookie: cookiePair },
+    });
+    expect(afterLogout.statusCode).toBe(401);
+
     await app.close(); await rm(root, { recursive: true, force: true });
+  });
+
+  it("marks session cookie Secure over HTTPS and enforces server-side CSRF Origin/Referer checks on state-changing cookie requests", async () => {
+    const root = await mkdtemp(join(tmpdir(), "data-agent-server-csrf-"));
+    const runtime = new DataAgentRuntime();
+    const hashSpy = vi.spyOn(
+      runtime.authService as unknown as { hash: (password: string, salt: Buffer) => Promise<Buffer> },
+      "hash",
+    );
+    const app = await createRuntimeServer(runtime, {
+      corsOrigin: "https://ui.example.com/",
+      workspace: new WorkspaceStore(root),
+    });
+    const registered = await app.inject({
+      method: "POST",
+      url: "/auth/register",
+      headers: { origin: "https://ui.example.com", "x-forwarded-proto": "https" },
+      payload: { username: "alice", password: "secret" },
+    });
+    expect(registered.statusCode).toBe(200);
+    expect(hashSpy).toHaveBeenCalledTimes(1);
+    const { token, expires_at } = registered.json() as { token: string; expires_at: number };
+    expect(expires_at).toBeGreaterThan(Date.now());
+    expect(registered.headers["access-control-allow-origin"]).toBe("https://ui.example.com");
+    expect(registered.headers["access-control-allow-credentials"]).toBe("true");
+    const setCookie = registered.headers["set-cookie"] as string;
+    expect(setCookie).toContain("SameSite=None");
+    expect(setCookie).toContain("Secure");
+    expect(setCookie).toContain("HttpOnly");
+    const cookiePair = setCookie.split(";")[0]!;
+
+    const probePayload = { protocolVersion: 1, requestId: "csrf-probe", command: { type: "runtime.probe" } };
+
+    // Cross-site POST with session cookie from an untrusted Origin must be rejected before execution.
+    const evilOrigin = await app.inject({
+      method: "POST",
+      url: "/api/runtime/command",
+      headers: { cookie: cookiePair, origin: "https://evil.example" },
+      payload: probePayload,
+    });
+    expect(evilOrigin.statusCode).toBe(403);
+    expect(evilOrigin.json()).toEqual({ error: { code: "CSRF_ORIGIN_DENIED" } });
+
+    // Origin: null (sandboxed iframe / data URL) must be rejected.
+    const nullOrigin = await app.inject({
+      method: "POST",
+      url: "/api/runtime/command",
+      headers: { cookie: cookiePair, origin: "null" },
+      payload: probePayload,
+    });
+    expect(nullOrigin.statusCode).toBe(403);
+    expect(nullOrigin.json()).toEqual({ error: { code: "CSRF_ORIGIN_DENIED" } });
+
+    // Missing Origin and Referer when cross-site credentials (SameSite=None) are enabled must be rejected.
+    const missingOrigin = await app.inject({
+      method: "POST",
+      url: "/api/runtime/command",
+      headers: { cookie: cookiePair },
+      payload: probePayload,
+    });
+    expect(missingOrigin.statusCode).toBe(403);
+    expect(missingOrigin.json()).toEqual({ error: { code: "CSRF_ORIGIN_DENIED" } });
+
+    // Untrusted Referer fallback must be rejected.
+    const evilReferer = await app.inject({
+      method: "POST",
+      url: "/auth/logout",
+      headers: { cookie: cookiePair, referer: "https://evil.example/logout-trap" },
+    });
+    expect(evilReferer.statusCode).toBe(403);
+    expect(evilReferer.json()).toEqual({ error: { code: "CSRF_ORIGIN_DENIED" } });
+
+    // Session must still be valid because the rejected CSRF logout did not execute.
+    const stillAuthed = await app.inject({
+      method: "GET",
+      url: "/auth/status",
+      headers: { cookie: cookiePair, origin: "https://evil.example" },
+    });
+    expect(stillAuthed.statusCode).toBe(200);
+    expect(stillAuthed.json().authenticated).toBe(true);
+
+    // Multipart upload with session cookie from an untrusted Origin must be rejected before parsing.
+    const form = new FormData();
+    form.append("file", new Blob(["evil"]), "evil.txt");
+    const evilUpload = await app.inject({
+      method: "POST",
+      url: "/api/workspace/upload",
+      headers: { cookie: cookiePair, origin: "https://evil.example", "content-type": "multipart/form-data" },
+      payload: form as any,
+    });
+    expect(evilUpload.statusCode).toBe(403);
+    expect(evilUpload.json()).toEqual({ error: { code: "CSRF_ORIGIN_DENIED" } });
+
+    // Trusted Origin succeeds.
+    const trustedOrigin = await app.inject({
+      method: "POST",
+      url: "/api/runtime/command",
+      headers: { cookie: cookiePair, origin: "https://ui.example.com" },
+      payload: probePayload,
+    });
+    expect(trustedOrigin.statusCode).toBe(200);
+
+    // Trusted Referer fallback succeeds when Origin is absent.
+    const trustedReferer = await app.inject({
+      method: "POST",
+      url: "/api/runtime/command",
+      headers: { cookie: cookiePair, referer: "https://ui.example.com/app" },
+      payload: probePayload,
+    });
+    expect(trustedReferer.statusCode).toBe(200);
+
+    // Non-browser Bearer token auth is unaffected by cookie CSRF checks.
+    const bearerReq = await app.inject({
+      method: "POST",
+      url: "/api/runtime/command",
+      headers: { authorization: `Bearer ${token}` },
+      payload: probePayload,
+    });
+    expect(bearerReq.statusCode).toBe(200);
+
+    // Logout from trusted Origin succeeds.
+    const trustedLogout = await app.inject({
+      method: "POST",
+      url: "/auth/logout",
+      headers: { cookie: cookiePair, origin: "https://ui.example.com" },
+    });
+    expect(trustedLogout.statusCode).toBe(200);
+
+    await app.close();
+    await rm(root, { recursive: true, force: true });
+  });
+
+  it("rejects mismatched Origin on state-changing cookie requests even without corsOrigin", async () => {
+    const app = await createRuntimeServer(new DataAgentRuntime());
+    const registered = await app.inject({
+      method: "POST",
+      url: "/auth/register",
+      payload: { username: "alice", password: "secret" },
+    });
+    const cookiePair = (registered.headers["set-cookie"] as string).split(";")[0]!;
+    const rejected = await app.inject({
+      method: "POST",
+      url: "/api/runtime/command",
+      headers: { cookie: cookiePair, origin: "https://evil.example" },
+      payload: { protocolVersion: 1, requestId: "csrf-lax", command: { type: "runtime.probe" } },
+    });
+    expect(rejected.statusCode).toBe(403);
+    expect(rejected.json()).toEqual({ error: { code: "CSRF_ORIGIN_DENIED" } });
+    await app.close();
+  });
+
+  it("rejects concurrent /auth/register requests with AUTH_REGISTRATION_CLOSED after the first user", async () => {
+    const runtime = new DataAgentRuntime();
+    const app = await createRuntimeServer(runtime);
+    const responses = await Promise.all(
+      [1, 2, 3, 4].map((i) =>
+        app.inject({
+          method: "POST",
+          url: "/auth/register",
+          payload: { username: `user-${i}`, password: `password-${i}` },
+        }),
+      ),
+    );
+    const ok = responses.filter((r) => r.statusCode === 200);
+    const closed = responses.filter((r) => r.statusCode === 400 && r.json()?.error?.code === "AUTH_REGISTRATION_CLOSED");
+    expect(ok).toHaveLength(1);
+    expect(closed).toHaveLength(3);
+    expect(await runtime.authService.userCount()).toBe(1);
+    await app.close();
   });
 
   it("authorizes every session-scoped command before Runtime dispatch", async () => {

@@ -29,7 +29,11 @@ export interface RuntimeServerOptions {
   publicationReader?: {
     readPublication(publicationId: string, context: { readonly sessionId: string; readonly userId: string }): Promise<{ readonly summary: { readonly format: "inline" | "csv"; readonly contentHash: string }; readonly content: string }>;
   };
+  /** Explicit allowed frontend origin for cross-origin deployments using credentials + SameSite=None; Secure cookies. */
+  corsOrigin?: string;
 }
+
+const SESSION_COOKIE_NAME = "data_agent_session";
 
 export async function createRuntimeServer(
   runtime: ApplicationCommandHost,
@@ -48,6 +52,32 @@ export async function createRuntimeServer(
   });
   await app.register(multipart, { limits: { fileSize: 100 * 1024 * 1024 } });
   const auth = options.authService ?? runtime.authService;
+  const corsOrigin = normalizeOrigin(options.corsOrigin);
+  app.addHook("onRequest", async (request, reply) => {
+    const originHeader = firstHeaderValue(request.headers.origin);
+    if (corsOrigin && originHeader && normalizeOrigin(originHeader) === corsOrigin) {
+      reply.header("Access-Control-Allow-Origin", corsOrigin);
+      reply.header("Access-Control-Allow-Credentials", "true");
+      reply.header("Vary", "Origin");
+      if (request.method === "OPTIONS") {
+        reply.header("Access-Control-Allow-Methods", "GET, POST, PATCH, DELETE, OPTIONS");
+        reply.header("Access-Control-Allow-Headers", "Content-Type, Authorization, Last-Event-ID");
+        return reply.code(204).send();
+      }
+    }
+    // Enforce server-side Origin/Referer CSRF validation on state-changing cookie requests.
+    // CORS headers alone only block cross-origin response reads; SameSite=None cookies are still
+    // attached to cross-site POSTs unless the server rejects untrusted origins before execution.
+    if (isStateChangingMethod(request.method) && !extractBearerToken(request) && parseCookie(request.headers.cookie, SESSION_COOKIE_NAME)) {
+      if (!isTrustedCookieRequestOrigin(request, corsOrigin)) {
+        return reply.code(403).send({ error: { code: "CSRF_ORIGIN_DENIED" } });
+      }
+    }
+  });
+  const cookieOptions = (request: FastifyRequest) => ({
+    sameSite: corsOrigin ? ("None" as const) : ("Lax" as const),
+    secure: Boolean(corsOrigin) || isHttpsRequest(request),
+  });
   const publicUser = (user: { id: string; username: string; displayName: string }) => ({ id: user.id, username: user.username, display_name: user.displayName });
   app.post("/auth/register", async (request, reply) => {
     const body = request.body as { username?: string; password?: string; displayName?: string; display_name?: string };
@@ -61,7 +91,8 @@ export async function createRuntimeServer(
             await auth.register(username, password, displayName);
             return auth.login(username, password);
           })();
-      return { token: result.token, expires_at: 0, user: publicUser(result.user) };
+      reply.header("Set-Cookie", serializeSessionCookie(result.token, result.expiresAt, cookieOptions(request)));
+      return { token: result.token, expires_at: result.expiresAt, user: publicUser(result.user) };
     } catch (error) {
       const code = error instanceof Error && error.message === "AUTH_REGISTRATION_CLOSED" ? "AUTH_REGISTRATION_CLOSED" : "AUTH_REGISTRATION_FAILED";
       return reply.code(400).send({ error: { code } });
@@ -71,7 +102,8 @@ export async function createRuntimeServer(
     const body = request.body as { username?: string; password?: string };
     try {
       const result = await auth.login(body.username ?? "", body.password ?? "");
-      return { token: result.token, expires_at: 0, user: publicUser(result.user) };
+      reply.header("Set-Cookie", serializeSessionCookie(result.token, result.expiresAt, cookieOptions(request)));
+      return { token: result.token, expires_at: result.expiresAt, user: publicUser(result.user) };
     } catch {
       return reply.code(401).send({ error: { code: "AUTH_INVALID_CREDENTIALS" } });
     }
@@ -81,7 +113,12 @@ export async function createRuntimeServer(
     const registrationOpen = (await auth.userCount()) === 0;
     return { authenticated: Boolean(user), user: user ? publicUser(user) : null, registration_open: registrationOpen };
   });
-  app.post("/auth/logout", async (request) => { await auth.logout(requestToken(request) ?? ""); return { ok: true }; });
+  app.post("/auth/logout", async (request, reply) => {
+    const token = requestToken(request);
+    if (token) await auth.logout(token);
+    reply.header("Set-Cookie", clearSessionCookie(cookieOptions(request)));
+    return { ok: true };
+  });
   const contextFactory = options.contextFactory ?? (async (request: FastifyRequest): Promise<RequestContext> => {
     const user = await auth.authenticate(requestToken(request));
     if (!user) throw new Error("AUTH_REQUIRED");
@@ -173,7 +210,13 @@ export async function createRuntimeServer(
     const rawCursor = query.after_sequence ?? (Array.isArray(headerCursor) ? headerCursor[0] : headerCursor);
     const hasCursor = typeof rawCursor === "string" && /^\d+$/.test(rawCursor);
     const afterSequence = parseEventCursor(rawCursor);
-    reply.raw.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-cache", Connection: "keep-alive" });
+    const sseHeaders: Record<string, string> = { "Content-Type": "text/event-stream", "Cache-Control": "no-cache", Connection: "keep-alive" };
+    if (corsOrigin && normalizeOrigin(firstHeaderValue(request.headers.origin)) === corsOrigin) {
+      sseHeaders["Access-Control-Allow-Origin"] = corsOrigin;
+      sseHeaders["Access-Control-Allow-Credentials"] = "true";
+      sseHeaders["Vary"] = "Origin";
+    }
+    reply.raw.writeHead(200, sseHeaders);
     // Flush headers now: once the client sees the response, its subscription exists.
     reply.raw.write(": connected\n\n");
     // Which process this is, and where its events stand: a client whose cursor came from
@@ -315,18 +358,119 @@ function workspaceContentType(relativePath: string): string {
   } as Record<string, string>)[extension] ?? "application/octet-stream";
 }
 
-function requestToken(request: FastifyRequest): string | undefined {
-  const authorization = request.headers.authorization;
-  const value = Array.isArray(authorization) ? authorization[0] : authorization;
-  const match = typeof value === "string" ? /^Bearer\s+(.+)$/i.exec(value.trim()) : null;
-  if (match?.[1]) return match[1];
+function isHttpsRequest(request: FastifyRequest): boolean {
+  if (request.protocol === "https") return true;
+  const forwarded = request.headers["x-forwarded-proto"];
+  const raw = Array.isArray(forwarded) ? forwarded[0] : forwarded;
+  if (typeof raw !== "string") return false;
+  return raw.split(",")[0]?.trim().toLowerCase() === "https";
+}
 
-  // Native browser resources such as <img> and EventSource cannot attach an
-  // Authorization header. Allow a query token on GET requests only; mutating
-  // endpoints continue to require the Bearer header.
-  if (request.method !== "GET") return undefined;
-  const query = request.query as { access_token?: unknown };
-  return typeof query.access_token === "string" && query.access_token ? query.access_token : undefined;
+function serializeSessionCookie(
+  token: string,
+  expiresAt: number,
+  options: { readonly sameSite: "Lax" | "None"; readonly secure: boolean },
+): string {
+  const maxAge = Math.max(0, Math.floor((expiresAt - Date.now()) / 1000));
+  const parts = [
+    `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}`,
+    "Path=/",
+    "HttpOnly",
+    `SameSite=${options.sameSite}`,
+    `Max-Age=${maxAge}`,
+  ];
+  if (options.secure) parts.push("Secure");
+  return parts.join("; ");
+}
+
+function clearSessionCookie(options: { readonly sameSite: "Lax" | "None"; readonly secure: boolean }): string {
+  const parts = [
+    `${SESSION_COOKIE_NAME}=`,
+    "Path=/",
+    "HttpOnly",
+    `SameSite=${options.sameSite}`,
+    "Max-Age=0",
+    "Expires=Thu, 01 Jan 1970 00:00:00 GMT",
+  ];
+  if (options.secure) parts.push("Secure");
+  return parts.join("; ");
+}
+
+function parseCookie(header: string | string[] | undefined, name: string): string | undefined {
+  const raw = Array.isArray(header) ? header.join("; ") : header;
+  if (typeof raw !== "string" || !raw) return undefined;
+  for (const part of raw.split(";")) {
+    const idx = part.indexOf("=");
+    if (idx <= 0) continue;
+    if (part.slice(0, idx).trim() !== name) continue;
+    const value = part.slice(idx + 1).trim();
+    if (!value) return undefined;
+    try {
+      return decodeURIComponent(value);
+    } catch {
+      return value;
+    }
+  }
+  return undefined;
+}
+
+function firstHeaderValue(header: string | string[] | undefined): string | undefined {
+  return Array.isArray(header) ? header[0] : header;
+}
+
+function normalizeOrigin(raw: string | undefined): string | undefined {
+  const trimmed = raw?.trim();
+  if (!trimmed) return undefined;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return undefined;
+    return parsed.origin;
+  } catch {
+    return undefined;
+  }
+}
+
+function isStateChangingMethod(method: string): boolean {
+  const upper = method.toUpperCase();
+  return upper !== "GET" && upper !== "HEAD" && upper !== "OPTIONS";
+}
+
+function requestSelfOrigin(request: FastifyRequest): string | undefined {
+  const host = firstHeaderValue(request.headers.host)?.trim();
+  if (!host) return undefined;
+  return normalizeOrigin(`${isHttpsRequest(request) ? "https" : "http"}://${host}`);
+}
+
+function isTrustedCookieRequestOrigin(request: FastifyRequest, corsOrigin: string | undefined): boolean {
+  const allowed = new Set<string>();
+  const selfOrigin = requestSelfOrigin(request);
+  if (selfOrigin) allowed.add(selfOrigin);
+  if (corsOrigin) allowed.add(corsOrigin);
+
+  const rawOrigin = firstHeaderValue(request.headers.origin);
+  if (rawOrigin !== undefined) {
+    const origin = normalizeOrigin(rawOrigin);
+    return Boolean(origin && allowed.has(origin));
+  }
+
+  const rawReferer = firstHeaderValue(request.headers.referer);
+  if (rawReferer !== undefined) {
+    const refererOrigin = normalizeOrigin(rawReferer);
+    return Boolean(refererOrigin && allowed.has(refererOrigin));
+  }
+
+  // When cross-origin credentials (SameSite=None) are enabled, require an explicit trusted Origin/Referer.
+  return !corsOrigin;
+}
+
+function extractBearerToken(request: FastifyRequest): string | undefined {
+  const value = firstHeaderValue(request.headers.authorization);
+  const match = typeof value === "string" ? /^Bearer\s+(.+)$/i.exec(value.trim()) : null;
+  return match?.[1];
+}
+
+function requestToken(request: FastifyRequest): string | undefined {
+  return extractBearerToken(request) ?? parseCookie(request.headers.cookie, SESSION_COOKIE_NAME);
 }
 
 function parseEventCursor(value: unknown): number {

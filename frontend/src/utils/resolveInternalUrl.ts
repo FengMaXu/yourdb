@@ -6,7 +6,7 @@
  * resolution consistent across chat messages and the global preview surface.
  */
 
-import { API_BASE_URL, getAuthToken } from '../api/client';
+import { API_BASE_URL } from '../api/client';
 
 const INTERNAL_PREFIXES = ['/workspace/', '/api/'];
 const SESSION_RELATIVE_WORKSPACE_ROOTS = ['data', 'output', 'dashboards', 'reports'];
@@ -59,13 +59,6 @@ export function workspaceLinkPath(href: string | undefined): string | undefined 
     const value = href?.trim();
     if (!value || /^(?:[a-z][a-z0-9+.-]*:|#|\?|\/\/)/i.test(value)) return undefined;
     return sessionFilePath(value.startsWith('/') ? value.slice(1) : value);
-}
-
-function appendAuthToken(url: string): string {
-    const token = getAuthToken();
-    if (!token || /(?:[?&])access_token=/.test(url)) return url;
-    const separator = url.includes('?') ? '&' : '?';
-    return `${url}${separator}access_token=${encodeURIComponent(token)}`;
 }
 
 function toAbsoluteApiUrl(href: string): URL {
@@ -140,7 +133,7 @@ function buildWorkspaceFileUrl(endpoint: 'download' | 'preview', path: string): 
     if (isDesktopRuntime()) return buildDesktopWorkspaceUrl(endpoint, path);
     const url = new URL(`${API_BASE_URL}/api/workspace/download`, API_BASE_URL || window.location.origin);
     url.searchParams.set('path', path);
-    return appendAuthTokenWithoutDuplicate(url);
+    return url.toString();
 }
 
 /** Resolve an internal relative API path to an absolute URL with auth. */
@@ -169,7 +162,7 @@ export function resolveInternalUrl(href: string | undefined, currentSessionId?: 
                 // Not a workspace or publication path: fall through to the API URL.
             }
         }
-        return appendAuthToken(`${API_BASE_URL}${normalizedHref}`);
+        return `${API_BASE_URL}${normalizedHref}`;
     }
 
     return href;
@@ -194,7 +187,7 @@ export function resolveWorkspaceDownloadUrl(href: string | undefined, currentSes
         if (isDesktopRuntime()) return buildDesktopWorkspaceUrl('download', normalizedPath);
         url.pathname = url.pathname.replace(/\/(?:download|preview)$/, '/download');
         url.searchParams.set('path', normalizedPath);
-        return appendAuthTokenWithoutDuplicate(url);
+        return url.toString();
     } catch {
         return resolveInternalUrl(value, currentSessionId);
     }
@@ -273,12 +266,4 @@ function normalizeWorkspaceDownloadPath(href: string, currentSessionId?: string)
     } catch {
         return href;
     }
-}
-
-function appendAuthTokenWithoutDuplicate(url: URL): string {
-    if (!url.searchParams.has('access_token')) {
-        const token = getAuthToken();
-        if (token) url.searchParams.set('access_token', token);
-    }
-    return url.toString();
 }

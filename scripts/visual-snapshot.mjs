@@ -147,8 +147,11 @@ async function launch(userDataDir) {
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** One tab per screenshot, so no state leaks between pages. */
-async function snapshot(browser, { url, viewport, clock, storage }) {
-  const { targetId } = await browser.send("Target.createTarget", { url: "about:blank" });
+async function snapshot(browser, { url, viewport, clock, storage, browserContextId }) {
+  const { targetId } = await browser.send("Target.createTarget", {
+    url: "about:blank",
+    ...(browserContextId ? { browserContextId } : {}),
+  });
   const { sessionId } = await browser.send("Target.attachToTarget", { targetId, flatten: true });
   const send = (method, params) => browser.send(method, params, sessionId);
   const errors = [];
@@ -256,6 +259,88 @@ function compare(actualBuffer, baselineBuffer) {
   return { ok: ratio <= maxDiffRatio, pixels, ratio, diff: PNG.sync.write(diff), detail: `${pixels} px (${(ratio * 100).toFixed(3)}%)` };
 }
 
+/** Sign in inside a dedicated browser context so HttpOnly session cookies live in that context's jar. */
+async function signInBrowserContext(browser, hostUrl, browserContextId, { username, password }) {
+  const { targetId } = await browser.send("Target.createTarget", { url: "about:blank", browserContextId });
+  const { sessionId } = await browser.send("Target.attachToTarget", { targetId, flatten: true });
+  const send = (method, params) => browser.send(method, params, sessionId);
+  try {
+    await send("Page.enable");
+    await send("Runtime.enable");
+    const loaded = new Promise((resolve) => {
+      const finish = () => { browser.listeners.delete(done); clearTimeout(timer); resolve(); };
+      const done = (message) => { if (message.sessionId === sessionId && message.method === "Page.loadEventFired") finish(); };
+      const timer = setTimeout(finish, 30_000);
+      browser.listeners.add(done);
+    });
+    await send("Page.navigate", { url: `${hostUrl}/app` });
+    await loaded;
+    const { result, exceptionDetails } = await send("Runtime.evaluate", {
+      expression: `(async () => {
+        const loginRes = await fetch('/auth/login', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ username: ${JSON.stringify(username)}, password: ${JSON.stringify(password)} }),
+        });
+        if (!loginRes.ok) throw new Error('browser /auth/login failed: HTTP ' + loginRes.status);
+        const statusRes = await fetch('/auth/status', { credentials: 'same-origin' });
+        if (!statusRes.ok) throw new Error('browser /auth/status failed: HTTP ' + statusRes.status);
+        const status = await statusRes.json();
+        if (!status.authenticated || status.user?.username !== ${JSON.stringify(username)}) {
+          throw new Error('browser session not authenticated after login: ' + JSON.stringify(status));
+        }
+        const runtime = async (type, extra = {}) => {
+          const res = await fetch('/api/runtime/command', {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ protocolVersion: 1, requestId: 'visual-' + Math.random(), command: { type, ...extra } }),
+          });
+          if (!res.ok) throw new Error('runtime ' + type + ' failed: HTTP ' + res.status);
+          return (await res.json()).response;
+        };
+        const tasks = (await runtime('task.list')).items;
+        const sessions = (await Promise.all(tasks.map((task) => runtime('session.list', { taskId: task.id }))))
+          .flatMap((res, index) => res.items.map((item) => ({ ...item, taskId: tasks[index].id })));
+        return { sessions };
+      })()`,
+      returnByValue: true,
+      awaitPromise: true,
+    });
+    if (exceptionDetails) throw new Error(exceptionDetails.exception?.description ?? exceptionDetails.text);
+    return result.value.sessions;
+  } finally {
+    await browser.send("Target.closeTarget", { targetId }).catch(() => undefined);
+  }
+}
+
+/** Verify the real browser auth state before running page steps or taking screenshots. */
+async function assertPageAuthState(tab, page, expectedUsername) {
+  const state = await tab.evaluate(`(async () => {
+    const res = await fetch('/auth/status', { credentials: 'same-origin' });
+    const status = res.ok ? await res.json() : null;
+    const hasLoginForm = Boolean(document.querySelector('#auth-username') && document.querySelector('#auth-password'));
+    const hasLegacyToken = (() => { try { return Boolean(localStorage.getItem('data-agent:auth-token')); } catch { return false; } })();
+    return { ok: res.ok, status, hasLoginForm, hasLegacyToken };
+  })()`);
+  if (!state?.ok || !state.status) throw new Error("failed to query /auth/status before snapshot");
+  if (state.hasLegacyToken) throw new Error("unexpected legacy data-agent:auth-token found in localStorage");
+  if (page.auth) {
+    if (!state.status.authenticated || state.status.user?.username !== expectedUsername) {
+      throw new Error(`expected authenticated session for ${expectedUsername}, got ${JSON.stringify(state.status)}`);
+    }
+    if (state.hasLoginForm) throw new Error("authenticated page rendered the login form instead of the app");
+  } else {
+    if (state.status.authenticated) {
+      throw new Error(`anonymous page unexpectedly authenticated as ${JSON.stringify(state.status.user)}`);
+    }
+    if (page.name === "login" && !state.hasLoginForm) {
+      throw new Error("anonymous login page did not render the login form");
+    }
+  }
+}
+
 // ─── Run ──────────────────────────────────────────────────────────────────────
 if (!existsSync(path.join(root, "frontend", "dist", "index.html"))) throw new Error("frontend/dist is missing; run npm run build --workspace=frontend");
 const work = await mkdtemp(path.join(tmpdir(), "visual-snapshot-"));
@@ -268,12 +353,10 @@ const host = await startVisualHost(fixture);
 const browser = await launch(path.join(work, "profile"));
 const failures = [];
 const results = [];
+let authenticatedContextId;
 try {
-  const login = await (await fetch(`${host.url}/auth/login`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ username: fixture.username, password: fixture.password }) })).json();
-  const token = login.token;
-  const runtime = async (type, extra = {}) => (await (await fetch(`${host.url}/api/runtime/command`, { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${token}` }, body: JSON.stringify({ protocolVersion: 1, requestId: `visual-${Math.random()}`, command: { type, ...extra } }) })).json()).response;
-  const tasks = (await runtime("task.list")).items;
-  const sessions = (await Promise.all(tasks.map((task) => runtime("session.list", { taskId: task.id })))).flatMap((result, index) => result.items.map((item) => ({ ...item, taskId: tasks[index].id })));
+  ({ browserContextId: authenticatedContextId } = await browser.send("Target.createBrowserContext"));
+  const sessions = await signInBrowserContext(browser, host.url, authenticatedContextId, fixture);
 
   for (const page of PAGES.filter((item) => !only || only.some((name) => item.name.includes(name)))) {
     for (const viewport of VIEWPORTS) {
@@ -283,12 +366,20 @@ try {
       if (page.session && !session) { failures.push(`${name}: fixture session not found: ${page.session}`); continue; }
       const storage = {
         app_language: "zh",
-        "data-agent:auth-token": page.auth ? token : null,
         "data-agent:current-task": session ? session.taskId : null,
         "data-agent:current-session": session ? session.id : null,
       };
-      const tab = await snapshot(browser, { url: `${host.url}${page.path}`, viewport, clock: fixture.clock, storage });
+      const anonymousContextId = page.auth ? undefined : (await browser.send("Target.createBrowserContext")).browserContextId;
+      let tab;
       try {
+        tab = await snapshot(browser, {
+          url: `${host.url}${page.path}`,
+          viewport,
+          clock: fixture.clock,
+          storage,
+          browserContextId: page.auth ? authenticatedContextId : anonymousContextId,
+        });
+        await assertPageAuthState(tab, page, fixture.username);
         for (const [action, argument] of page.steps ?? []) {
           let done;
           if (action === "click") done = await tab.evaluate(`window.__visual.click(${JSON.stringify(argument)})`);
@@ -318,11 +409,13 @@ try {
       } catch (error) {
         failures.push(`${name}: ${error instanceof Error ? error.message : String(error)}`);
       } finally {
-        await tab.close();
+        if (tab) await tab.close();
+        if (anonymousContextId) await browser.send("Target.disposeBrowserContext", { browserContextId: anonymousContextId }).catch(() => undefined);
       }
     }
   }
 } finally {
+  if (authenticatedContextId) await browser.send("Target.disposeBrowserContext", { browserContextId: authenticatedContextId }).catch(() => undefined);
   browser.close();
   await host.stop();
   await sleep(500);
