@@ -12,7 +12,7 @@ export const SAMPLE_QUESTIONS = ['trend', 'top'] as const;
 export const SampleDatabaseIntro: React.FC<{ onPick: (question: string) => void }> = ({ onPick }) => {
     const { t } = useLanguage();
     return (
-        <section className="mt-[22px] flex animate-rise-sm flex-col gap-4 rounded-xl border border-border bg-white p-5 motion-reduce:animate-none" aria-labelledby="sample-intro-title">
+        <section className="mt-[22px] flex animate-rise-sm flex-col gap-4 rounded-xl border border-border bg-background p-5 motion-reduce:animate-none" aria-labelledby="sample-intro-title">
             <div className="flex items-start gap-3">
                 <span className="grid size-9 flex-none place-items-center rounded-lg bg-brand-soft text-brand" aria-hidden="true"><Database size={18} /></span>
                 <div className="grid min-w-0 gap-1">
@@ -26,7 +26,7 @@ export const SampleDatabaseIntro: React.FC<{ onPick: (question: string) => void 
                     <button
                         key={key}
                         type="button"
-                        className="group/sample flex cursor-pointer items-center gap-3 rounded-lg border border-border bg-paper px-3.5 py-3 text-left [font:inherit] transition-[border-color,background-color] hover:border-border-strong hover:bg-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+                        className="group/sample flex cursor-pointer items-center gap-3 rounded-lg border border-border bg-paper px-3.5 py-3 text-left [font:inherit] transition-[border-color,background-color] hover:border-border-strong hover:bg-background focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
                         onClick={() => onPick(t(`sample.question.${key}`))}
                     >
                         <span className="font-mono text-[0.7rem] text-brand" aria-hidden="true">{String(index + 1).padStart(2, '0')}</span>

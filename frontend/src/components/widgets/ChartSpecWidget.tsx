@@ -334,7 +334,7 @@ const ChartSpecWidget: React.FC<{ widget: ChartSpecWidgetData }> = ({ widget }) 
                 <button
                     type="button"
                     onClick={() => setShowDataTable((prev) => !prev)}
-                    className={`inline-flex cursor-pointer items-center gap-1 rounded-md border px-2 py-1 text-[11.5px] font-medium transition-colors hover:border-border-strong hover:bg-white hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand motion-reduce:transition-none ${showDataTable ? 'border-border-strong bg-white text-foreground' : 'border-border bg-paper text-body'}`}
+                    className={`inline-flex cursor-pointer items-center gap-1 rounded-md border px-2 py-1 text-[11.5px] font-medium transition-colors hover:border-border-strong hover:bg-background hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand motion-reduce:transition-none ${showDataTable ? 'border-border-strong bg-background text-foreground' : 'border-border bg-paper text-body'}`}
                     aria-expanded={showDataTable}
                     aria-controls={dataTableId}
                     title={dataTableToggleLabel}
@@ -346,7 +346,7 @@ const ChartSpecWidget: React.FC<{ widget: ChartSpecWidgetData }> = ({ widget }) 
                     <button
                         type="button"
                         onClick={handlePreviewImage}
-                        className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-border bg-paper px-2 py-1 text-[11.5px] font-medium text-body transition-colors hover:border-border-strong hover:bg-white hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand motion-reduce:transition-none"
+                        className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-border bg-paper px-2 py-1 text-[11.5px] font-medium text-body transition-colors hover:border-border-strong hover:bg-background hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand motion-reduce:transition-none"
                         aria-label={t('widgets.fullscreen')}
                         title={t('widgets.fullscreen')}
                     >
@@ -357,7 +357,7 @@ const ChartSpecWidget: React.FC<{ widget: ChartSpecWidgetData }> = ({ widget }) 
                 <button
                     type="button"
                     onClick={handleDownloadImage}
-                    className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-border bg-paper px-2 py-1 text-[11.5px] font-medium text-body transition-colors hover:border-border-strong hover:bg-white hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand motion-reduce:transition-none"
+                    className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-border bg-paper px-2 py-1 text-[11.5px] font-medium text-body transition-colors hover:border-border-strong hover:bg-background hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand motion-reduce:transition-none"
                     aria-label={t('widgets.downloadImage')}
                     title={t('widgets.downloadImage')}
                 >
@@ -434,7 +434,7 @@ const ChartSpecWidget: React.FC<{ widget: ChartSpecWidgetData }> = ({ widget }) 
                             <button
                                 type="button"
                                 onClick={() => setShowAllTableRows((prev) => !prev)}
-                                className="inline-flex cursor-pointer items-center rounded-md border border-border bg-paper px-2 py-1 text-[11.5px] font-medium text-body transition-colors hover:border-border-strong hover:bg-white hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand motion-reduce:transition-none"
+                                className="inline-flex cursor-pointer items-center rounded-md border border-border bg-paper px-2 py-1 text-[11.5px] font-medium text-body transition-colors hover:border-border-strong hover:bg-background hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand motion-reduce:transition-none"
                             >
                                 {showAllTableRows
                                     ? formatTemplate(t('widgets.chartDataTableCollapseRows'), { count: String(INITIAL_DATA_TABLE_ROWS) })

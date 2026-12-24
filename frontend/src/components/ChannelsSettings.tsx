@@ -109,7 +109,7 @@ const QrLink: React.FC<{ channel: ChannelStatusView; url: string; expiresAt: num
     const minutes = Math.floor(seconds / 60);
     const remainingSeconds = seconds % 60;
     return (
-        <div className="flex items-center gap-6 rounded-xl bg-paper p-4 max-[720px]:flex-col max-[720px]:items-start [&_img]:flex-none [&_img]:rounded-lg [&_img]:bg-white [&_img]:shadow-[0_0_0_1px_var(--border),0_8px_24px_-16px_rgba(28,25,23,0.3)]">
+        <div className="flex items-center gap-6 rounded-xl bg-paper p-4 max-[720px]:flex-col max-[720px]:items-start [&_img]:flex-none [&_img]:rounded-lg [&_img]:bg-background [&_img]:shadow-[var(--shadow-channel-active)]">
             {image ? <img src={image} width={168} height={168} alt={t('channels.qr.alt').replace('{name}', platform.name)} /> : (
                 <span role="status" aria-live="polite" className="inline-flex items-center text-muted-foreground">
                     <Loader2 size={24} className="animate-spin" aria-hidden="true" />
@@ -147,7 +147,7 @@ const Row: React.FC<{ title: string; desc: React.ReactNode; children?: React.Rea
 );
 
 const Panel: React.FC<{ label: string; children: React.ReactNode; className?: string }> = ({ label, children, className }) => (
-    <section aria-label={label} className={cn('overflow-hidden rounded-xl border border-border bg-white', className)}>{children}</section>
+    <section aria-label={label} className={cn('overflow-hidden rounded-xl border border-border bg-background', className)}>{children}</section>
 );
 
 /**
@@ -351,7 +351,7 @@ const Picker: React.FC<{ channels: ChannelStatusView[]; busy: string | undefined
                             type="button"
                             disabled={exists || busy === channel.id}
                             onClick={() => onPick(channel.id)}
-                            className="flex cursor-pointer items-center gap-4 rounded-xl border border-border bg-white px-5 py-4 text-left [font:inherit] transition-[border-color,box-shadow] enabled:hover:border-border-strong enabled:hover:shadow-[0_8px_24px_-18px_rgba(28,25,23,0.35)] disabled:cursor-default disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+                            className="flex cursor-pointer items-center gap-4 rounded-xl border border-border bg-background px-5 py-4 text-left [font:inherit] transition-[border-color,box-shadow] enabled:hover:border-border-strong enabled:hover:shadow-[var(--shadow-card-hover)] disabled:cursor-default disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
                         >
                             <Mark channel={channel} size={40} />
                             <span className="min-w-0 flex-1">
@@ -576,7 +576,7 @@ const ChannelsSettings: React.FC = () => {
                     <Button
                         type="button"
                         variant="outline"
-                        className={cn('w-full justify-start', !current && 'border-border-strong bg-white')}
+                        className={cn('w-full justify-start', !current && 'border-border-strong bg-background')}
                         aria-current={!current ? 'page' : undefined}
                         onClick={() => setSelected('new')}
                     >
@@ -593,8 +593,8 @@ const ChannelsSettings: React.FC = () => {
                                 aria-current={active ? 'page' : undefined}
                                 onClick={() => setSelected(bot.id)}
                                 className={cn(
-                                    'flex w-full cursor-pointer items-center gap-3 rounded-lg border border-transparent bg-transparent px-2.5 py-2.5 text-left [font:inherit] transition-colors hover:bg-white focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand',
-                                    active && 'border-border bg-white shadow-[0_1px_2px_rgba(28,25,23,0.05)]',
+                                    'flex w-full cursor-pointer items-center gap-3 rounded-lg border border-transparent bg-transparent px-2.5 py-2.5 text-left [font:inherit] transition-colors hover:bg-background focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand',
+                                    active && 'border-border bg-background shadow-[var(--shadow-xs)]',
                                 )}
                             >
                                 <Mark channel={bot} size={32} />

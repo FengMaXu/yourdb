@@ -268,7 +268,7 @@ const renderMetricCards = (widget: WidgetSpec, t: (key: string) => string) => {
                     <div className="text-[12px] font-medium text-muted-foreground">{toDisplayText(item.label ?? item.name, `${t('widgets.metric')} ${index + 1}`)}</div>
                     <div className="mt-1.5 text-[22px] font-bold leading-tight tracking-[-0.02em] tabular-nums text-foreground">{toDisplayText(item.value, '--')}</div>
                     {(item.change ?? item.description) && (
-                        <div className="mt-2 inline-flex items-center rounded-md border border-border/80 bg-white px-2 py-0.5 font-mono text-[11.5px] font-medium tabular-nums text-body">
+                        <div className="mt-2 inline-flex items-center rounded-md border border-border/80 bg-background px-2 py-0.5 font-mono text-[11.5px] font-medium tabular-nums text-body">
                             {toDisplayText(item.change ?? item.description)}
                         </div>
                     )}
@@ -410,7 +410,7 @@ const TableWidget: React.FC<{ widget: WidgetSpec; t: (key: string) => string }> 
                     <button
                         type="button"
                         onClick={handleCopyTsv}
-                        className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-border bg-paper px-2 py-1 text-[11.5px] font-medium text-body transition-colors hover:border-border-strong hover:bg-white hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand motion-reduce:transition-none"
+                        className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-border bg-paper px-2 py-1 text-[11.5px] font-medium text-body transition-colors hover:border-border-strong hover:bg-background hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand motion-reduce:transition-none"
                     >
                         {copied ? <Check className="size-3 text-success" aria-hidden="true" /> : <Copy className="size-3" aria-hidden="true" />}
                         <span>{copied ? t('widgets.copied') : t('widgets.copyTable')}</span>
@@ -418,7 +418,7 @@ const TableWidget: React.FC<{ widget: WidgetSpec; t: (key: string) => string }> 
                     <button
                         type="button"
                         onClick={handleExportCsv}
-                        className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-border bg-paper px-2 py-1 text-[11.5px] font-medium text-body transition-colors hover:border-border-strong hover:bg-white hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand motion-reduce:transition-none"
+                        className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-border bg-paper px-2 py-1 text-[11.5px] font-medium text-body transition-colors hover:border-border-strong hover:bg-background hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand motion-reduce:transition-none"
                     >
                         <Download className="size-3" aria-hidden="true" />
                         <span>{t('widgets.exportCsv')}</span>
@@ -483,7 +483,7 @@ const TableWidget: React.FC<{ widget: WidgetSpec; t: (key: string) => string }> 
                 <button
                     type="button"
                     onClick={() => setExpanded((prev) => !prev)}
-                    className="self-center cursor-pointer rounded-md border border-border bg-paper px-3 py-1 text-[12px] font-medium text-body transition-colors hover:border-border-strong hover:bg-white hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand motion-reduce:transition-none"
+                    className="self-center cursor-pointer rounded-md border border-border bg-paper px-3 py-1 text-[12px] font-medium text-body transition-colors hover:border-border-strong hover:bg-background hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand motion-reduce:transition-none"
                 >
                     {expanded ? t('widgets.collapseRows') : t('widgets.expandRows').replace('{count}', String(sortedRows.length))}
                 </button>
@@ -663,7 +663,7 @@ const FileLinkWidget: React.FC<FileLinkWidgetProps> = ({ widget, t, currentSessi
     })();
 
     return (
-        <div className="overflow-hidden rounded-lg border border-border bg-white">
+        <div className="overflow-hidden rounded-lg border border-border bg-background">
             <div className="flex items-center gap-4 bg-paper px-5 py-4">
                 <div className="flex items-center text-body"><FileIcon size={30} /></div>
                 <div className="flex-1">
@@ -753,7 +753,7 @@ const WidgetBody: React.FC<WidgetRendererProps> = ({ widget, currentSessionId })
 };
 
 const WidgetRenderer: React.FC<WidgetRendererProps> = ({ widget, currentSessionId }) => (
-    <div className="mt-2.5 rounded-xl border border-border bg-white p-3.5">
+    <div className="mt-2.5 rounded-xl border border-border bg-background p-3.5">
         <div className="text-[15px] font-semibold text-foreground">{widget.title}</div>
         {widget.subtitle && <div className="mt-1 text-[12px] text-muted-foreground">{widget.subtitle}</div>}
         <div className="mt-3">

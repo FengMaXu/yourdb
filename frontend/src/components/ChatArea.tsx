@@ -1596,7 +1596,7 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
                                 <button
                                     key={kind}
                                     type="button"
-                                    className="group/starter relative flex min-h-[92px] [font:inherit] animate-rise-sm cursor-pointer flex-col disabled:pointer-events-none items-start gap-2 rounded-xl border border-border bg-white py-4 pr-11 pl-[18px] text-left text-foreground transition-[border-color,box-shadow,transform,background-color] [animation-delay:calc(140ms+var(--i)*60ms)] [animation-duration:480ms] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand active:scale-[0.985] motion-reduce:animate-none motion-reduce:transition-none max-[720px]:min-h-0 pointer-fine:hover:-translate-y-0.5 pointer-fine:hover:border-input pointer-fine:hover:bg-paper pointer-fine:hover:shadow-[0_1px_2px_rgba(28,25,23,0.04),0_12px_32px_-20px_rgba(28,25,23,0.28)]"
+                                    className="group/starter relative flex min-h-[92px] [font:inherit] animate-rise-sm cursor-pointer flex-col disabled:pointer-events-none items-start gap-2 rounded-xl border border-border bg-background py-4 pr-11 pl-[18px] text-left text-foreground transition-[border-color,box-shadow,transform,background-color] [animation-delay:calc(140ms+var(--i)*60ms)] [animation-duration:480ms] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand active:scale-[0.985] motion-reduce:animate-none motion-reduce:transition-none max-[720px]:min-h-0 pointer-fine:hover:-translate-y-0.5 pointer-fine:hover:border-input pointer-fine:hover:bg-paper pointer-fine:hover:shadow-[var(--shadow-starter-hover)]"
                                     style={{ '--i': index } as React.CSSProperties}
                                     disabled={!setupDone}
                                     onClick={() => {
@@ -1627,7 +1627,7 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
                                 {item.message.attachments && item.message.attachments.length > 0 && (
                                     <ul className="m-0 flex list-none flex-wrap justify-end gap-1.5 p-0" aria-label={t('chat.attachedFiles')}>
                                         {item.message.attachments.map((file) => (
-                                            <li key={file} className="inline-flex max-w-[260px] items-center gap-1.5 rounded-lg border border-border bg-white py-1 pr-2 pl-2.5 text-[0.8rem] text-body [&>span]:min-w-0 [&>span]:truncate" title={file}>
+                                            <li key={file} className="inline-flex max-w-[260px] items-center gap-1.5 rounded-lg border border-border bg-background py-1 pr-2 pl-2.5 text-[0.8rem] text-body [&>span]:min-w-0 [&>span]:truncate" title={file}>
                                                 <FileIcon filename={file} size={14} />
                                                 <span>{file}</span>
                                             </li>
@@ -1742,7 +1742,7 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
                             messagesEndRef.current?.scrollIntoView({ behavior: 'instant' });
                         }
                     }}
-                    className="absolute bottom-3 left-1/2 z-10 inline-flex -translate-x-1/2 cursor-pointer items-center gap-1.5 rounded-full border border-border bg-white/95 px-3 py-1.5 text-[0.78rem] font-medium text-foreground shadow-[0_6px_20px_-8px_rgba(28,25,23,0.35)] backdrop-blur-xs transition-[transform,border-color,background-color] hover:border-border-strong hover:bg-paper active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand motion-reduce:transition-none"
+                    className="absolute bottom-3 left-1/2 z-10 inline-flex -translate-x-1/2 cursor-pointer items-center gap-1.5 rounded-full border border-border bg-background/95 px-3 py-1.5 text-[0.78rem] font-medium text-foreground shadow-[var(--shadow-floating)] backdrop-blur-xs transition-[transform,border-color,background-color] hover:border-border-strong hover:bg-paper active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand motion-reduce:transition-none"
                 >
                     <ArrowDown size={13} aria-hidden="true" />
                     <span>{t('chat.scrollToBottom')}</span>
@@ -1754,7 +1754,7 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
                 {attachedFiles.length > 0 && (
                     <ul className="m-0 mb-2 flex list-none flex-wrap gap-1.5 p-0" aria-label={t('chat.attachedFiles')}>
                         {attachedFiles.map((file) => (
-                            <li key={file} className="inline-flex max-w-[260px] items-center gap-1.5 rounded-lg border border-border bg-white py-1 pr-2 pl-2.5 text-[0.8rem] text-body [&>span]:min-w-0 [&>span]:truncate" title={file}>
+                            <li key={file} className="inline-flex max-w-[260px] items-center gap-1.5 rounded-lg border border-border bg-background py-1 pr-2 pl-2.5 text-[0.8rem] text-body [&>span]:min-w-0 [&>span]:truncate" title={file}>
                                 <FileIcon filename={file} size={14} />
                                 <span>{file}</span>
                                 <button
@@ -1835,13 +1835,13 @@ const ChatArea: React.FC<ChatAreaProps> = (props) => {
                 </div>
             </header>
             {loadError ? (
-                <div role="alert" className="mt-[88px] flex w-[min(520px,100%)] flex-col items-center gap-3.5 self-center rounded-xl border border-destructive/20 bg-white/80 px-[26px] py-[22px] text-center text-foreground shadow-[var(--shadow-inset-highlight)]">
+                <div role="alert" className="mt-[88px] flex w-[min(520px,100%)] flex-col items-center gap-3.5 self-center rounded-xl border border-destructive/20 bg-background/80 px-[26px] py-[22px] text-center text-foreground shadow-[var(--shadow-inset-highlight)]">
                     <div className="font-semibold text-destructive">{t('session.loadFailed')}</div>
                     <div className="text-sm text-muted-foreground">{loadError}</div>
                     <Button type="button" variant="outline" onClick={retryLoad}>{t('common.retry')}</Button>
                 </div>
             ) : (
-                <div className="mt-[88px] flex w-[min(520px,100%)] flex-col items-center gap-3.5 self-center rounded-xl border border-warm-tint-border-subtle bg-white/58 px-[26px] py-[22px] text-center text-muted-foreground shadow-[var(--shadow-inset-highlight)]">
+                <div className="mt-[88px] flex w-[min(520px,100%)] flex-col items-center gap-3.5 self-center rounded-xl border border-warm-tint-border-subtle bg-background/58 px-[26px] py-[22px] text-center text-muted-foreground shadow-[var(--shadow-inset-highlight)]">
                     <div>{currentTask ? t('session.emptyPrompt') : t('task.emptyPrompt')}</div>
                     <Button type="button" variant="outline" onClick={() => void (currentTask ? createSession(currentTask.id) : createTask())}>
                         <Plus size={14} />

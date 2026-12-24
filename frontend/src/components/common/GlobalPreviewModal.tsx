@@ -129,7 +129,7 @@ function rewriteHtmlAssets(html: string, sourceUrl: string): string {
     return `<!doctype html>${document.documentElement.outerHTML}`;
 }
 /** A white page inside the preview body, for Markdown, CSV and text. */
-const SHEET = 'box-border min-h-full bg-white px-8 pt-7 pb-12';
+const SHEET = 'box-border min-h-full bg-background px-8 pt-7 pb-12';
 /** Bordered table cells with a tinted header row. */
 const CELLS = '[&_td]:border [&_td]:border-border [&_td]:px-[11px] [&_td]:py-[9px] [&_td]:text-left [&_td]:align-top [&_th]:border [&_th]:border-border [&_th]:bg-paper [&_th]:px-[11px] [&_th]:py-[9px] [&_th]:text-left [&_th]:align-top [&_th]:font-bold [&_th]:text-foreground';
 const STATE = 'grid min-h-full place-items-center p-7 text-center text-[0.92rem] text-body';
@@ -205,7 +205,7 @@ const PreviewBody: React.FC<PreviewBodyProps> = ({
 
         return (
             <div className="grid min-h-full w-full place-items-center p-6">
-                <Alert variant="destructive" aria-live="assertive" className="w-full max-w-md border-destructive/30 bg-white p-5 shadow-sm">
+                <Alert variant="destructive" aria-live="assertive" className="w-full max-w-md border-destructive/30 bg-background p-5 shadow-sm">
                     <AlertTriangle className="size-4 shrink-0" aria-hidden="true" />
                     <AlertTitle className="text-[15px] font-semibold">{t('preview.loadError')}</AlertTitle>
                     <AlertDescription className="mt-1.5 space-y-3 text-body">
@@ -234,7 +234,7 @@ const PreviewBody: React.FC<PreviewBodyProps> = ({
         return (
             <img
                 key={retryCount}
-                className="block max-h-full max-w-full bg-white object-contain shadow-[0_12px_30px_-24px_rgba(28,25,23,0.72)]"
+                className="block max-h-full max-w-full bg-background object-contain shadow-[var(--shadow-preview-bar)]"
                 src={url}
                 alt={title || t('preview.file')}
                 onError={onImageError}
@@ -248,7 +248,7 @@ const PreviewBody: React.FC<PreviewBodyProps> = ({
                 className={cn('absolute top-0 left-0 origin-top-left', isInteracting && 'pointer-events-none')}
                 style={{ width: iframeWidth, height: iframeHeight, transform: `scale(${iframeScale})` }}
             >
-                <iframe ref={iframeRef} srcDoc={htmlContent} title={title || t('preview.title')} className="block border-0 bg-white" sandbox="allow-scripts allow-downloads allow-forms allow-popups" style={{ width: iframeWidth, height: iframeHeight }} />
+                <iframe ref={iframeRef} srcDoc={htmlContent} title={title || t('preview.title')} className="block border-0 bg-background" sandbox="allow-scripts allow-downloads allow-forms allow-popups" style={{ width: iframeWidth, height: iframeHeight }} />
             </div>
         );
     }
@@ -279,7 +279,7 @@ const PreviewBody: React.FC<PreviewBodyProps> = ({
                 aria-label={t('preview.csvRegion')}
                 className={cn(SHEET, 'overflow-auto focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand')}
             >
-                <table className={cn(CELLS, 'w-full min-w-[640px] border-collapse bg-white text-[13px]')}>
+                <table className={cn(CELLS, 'w-full min-w-[640px] border-collapse bg-background text-[13px]')}>
                     <thead><tr>{headers.map((header, index) => <th key={index}>{header || t('preview.csvColumn').replace('{number}', String(index + 1))}</th>)}</tr></thead>
                     <tbody>{rows.slice(1, 201).map((row, rowIndex) => <tr key={rowIndex}>{headers.map((_, columnIndex) => <td key={columnIndex}>{row[columnIndex] || ''}</td>)}</tr>)}</tbody>
                 </table>
@@ -598,7 +598,7 @@ const GlobalPreviewModal: React.FC = () => {
         setLoadError({ kind: 'image' });
     }, []);
 
-    const ICON_BUTTON = 'inline-flex size-[34px] items-center justify-center rounded-lg border border-transparent bg-transparent text-body transition-[background-color,border-color,color,transform] hover:border-border hover:bg-white hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand active:scale-[0.96]';
+    const ICON_BUTTON = 'inline-flex size-[34px] items-center justify-center rounded-lg border border-transparent bg-transparent text-body transition-[background-color,border-color,color,transform] hover:border-border hover:bg-background hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand active:scale-[0.96]';
 
     return (
         <Dialog
@@ -611,7 +611,7 @@ const GlobalPreviewModal: React.FC = () => {
                 showCloseButton={false}
                 overlayClassName="z-[2200] bg-overlay-subtle backdrop-blur-[3px] supports-backdrop-filter:backdrop-blur-[3px] motion-reduce:animate-none"
                 className={cn(
-                    'fixed z-[2201] flex max-w-none translate-x-0 translate-y-0 flex-col gap-0 overflow-hidden border border-border bg-white p-0 text-foreground shadow-[0_34px_90px_-42px_rgba(28,25,23,0.78)] ring-0 outline-none motion-reduce:animate-none sm:max-w-none',
+                    'fixed z-[2201] flex max-w-none translate-x-0 translate-y-0 flex-col gap-0 overflow-hidden border border-border bg-background p-0 text-foreground shadow-[var(--shadow-modal-strong)] ring-0 outline-none motion-reduce:animate-none sm:max-w-none',
                     narrow ? 'inset-0 top-0 left-0 h-screen w-screen rounded-none' : 'top-0 left-0 min-h-[420px] rounded-xl',
                 )}
                 style={narrow ? undefined : { width: rect.width, height: rect.height, left: rect.left, top: rect.top }}

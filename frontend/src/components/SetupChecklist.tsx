@@ -110,7 +110,7 @@ export const SetupChecklist: React.FC<SetupChecklistProps> = ({ onStartSetup }) 
             <p className="m-0 text-[length:var(--font-size-body-sm)] leading-[1.65] text-pretty text-muted-foreground">{t('setup.hint')}</p>
             <ol className="m-0 mt-3 flex list-none flex-col gap-2.5 p-0">
                 {rows.map((row, index) => (
-                    <li key={row.key} className="flex items-start gap-3.5 rounded-xl border border-border bg-white px-[18px] py-4">
+                    <li key={row.key} className="flex items-start gap-3.5 rounded-xl border border-border bg-background px-[18px] py-4">
                         <Mark state={row.state} index={index + 1} />
                         <div className="flex min-w-0 flex-auto flex-col gap-2">
                             <div className="flex flex-col gap-0.5">

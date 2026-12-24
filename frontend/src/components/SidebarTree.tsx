@@ -10,7 +10,7 @@ const depthStyle = (depth: number): DepthStyle => ({ '--depth': depth });
 export const NAV_ITEM = cn(
     'relative flex w-full cursor-pointer items-center gap-2.5 overflow-hidden rounded-xl border-0 bg-transparent px-2.5 py-2 text-left text-[0.86rem] font-medium whitespace-nowrap text-body',
     'transition-[background-color,color,transform,box-shadow] active:scale-[0.97] motion-reduce:transition-none motion-reduce:active:scale-100',
-    'pointer-fine:hover:translate-x-0.5 pointer-fine:hover:bg-white/70 pointer-fine:hover:text-foreground motion-reduce:pointer-fine:hover:translate-x-0',
+    'pointer-fine:hover:translate-x-0.5 pointer-fine:hover:bg-background/70 pointer-fine:hover:text-foreground motion-reduce:pointer-fine:hover:translate-x-0',
     'group-data-[rail=true]/sidebar:h-10 group-data-[rail=true]/sidebar:w-10 group-data-[rail=true]/sidebar:justify-center group-data-[rail=true]/sidebar:gap-0 group-data-[rail=true]/sidebar:p-0 pointer-fine:group-data-[rail=true]/sidebar:hover:translate-x-0',
 );
 /** The text beside a nav item's icon; hidden on the rail. */

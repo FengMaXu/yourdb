@@ -12,7 +12,7 @@
     "base_url": "https://api.deepseek.com/v1",
     "model": "deepseek-chat",
     "driver": "mysql",
-    "host": "db.fixture.invalid",
+    "host": "127.0.0.1",
     "port": 3306,
     "user": "visual",
     "password": "visual-fixture",
@@ -384,6 +384,145 @@
                   {
                     "type": "text",
                     "text": "报告已经写好：[销售摘要](reports/summary.md)。包含合计、分行业明细和两条结论。"
+                  }
+                ],
+                "stopReason": "stop"
+              }
+            }
+          ]
+        },
+        {
+          "name": "行业销售额图表",
+          "createdAt": "2026-10-01T10:45:00.000Z",
+          "messages": [
+            {
+              "at": "2026-10-01T10:45:00.000Z",
+              "message": {
+                "role": "user",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "用图表展示三大行业累计销售额和同比增速"
+                  }
+                ]
+              }
+            },
+            {
+              "at": "2026-10-01T10:45:04.000Z",
+              "message": {
+                "role": "assistant",
+                "content": [
+                  {
+                    "type": "toolCall",
+                    "id": "call_chart_spec",
+                    "name": "show_widget",
+                    "arguments": {
+                      "kind": "chart"
+                    }
+                  }
+                ],
+                "stopReason": "toolUse"
+              }
+            },
+            {
+              "at": "2026-10-01T10:45:05.000Z",
+              "message": {
+                "role": "toolResult",
+                "toolCallId": "call_chart_spec",
+                "toolName": "show_widget",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "widget shown"
+                  }
+                ],
+                "details": {
+                  "widgetId": "widget_chart_spec",
+                  "widget": {
+                    "kind": "chart",
+                    "contractVersion": 2,
+                    "title": "三大行业累计销售额与同比增速",
+                    "chartSpec": {
+                      "version": 1,
+                      "title": "三大行业累计销售额与同比增速",
+                      "data": {
+                        "kind": "publication",
+                        "receiptId": "p_ind"
+                      },
+                      "fields": {
+                        "sales": {
+                          "type": "quantitative",
+                          "storage": "raw",
+                          "unit": "亿元",
+                          "additivity": "additive",
+                          "label": "累计销售额"
+                        },
+                        "yoy": {
+                          "type": "quantitative",
+                          "storage": "ratio",
+                          "additivity": "non_additive",
+                          "label": "同比增速"
+                        }
+                      },
+                      "chart": {
+                        "mark": "cartesian",
+                        "x": {
+                          "field": "industry"
+                        },
+                        "layers": [
+                          {
+                            "type": "bar",
+                            "y": {
+                              "field": "sales"
+                            }
+                          },
+                          {
+                            "type": "line",
+                            "y": {
+                              "field": "yoy",
+                              "axis": "right"
+                            }
+                          }
+                        ]
+                      }
+                    },
+                    "dataset": {
+                      "columns": [
+                        "industry",
+                        "sales",
+                        "yoy"
+                      ],
+                      "rows": [
+                        [
+                          "批发业",
+                          "6710.25",
+                          -0.2512
+                        ],
+                        [
+                          "零售业",
+                          "499.88",
+                          0.1646
+                        ],
+                        [
+                          "餐饮业",
+                          "66.44",
+                          0.0308
+                        ]
+                      ]
+                    }
+                  }
+                },
+                "isError": false
+              }
+            },
+            {
+              "at": "2026-10-01T10:45:08.000Z",
+              "message": {
+                "role": "assistant",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "已生成三大行业累计销售额与同比增速组合图：批发业体量最大，零售业同比增速最高。"
                   }
                 ],
                 "stopReason": "stop"

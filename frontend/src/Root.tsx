@@ -24,8 +24,10 @@ function createRetryableLazyRoute(
 
 const AppRoute = createRetryableLazyRoute(() => import('./App'));
 const LandingRoute = createRetryableLazyRoute(() => import('./components/landing/LandingPage'));
-// Development only: production builds replace import.meta.env.DEV with false and drop the page.
-const KitRoute = import.meta.env.DEV
+// Development or explicit visual-snapshot builds only: production distribution builds
+// replace both flags with false and drop KitPage from the bundle.
+const isKitEnabled = import.meta.env.DEV || import.meta.env.VITE_ENABLE_KIT === '1';
+const KitRoute = isKitEnabled
     ? createRetryableLazyRoute(() => import('./components/dev/KitPage'))
     : null;
 

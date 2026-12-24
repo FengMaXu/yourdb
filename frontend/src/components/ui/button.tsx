@@ -11,7 +11,7 @@ const buttonVariants = cva(
         default:
           "border-foreground bg-primary text-primary-foreground shadow-[var(--shadow-btn-primary)] hover:border-primary-hover hover:bg-primary-hover",
         outline:
-          "border-input bg-white text-foreground shadow-[0_1px_1px_rgba(28,25,23,0.03)] hover:border-border-strong hover:bg-paper aria-expanded:bg-muted aria-expanded:text-foreground",
+          "border-input bg-background text-foreground shadow-[var(--shadow-control)] hover:border-border-strong hover:bg-paper aria-expanded:bg-muted aria-expanded:text-foreground",
         secondary:
           "bg-secondary text-secondary-foreground hover:bg-hover aria-expanded:bg-secondary aria-expanded:text-secondary-foreground",
         ghost:

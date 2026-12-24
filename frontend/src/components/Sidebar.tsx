@@ -702,7 +702,7 @@ const Sidebar: React.FC<SidebarProps> = ({ activeView, onNavigate, collapsed = f
                     <DialogContent
                         showCloseButton={false}
                         overlayClassName="z-[2000] bg-overlay backdrop-blur-[6px] supports-backdrop-filter:backdrop-blur-[6px] motion-reduce:animate-none"
-                        className="z-[2000] flex h-full max-h-none w-[calc(100vw-32px)] max-w-none flex-col gap-0 overflow-hidden rounded-xl bg-background p-0 text-[length:inherit] shadow-[0_34px_90px_-42px_rgba(28,25,23,0.7)] ring-0 motion-reduce:animate-none sm:max-w-none min-[421px]:h-[calc(100%-16px)] min-[721px]:h-[80vh] min-[721px]:max-h-[90vh] min-[721px]:w-[800px] min-[721px]:max-w-[calc(100vw-32px)]"
+                        className="z-[2000] flex h-full max-h-none w-[calc(100vw-32px)] max-w-none flex-col gap-0 overflow-hidden rounded-xl bg-background p-0 text-[length:inherit] shadow-[var(--shadow-modal)] ring-0 motion-reduce:animate-none sm:max-w-none min-[421px]:h-[calc(100%-16px)] min-[721px]:h-[80vh] min-[721px]:max-h-[90vh] min-[721px]:w-[800px] min-[721px]:max-w-[calc(100vw-32px)]"
                     >
                         <div className="flex items-start justify-between gap-3 border-b border-border bg-paper px-5 py-4">
                             <div className="min-w-0 flex-1">

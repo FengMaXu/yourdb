@@ -558,7 +558,7 @@ const PluginsPanel: React.FC<PluginsPanelProps> = ({ tab, onOpenDatabaseSettings
                                     return (
                                         <li
                                             key={server.key}
-                                            className="grid animate-rise-sm grid-cols-[auto_minmax(0,1fr)] items-start gap-4 rounded-xl border border-border bg-white p-4 transition-[border-color,box-shadow] [animation-delay:calc(var(--i)*60ms)] hover:border-input hover:shadow-[0_1px_2px_rgba(28,25,23,0.04),0_8px_24px_-16px_rgba(28,25,23,0.18)] min-[761px]:grid-cols-[auto_minmax(0,1fr)_auto] min-[761px]:items-center min-[761px]:px-5 min-[761px]:py-[18px]"
+                                            className="grid animate-rise-sm grid-cols-[auto_minmax(0,1fr)] items-start gap-4 rounded-xl border border-border bg-background p-4 transition-[border-color,box-shadow] [animation-delay:calc(var(--i)*60ms)] hover:border-input hover:shadow-[var(--shadow-card-elevated)] min-[761px]:grid-cols-[auto_minmax(0,1fr)_auto] min-[761px]:items-center min-[761px]:px-5 min-[761px]:py-[18px]"
                                             style={{ '--i': index } as React.CSSProperties}
                                         >
                                             <McpIconTile off={!server.enabled}><CardIcon /></McpIconTile>
@@ -657,7 +657,7 @@ const PluginsPanel: React.FC<PluginsPanelProps> = ({ tab, onOpenDatabaseSettings
                         ) : (
                             <ul className="m-0 grid list-none gap-2.5 p-0">
                                 {filteredSkills.map((skill, index) => (
-                                    <li key={skill.name} className="grid animate-rise-sm grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-4 rounded-xl border border-border bg-white px-5 py-[18px] transition-[border-color,box-shadow] [animation-delay:calc(var(--i)*50ms)] hover:border-input hover:shadow-[0_1px_2px_rgba(28,25,23,0.04),0_8px_24px_-16px_rgba(28,25,23,0.18)] motion-reduce:animate-none motion-reduce:transition-none max-[720px]:grid-cols-[auto_minmax(0,1fr)] max-[720px]:[&>:last-child]:col-start-2" style={{ '--i': index } as React.CSSProperties}>
+                                    <li key={skill.name} className="grid animate-rise-sm grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-4 rounded-xl border border-border bg-background px-5 py-[18px] transition-[border-color,box-shadow] [animation-delay:calc(var(--i)*50ms)] hover:border-input hover:shadow-[var(--shadow-card-elevated)] motion-reduce:animate-none motion-reduce:transition-none max-[720px]:grid-cols-[auto_minmax(0,1fr)] max-[720px]:[&>:last-child]:col-start-2" style={{ '--i': index } as React.CSSProperties}>
                                         <span className={UI.cardIcon} aria-hidden="true"><Sparkles className="size-[18px]" /></span>
                                         <div>
                                             <div className="font-mono text-[0.9rem] font-[650] text-foreground">{skill.name}</div>

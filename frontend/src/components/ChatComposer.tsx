@@ -5,7 +5,7 @@ import { useLanguage } from '../context/LanguageContext';
 /** The send / stop button: grey while empty, ink when there is something to send, red while a run can be stopped. */
 export function sendButton(state: 'idle' | 'ready' | 'stop', size = 'size-9 rounded-xl'): string {
     const tone = state === 'ready'
-        ? 'bg-foreground text-white shadow-[0_12px_26px_-16px_rgba(28,25,23,0.8)] pointer-fine:enabled:hover:-translate-y-px pointer-fine:enabled:hover:bg-foreground'
+        ? 'bg-foreground text-white shadow-[var(--shadow-composer)] pointer-fine:enabled:hover:-translate-y-px pointer-fine:enabled:hover:bg-foreground'
         : state === 'stop'
             ? 'bg-destructive-soft text-destructive pointer-fine:enabled:hover:bg-destructive-border'
             : 'bg-muted text-border-strong';

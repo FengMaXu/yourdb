@@ -88,7 +88,7 @@ const JsonHighlight: React.FC<{ data: any }> = ({ data }) => {
 const DarkCodeBlock: React.FC<{ code: string }> = ({ code }) => {
     const lines = code.split('\n');
     return (
-        <div className="overflow-x-auto rounded-b-lg bg-ink-panel [&::-webkit-scrollbar]:h-1 [&::-webkit-scrollbar-thumb]:rounded [&::-webkit-scrollbar-thumb]:bg-white/20">
+        <div className="overflow-x-auto rounded-b-lg bg-ink-panel [&::-webkit-scrollbar]:h-1 [&::-webkit-scrollbar-thumb]:rounded [&::-webkit-scrollbar-thumb]:bg-background/20">
             <table className="w-full border-collapse font-[family-name:var(--font-code)] text-[0.72rem] leading-[1.6]">
                 <tbody>
                     {lines.map((line, i) => (
@@ -319,7 +319,7 @@ const ThreadItem: React.FC<ThreadItemProps> = React.memo(({ tool, index, open, o
             <span
                 className={cn(
                     'absolute top-[15px] left-0.5 size-[9px] rounded-full bg-body shadow-[0_0_0_3px_var(--frame-surface)]',
-                    tone === 'running' && 'animate-node-pulse border-[1.5px] border-brand bg-white motion-reduce:animate-none',
+                    tone === 'running' && 'animate-node-pulse border-[1.5px] border-brand bg-background motion-reduce:animate-none',
                     tone === 'error' && 'bg-destructive',
                 )}
                 aria-hidden="true"
@@ -445,7 +445,7 @@ const BasisAuditView: React.FC<{
                     <button
                         type="button"
                         onClick={onSwitchToTrace}
-                        className="cursor-pointer rounded-md border border-border bg-white px-3 py-1.5 text-[12px] font-medium text-foreground hover:bg-hover"
+                        className="cursor-pointer rounded-md border border-border bg-background px-3 py-1.5 text-[12px] font-medium text-foreground hover:bg-hover"
                     >
                         {t('audit.panel.inspectTrace')}
                     </button>
@@ -486,7 +486,7 @@ const BasisAuditView: React.FC<{
                             <span>{t('audit.panel.technicalDetails')}</span>
                         </button>
                     </div>
-                    <div className="overflow-hidden rounded-xl border border-border bg-white">
+                    <div className="overflow-hidden rounded-xl border border-border bg-background">
                         {audit.specItems.map((item, index) => (
                             <div
                                 key={item.path}
@@ -566,7 +566,7 @@ const BasisAuditView: React.FC<{
                         )}
                     </div>
                     <CodeBlock size="sm" className="border-border bg-paper">
-                        <CodeBlockHeader className="border-b border-border bg-white/70 pb-2">
+                        <CodeBlockHeader className="border-b border-border bg-background/70 pb-2">
                             <Database className="size-3.5 text-muted-foreground" aria-hidden="true" />
                             <CodeBlockTitle className="font-mono text-[11px] font-semibold tracking-[0.06em] text-muted-foreground uppercase">
                                 SQL
@@ -587,7 +587,7 @@ const BasisAuditView: React.FC<{
                     <span className="font-mono text-[11px] font-semibold tracking-[0.06em] text-muted-foreground uppercase">
                         {t('audit.panel.outputSnapshot')}
                     </span>
-                    <div className="overflow-hidden rounded-xl border border-border bg-white">
+                    <div className="overflow-hidden rounded-xl border border-border bg-background">
                         <TabularDetailsPreview columns={audit.tabularDetails.columns} rows={audit.tabularDetails.rows} />
                     </div>
                 </section>
@@ -728,7 +728,7 @@ const ToolPanel: React.FC<ToolPanelProps> = ({ tools = [], focusTarget, onClose 
         <aside
             className={cn(
                 'relative m-0 flex max-w-none min-w-[300px] flex-auto flex-col overflow-hidden border-0 border-l border-border bg-[var(--frame-surface)]',
-                'max-[1100px]:absolute max-[1100px]:inset-y-0 max-[1100px]:right-0 max-[1100px]:z-20 max-[1100px]:w-[min(var(--tool-panel-width),calc(100%-12px))] max-[1100px]:min-w-0 max-[1100px]:shadow-[-18px_0_34px_-28px_rgba(28,25,23,0.64)] max-[720px]:w-full',
+                'max-[1100px]:absolute max-[1100px]:inset-y-0 max-[1100px]:right-0 max-[1100px]:z-20 max-[1100px]:w-[min(var(--tool-panel-width),calc(100%-12px))] max-[1100px]:min-w-0 max-[1100px]:shadow-[var(--shadow-drawer-right)] max-[720px]:w-full',
             )}
         >
             <div className="box-border flex h-14 min-h-14 items-center justify-between border-b border-border bg-[var(--frame-surface)] pr-3.5 pl-[22px]">

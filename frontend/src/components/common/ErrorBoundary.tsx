@@ -118,7 +118,7 @@ class ErrorBoundaryInner extends React.Component<ErrorBoundaryInnerProps, ErrorB
                 className={cn(
                     level === 'widget'
                         ? 'p-3'
-                        : 'w-full max-w-md border-destructive/30 bg-white p-5 shadow-sm',
+                        : 'w-full max-w-md border-destructive/30 bg-background p-5 shadow-sm',
                     className,
                 )}
             >

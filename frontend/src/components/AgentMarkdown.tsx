@@ -150,7 +150,7 @@ export const createMarkdownComponents = (
         return (
             <button
                 type="button"
-                className="group/image relative my-2.5 inline-flex max-h-80 max-w-[min(100%,720px)] cursor-zoom-in overflow-hidden rounded-lg border border-border-strong bg-paper p-0 text-left align-top [font:inherit] transition-[border-color,box-shadow] hover:border-faint hover:shadow-[0_8px_22px_-18px_rgba(28,25,23,0.85)] focus-visible:border-faint focus-visible:shadow-[0_8px_22px_-18px_rgba(28,25,23,0.85)] [&_img]:block [&_img]:h-auto [&_img]:max-h-80 [&_img]:w-auto [&_img]:max-w-full [&_img]:object-contain"
+                className="group/image relative my-2.5 inline-flex max-h-80 max-w-[min(100%,720px)] cursor-zoom-in overflow-hidden rounded-lg border border-border-strong bg-paper p-0 text-left align-top [font:inherit] transition-[border-color,box-shadow] hover:border-faint hover:shadow-[var(--shadow-table-card)] focus-visible:border-faint focus-visible:shadow-[var(--shadow-table-card)] [&_img]:block [&_img]:h-auto [&_img]:max-h-80 [&_img]:w-auto [&_img]:max-w-full [&_img]:object-contain"
                 onClick={(event) => {
                     event.stopPropagation();
                     openPreview(resolvedSrc, title, fileType);

@@ -339,7 +339,7 @@ export const QuickSetupDrawer: React.FC<QuickSetupDrawerProps> = ({
     return (
         <aside
             aria-label={t('setup.drawer.title')}
-            className="flex h-full w-[340px] shrink-0 flex-col border-l border-border bg-white max-[720px]:fixed max-[720px]:inset-0 max-[720px]:z-40 max-[720px]:w-full max-[720px]:border-l-0"
+            className="flex h-full w-[340px] shrink-0 flex-col border-l border-border bg-background max-[720px]:fixed max-[720px]:inset-0 max-[720px]:z-40 max-[720px]:w-full max-[720px]:border-l-0"
         >
             {/* Header */}
             <div className="flex h-14 shrink-0 items-center justify-between border-b border-border px-5">

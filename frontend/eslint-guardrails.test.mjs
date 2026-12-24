@@ -34,14 +34,36 @@ describe('frontend ESLint design-system guardrails', () => {
   })
 
   it.each([
-    ['Tailwind warm-ink shadow', 'export const C = () => <div className="rounded-xl shadow-[0_1px_2px_rgba(28,25,23,0.12)]" />;'],
-    ['Tailwind variant multi-layer warm-ink shadow', 'export const C = () => <div className="hover:shadow-[0_1px_2px_rgba(28,25,23,0.04),0_8px_24px_-16px_rgba(28,25,23,0.18)]" />;'],
-    ['Tailwind drop-shadow warm-ink', 'export const C = () => <div className="drop-shadow-[0_4px_12px_rgba(28,25,23,0.2)]" />;'],
-    ['Tailwind template literal warm-ink shadow', 'export const C = (extra: string) => <div className={`shadow-[0_1px_2px_rgba(28,25,23,0.12)] ${extra}`} />;'],
-    ['inline boxShadow warm-ink', 'export const C = () => <div style={{ boxShadow: "0 1px 2px rgba(28, 25, 23, 0.12)" }} />;'],
-    ['inline filter drop-shadow warm-ink', 'export const C = () => <div style={{ filter: "drop-shadow(0 2px 4px rgba(28, 25, 23, 0.2))" }} />;'],
-  ])('allows warm-ink rgba() in %s', async (_label, code) => {
+    ['Tailwind raw-rgba shadow', 'export const C = () => <div className="rounded-xl shadow-[0_1px_2px_rgba(28,25,23,0.12)]" />;'],
+    ['Tailwind variant multi-layer raw-rgba shadow', 'export const C = () => <div className="hover:shadow-[0_1px_2px_rgba(28,25,23,0.04),0_8px_24px_-16px_rgba(28,25,23,0.18)]" />;'],
+    ['Tailwind drop-shadow raw-rgba', 'export const C = () => <div className="drop-shadow-[0_4px_12px_rgba(28,25,23,0.2)]" />;'],
+    ['Tailwind template literal raw-rgba shadow', 'export const C = (extra: string) => <div className={`shadow-[0_1px_2px_rgba(28,25,23,0.12)] ${extra}`} />;'],
+    ['inline boxShadow raw-rgba', 'export const C = () => <div style={{ boxShadow: "0 1px 2px rgba(28, 25, 23, 0.12)" }} />;'],
+    ['inline filter drop-shadow raw-rgba', 'export const C = () => <div style={{ filter: "drop-shadow(0 2px 4px rgba(28, 25, 23, 0.2))" }} />;'],
+  ])('rejects ad-hoc raw rgba() in %s', async (_label, code) => {
     const errors = await lintSource(code)
+    expect(errors.map((e) => e.ruleId)).toContain('design/no-raw-rgba')
+  })
+
+  it.each([
+    ['raw bg-white', 'export const C = () => <div className="bg-white" />;'],
+    ['bg-white with opacity', 'export const C = () => <div className="bg-white/85" />;'],
+    ['raw text-black', 'export const C = () => <span className="text-black">hi</span>;'],
+    ['cool gray-* utility', 'export const C = () => <span className="text-gray-500">hi</span>;'],
+    ['cool slate-* utility', 'export const C = () => <div className="bg-slate-100" />;'],
+    ['raw rgb() function', 'export const C = () => <div style={{ color: "rgb(0, 0, 0)" }} />;'],
+    ['raw hsl() function', 'export const C = () => <div style={{ color: "hsl(0, 0%, 50%)" }} />;'],
+    ['raw oklch() function', 'export const C = () => <div style={{ color: "oklch(0.5 0.1 20)" }} />;'],
+    ['template literal bg-white', 'export const C = (x: string) => <div className={`bg-white ${x}`} />;'],
+  ])('rejects off-token color in %s', async (_label, code) => {
+    const errors = await lintSource(code)
+    expect(errors.map((e) => e.ruleId)).toContain('no-restricted-syntax')
+  })
+
+  it('allows approved theme tokens and CSS variable shadows', async () => {
+    const errors = await lintSource(
+      'export const Ok = () => <div className="rounded-xl border border-border bg-background text-foreground shadow-[var(--shadow-card-hover)]" />;',
+    )
     expect(errors).toEqual([])
   })
 

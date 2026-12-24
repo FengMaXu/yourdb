@@ -44,6 +44,9 @@ jobs:
       - name: Script tests
         run: npm run test:scripts
 
+      - name: Frontend lint
+        run: npm run lint --workspace=frontend
+
       # Build once; the root typecheck/test scripts would each rebuild everything.
       - name: Build
         run: npm run build
@@ -56,6 +59,22 @@ jobs:
 
       - name: Test
         run: npm run test --workspaces --if-present
+
+      - name: Build frontend for visual snapshots
+        env:
+          VITE_ENABLE_KIT: "1"
+        run: npm run build --workspace=frontend
+
+      - name: Visual regression snapshots
+        run: npm run visual:snapshot
+
+      - name: Upload visual diff artifacts
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: visual-snapshot-diffs
+          path: .artifacts/visual/current/
+          if-no-files-found: ignore
 
       # The rest of verify:backend, before a release: the shipped bundles and a web host start-up.
       - name: Distribution build

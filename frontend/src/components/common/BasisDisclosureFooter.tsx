@@ -95,7 +95,7 @@ const BasisDisclosureFooter: React.FC<BasisDisclosureFooterProps> = ({
                     </div>
                 )}
                 {basis && (
-                    <div className="order-3 min-w-0 basis-full text-[12.5px] leading-[1.6] break-words text-body min-[721px]:order-2 min-[721px]:basis-auto min-[721px]:flex-1 [&_code]:rounded [&_code]:border [&_code]:border-border [&_code]:bg-white [&_code]:px-1.5 [&_code]:py-0.5 [&_code]:font-mono [&_code]:text-[11.5px] [&_code]:break-all [&_p]:m-0 [&_p]:inline">
+                    <div className="order-3 min-w-0 basis-full text-[12.5px] leading-[1.6] break-words text-body min-[721px]:order-2 min-[721px]:basis-auto min-[721px]:flex-1 [&_code]:rounded [&_code]:border [&_code]:border-border [&_code]:bg-background [&_code]:px-1.5 [&_code]:py-0.5 [&_code]:font-mono [&_code]:text-[11.5px] [&_code]:break-all [&_p]:m-0 [&_p]:inline">
                         {basis}
                     </div>
                 )}

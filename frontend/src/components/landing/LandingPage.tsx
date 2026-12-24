@@ -139,9 +139,9 @@ const WorkbenchDemo: React.FC = () => {
     ];
 
     return (
-        <figure className="m-0 rounded-xl bg-[var(--frame-backdrop)] p-1.5 shadow-[0_30px_80px_-40px_rgba(28,25,23,0.45)] sm:p-2.5">
+        <figure className="m-0 rounded-xl bg-[var(--frame-backdrop)] p-1.5 shadow-[var(--shadow-hero-frame)] sm:p-2.5">
             <figcaption className="sr-only">{t('landing.hero.demoLabel')}</figcaption>
-            <div className="grid overflow-hidden rounded-xl bg-white ring-1 ring-foreground/5 md:grid-cols-[184px_minmax(0,1fr)]" aria-hidden="true" inert>
+            <div className="grid overflow-hidden rounded-xl bg-background ring-1 ring-foreground/5 md:grid-cols-[184px_minmax(0,1fr)]" aria-hidden="true" inert>
                 <aside className="hidden flex-col gap-1 border-r border-border bg-paper px-3 py-4 md:flex">
                     <span className="mb-4 px-2 text-[1.35rem] leading-none text-foreground"><BrandWordmark /></span>
                     {rail.map(({ label, icon: Icon, active }) => (
@@ -235,7 +235,7 @@ const Capabilities: React.FC = () => {
             <SectionHead id="what" />
             <div className="mt-12 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                 {CAPABILITIES.map(({ key, icon: Icon }) => (
-                    <article key={key} className="flex flex-col gap-3 rounded-xl border border-border bg-white p-5 transition-[border-color,box-shadow] hover:border-border-strong hover:shadow-[0_8px_24px_-18px_rgba(28,25,23,0.35)]">
+                    <article key={key} className="flex flex-col gap-3 rounded-xl border border-border bg-background p-5 transition-[border-color,box-shadow] hover:border-border-strong hover:shadow-[var(--shadow-card-hover)]">
                         <span className="grid size-9 place-items-center rounded-lg bg-brand-soft text-brand"><Icon size={18} /></span>
                         <h3 className="mt-1 text-lg font-semibold text-foreground">{t(`landing.cap.${key}.title`)}</h3>
                         <p className="text-sm leading-relaxed text-body">{t(`landing.cap.${key}.desc`)}</p>
@@ -257,7 +257,7 @@ const Personas: React.FC = () => {
     return (
         <Section id="who">
             <SectionHead id="who" />
-            <div className="mt-12 rounded-xl border border-border bg-white">
+            <div className="mt-12 rounded-xl border border-border bg-background">
                 <Table className="min-w-[560px]" containerLabel={t('landing.who.tableLabel')}>
                     <TableHeader className="bg-paper">
                         <TableRow>
@@ -287,9 +287,9 @@ const Phone: React.FC = () => {
     const { t } = useLanguage();
     return (
         // eslint-disable-next-line no-restricted-syntax -- Decorative phone bezel frame (out of scope per DESIGN.md)
-        <div className="mx-auto w-[300px] max-w-full flex-none rounded-[40px] border border-white/15 bg-white/5 p-2.5" role="img" aria-label={t('landing.phone.label')}>
+        <div className="mx-auto w-[300px] max-w-full flex-none rounded-[40px] border border-white/15 bg-background/5 p-2.5" role="img" aria-label={t('landing.phone.label')}>
             {/* eslint-disable-next-line no-restricted-syntax -- Decorative phone bezel frame (out of scope per DESIGN.md) */}
-            <div className="flex min-h-[560px] flex-col overflow-hidden rounded-[32px] bg-white text-foreground" aria-hidden="true">
+            <div className="flex min-h-[560px] flex-col overflow-hidden rounded-[32px] bg-background text-foreground" aria-hidden="true">
                 <div className="flex items-center gap-2 border-b border-border px-[18px] pt-5 pb-3.5">
                     <BrandMark className="h-5" />
                     <BrandWordmark className="h-3" />
@@ -329,7 +329,7 @@ const Devices: React.FC = () => {
                     <SectionHead id="where" dark />
                     <ul className="mt-8 flex flex-wrap gap-2">
                         {DEVICES.map(({ key, icon: Icon }) => (
-                            <li key={key} className="flex items-center gap-2 rounded-full border border-white/15 bg-white/5 px-3.5 py-1.5 text-sm text-white">
+                            <li key={key} className="flex items-center gap-2 rounded-full border border-white/15 bg-background/5 px-3.5 py-1.5 text-sm text-white">
                                 <Icon size={15} className="text-brand-bright" />{t(`landing.where.${key}`)}
                             </li>
                         ))}
@@ -360,7 +360,7 @@ const TAG = 'flex-none rounded-full px-2 py-0.5 font-sans text-[11px] font-mediu
 /** Each promise ends in a small console showing its mechanism at work. */
 const PromiseDemo: React.FC<{ promise: string }> = ({ promise }) => {
     const { t } = useLanguage();
-    const head = (text: string) => <div className={cn(DEMO_ROW, 'bg-white text-muted-foreground')}><code>{text}</code></div>;
+    const head = (text: string) => <div className={cn(DEMO_ROW, 'bg-background text-muted-foreground')}><code>{text}</code></div>;
     let rows: React.ReactNode;
     if (promise === 'accurate') {
         rows = (
@@ -369,7 +369,7 @@ const PromiseDemo: React.FC<{ promise: string }> = ({ promise }) => {
                 <div className={DEMO_ROW}><span className="text-body">? {t('landing.clarify.question')}</span></div>
                 <div className={cn(DEMO_ROW, 'bg-brand-soft text-foreground')}>
                     <span>● {t('landing.clarify.order')}</span>
-                    <span className={cn(TAG, 'bg-white text-brand')}>✓ {t('landing.clarify.chosen')}</span>
+                    <span className={cn(TAG, 'bg-background text-brand')}>✓ {t('landing.clarify.chosen')}</span>
                 </div>
                 <div className={cn(DEMO_ROW, 'text-faint')}><span>○ {t('landing.clarify.login')}</span></div>
             </>
@@ -412,7 +412,7 @@ const Promises: React.FC = () => {
             {/* Each promise spans four shared rows (title, text, points, console), so the three cards line up row by row. */}
             <div className="mt-12 grid gap-4 lg:grid-cols-3">
                 {PROMISES.map((key, index) => (
-                    <article key={key} className="grid content-start rounded-xl border border-border bg-white p-6 lg:row-span-4 lg:grid-rows-subgrid lg:gap-0">
+                    <article key={key} className="grid content-start rounded-xl border border-border bg-background p-6 lg:row-span-4 lg:grid-rows-subgrid lg:gap-0">
                         <h3 className="flex items-baseline gap-3 text-2xl font-[650] text-foreground">
                             <span className="font-mono text-xs font-normal text-brand">0{index + 1}</span>{t(`landing.why.${key}.title`)}
                         </h3>
@@ -439,7 +439,7 @@ const Steps: React.FC = () => {
             <SectionHead id="how" />
             <div className="mt-12 grid gap-4 md:grid-cols-2">
                 {TRACKS.map(({ id, steps }) => (
-                    <div key={id} className="rounded-xl border border-border bg-white p-6">
+                    <div key={id} className="rounded-xl border border-border bg-background p-6">
                         <div className="flex items-baseline justify-between gap-3 border-b border-border pb-4">
                             <h3 className="text-lg font-semibold text-foreground">{t(`landing.how.${id}.title`)}</h3>
                             <span className="font-mono text-xs text-faint">-- {t(`landing.how.${id}.note`)}</span>
@@ -510,7 +510,7 @@ const LandingPage: React.FC = () => {
         <div className="h-dvh overflow-x-hidden overflow-y-auto scroll-smooth bg-background text-foreground motion-reduce:scroll-auto">
             <SkipLink href="#landing-content" className="not-focus-visible:shadow-none">{t('accessibility.skipToContent')}</SkipLink>
 
-            <header className="sticky top-0 z-40 border-b border-border bg-white/85 backdrop-blur-md">
+            <header className="sticky top-0 z-40 border-b border-border bg-background/85 backdrop-blur-md">
                 <div className={cn(WRAP, 'flex h-16 items-center justify-between gap-4')}>
                     <a className="flex items-center gap-2 text-foreground" href="#landing-content" aria-label="yourdb">
                         <BrandMark className="h-6" />
@@ -565,7 +565,7 @@ const LandingPage: React.FC = () => {
                         <h2 className="mt-6 max-w-[18ch] text-[clamp(2.2rem,5vw,4rem)] leading-[1.1] font-bold tracking-[-0.03em] text-white">{t('landing.final.title')}</h2>
                         <div className="mt-10 flex flex-wrap items-center justify-between gap-6">
                             <p className="text-lg text-ink-panel-muted">{t('landing.final.desc')}</p>
-                            {getStarted('h-12 gap-2 bg-white px-6 text-base text-foreground hover:bg-white/90', <>{t('landing.hero.primary')}<ArrowRight /></>)}
+                            {getStarted('h-12 gap-2 bg-background px-6 text-base text-foreground hover:bg-background/90', <>{t('landing.hero.primary')}<ArrowRight /></>)}
                         </div>
                     </div>
                 </section>

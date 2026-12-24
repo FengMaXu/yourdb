@@ -5,55 +5,7 @@ import reactRefresh from 'eslint-plugin-react-refresh'
 import tseslint from 'typescript-eslint'
 import { defineConfig, globalIgnores } from 'eslint/config'
 
-const WARM_INK_RGBA_RE = /^rgba\s*\(\s*28\s*,\s*25\s*,\s*23\s*,/i
-const RGBA_CALL_RE = /rgba\s*\(/gi
-const TAILWIND_SHADOW_SPAN_RE = /(?:^|[\s:])!?(?:(?:inset-|drop-|text-)?shadow-\[[^\]]*\]|\[(?:box-shadow|text-shadow):[^\]]*\])/gi
-const DROP_SHADOW_FN_RE = /drop-shadow\((?:[^()]*|\([^()]*\))*\)/gi
-const SHADOW_STYLE_PROPS = new Set(['boxShadow', 'textShadow', 'WebkitBoxShadow', 'box-shadow', 'text-shadow'])
-const FILTER_STYLE_PROPS = new Set(['filter', 'WebkitFilter'])
-
-function findSpans(text, pattern) {
-  const spans = []
-  pattern.lastIndex = 0
-  let match
-  while ((match = pattern.exec(text)) !== null) {
-    spans.push([match.index, match.index + match[0].length])
-  }
-  return spans
-}
-
-function isInsideSpans(index, spans) {
-  return spans.some(([start, end]) => index >= start && index < end)
-}
-
-function getEnclosingStylePropertyName(node) {
-  let curr = node
-  while (curr && curr.parent) {
-    const parent = curr.parent
-    if (parent.type === 'ConditionalExpression' && (parent.consequent === curr || parent.alternate === curr)) {
-      curr = parent
-      continue
-    }
-    if (parent.type === 'LogicalExpression' && parent.right === curr) {
-      curr = parent
-      continue
-    }
-    if (parent.type === 'TSAsExpression' || parent.type === 'TSSatisfiesExpression' || parent.type === 'TSNonNullExpression') {
-      curr = parent
-      continue
-    }
-    if (parent.type === 'Property' && parent.value === curr) {
-      if (!parent.computed && parent.key.type === 'Identifier') {
-        return parent.key.name
-      }
-      if (parent.key.type === 'Literal' && typeof parent.key.value === 'string') {
-        return parent.key.value
-      }
-    }
-    break
-  }
-  return null
-}
+const RGBA_CALL_RE = /(?:^|[^a-zA-Z0-9-])rgba\s*\(/i
 
 const designPlugin = {
   rules: {
@@ -62,34 +14,13 @@ const designPlugin = {
         type: 'problem',
         schema: [],
         messages: {
-          rawRgba: 'Use a theme token instead of a raw rgba() colour (only warm-ink rgba(28,25,23,…) shadows are allowed). See DESIGN.md.',
+          rawRgba: 'Use a theme token (var(--shadow-…), var(--overlay), …) instead of raw rgba() or ad-hoc shadow-[...rgba(...)]. See DESIGN.md.',
         },
       },
       create(context) {
         function checkText(node, text) {
-          RGBA_CALL_RE.lastIndex = 0
-          if (!RGBA_CALL_RE.test(text)) return
-
-          const propName = getEnclosingStylePropertyName(node)
-          const isShadowStyleProp = propName !== null && SHADOW_STYLE_PROPS.has(propName)
-          const filterDropShadowSpans = propName !== null && FILTER_STYLE_PROPS.has(propName)
-            ? findSpans(text, DROP_SHADOW_FN_RE)
-            : []
-          const tailwindShadowSpans = findSpans(text, TAILWIND_SHADOW_SPAN_RE)
-
-          RGBA_CALL_RE.lastIndex = 0
-          let match
-          while ((match = RGBA_CALL_RE.exec(text)) !== null) {
-            const idx = match.index
-            const isWarmInk = WARM_INK_RGBA_RE.test(text.slice(idx))
-            const isShadowContext = isShadowStyleProp
-              || isInsideSpans(idx, tailwindShadowSpans)
-              || isInsideSpans(idx, filterDropShadowSpans)
-
-            if (!isWarmInk || !isShadowContext) {
-              context.report({ node, messageId: 'rawRgba' })
-              return
-            }
+          if (RGBA_CALL_RE.test(text)) {
+            context.report({ node, messageId: 'rawRgba' })
           }
         }
 
@@ -168,6 +99,30 @@ export default defineConfig([
         {
           selector: 'TemplateElement[value.raw=/\\brounded(?:-[trblse]{1,2})?-(?:(?:2xl|3xl|4xl)\\b|\\[\\d+(?:\\.\\d+)?px\\])/]',
           message: 'Use a documented radius scale utility (rounded-sm through rounded-xl, rounded-full, or var(--bubble-radius)). See DESIGN.md.',
+        },
+        {
+          selector: 'Literal[value=/\\b(?:bg-white|text-black)(?:\\/(?:\\d+|\\[[^\\]]+\\]))?(?!-)/]',
+          message: 'Use a theme token (bg-background, bg-card, text-foreground, …) instead of raw bg-white or text-black. See DESIGN.md.',
+        },
+        {
+          selector: 'TemplateElement[value.raw=/\\b(?:bg-white|text-black)(?:\\/(?:\\d+|\\[[^\\]]+\\]))?(?!-)/]',
+          message: 'Use a theme token (bg-background, bg-card, text-foreground, …) instead of raw bg-white or text-black. See DESIGN.md.',
+        },
+        {
+          selector: 'Literal[value=/\\b(?:bg|text|border(?:-[trblxyse])?|ring|outline|divide|fill|stroke|from|via|to|accent|caret|decoration|placeholder|shadow)-(?:gray|slate)-\\d+(?:\\/\\d+)?\\b/]',
+          message: 'Use warm stone theme tokens (text-body, text-muted-foreground, bg-paper, border-border, …) instead of cool gray-* or slate-* utilities. See DESIGN.md.',
+        },
+        {
+          selector: 'TemplateElement[value.raw=/\\b(?:bg|text|border(?:-[trblxyse])?|ring|outline|divide|fill|stroke|from|via|to|accent|caret|decoration|placeholder|shadow)-(?:gray|slate)-\\d+(?:\\/\\d+)?\\b/]',
+          message: 'Use warm stone theme tokens (text-body, text-muted-foreground, bg-paper, border-border, …) instead of cool gray-* or slate-* utilities. See DESIGN.md.',
+        },
+        {
+          selector: 'Literal[value=/(?:^|[^a-zA-Z0-9-])(?:rgb|hsl|hsla|oklch)\\s*\\(/i]',
+          message: 'Use a theme token (var(--…)) instead of raw rgb(), hsl(), or oklch() color functions. See DESIGN.md.',
+        },
+        {
+          selector: 'TemplateElement[value.raw=/(?:^|[^a-zA-Z0-9-])(?:rgb|hsl|hsla|oklch)\\s*\\(/i]',
+          message: 'Use a theme token (var(--…)) instead of raw rgb(), hsl(), or oklch() color functions. See DESIGN.md.',
         },
       ],
     },

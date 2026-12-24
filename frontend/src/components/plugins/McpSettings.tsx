@@ -76,7 +76,7 @@ const McpSettings: React.FC<McpSettingsProps> = (props) => {
     const server = selected === null ? undefined : servers[selected];
     return (
         // overflow-clip, not hidden: the footer below must stick to the page's scroller.
-        <div className={cn('grid min-h-0 flex-1 grid-cols-1 overflow-clip rounded-xl border border-border bg-white min-[761px]:grid-cols-[232px_minmax(0,1fr)]', REDUCED_MOTION)}>
+        <div className={cn('grid min-h-0 flex-1 grid-cols-1 overflow-clip rounded-xl border border-border bg-background min-[761px]:grid-cols-[232px_minmax(0,1fr)]', REDUCED_MOTION)}>
             <aside className="flex min-h-0 flex-col gap-0.5 overflow-y-auto border-b border-border bg-paper px-2.5 py-3 min-[761px]:border-r min-[761px]:border-b-0" aria-label={t('plugins.listTitle')}>
                 <div className="flex items-center justify-between pt-0.5 pr-1 pb-2 pl-2 text-xs font-semibold text-muted-foreground">
                     <span>{t('plugins.listTitle')}</span>
@@ -100,7 +100,7 @@ const McpSettings: React.FC<McpSettingsProps> = (props) => {
                                     type="button"
                                     className={cn(
                                         'relative flex w-full items-center gap-2.5 rounded-md px-2.5 py-[9px] text-left transition-[background-color,box-shadow] hover:bg-hover focus-visible:outline-offset-1',
-                                        'aria-[current=true]:bg-white aria-[current=true]:shadow-[0_0_0_1px_var(--border),0_1px_2px_rgba(28,25,23,0.05),0_4px_12px_-8px_rgba(28,25,23,0.16)]',
+                                        'aria-[current=true]:bg-background aria-[current=true]:shadow-[var(--shadow-active-item)]',
                                         BRAND_FOCUS,
                                     )}
                                     aria-current={selected === index ? 'true' : undefined}
@@ -244,7 +244,7 @@ const ChoiceField: React.FC<{ field: MCPPresetField; server: MCPServerConfig; in
                             key={choice.value}
                             data-checked={on ? 'true' : undefined}
                             className={cn(
-                                'group/choice relative flex cursor-pointer items-start gap-2.5 rounded-lg border border-input bg-white p-3 transition-[border-color,background-color,box-shadow,transform] hover:border-border-strong hover:bg-paper active:scale-[0.985]',
+                                'group/choice relative flex cursor-pointer items-start gap-2.5 rounded-lg border border-input bg-background p-3 transition-[border-color,background-color,box-shadow,transform] hover:border-border-strong hover:bg-paper active:scale-[0.985]',
                                 'data-[checked=true]:border-brand/50 data-[checked=true]:bg-brand-soft data-[checked=true]:ring-1 data-[checked=true]:ring-brand/50',
                             )}
                         >
@@ -255,7 +255,7 @@ const ChoiceField: React.FC<{ field: MCPPresetField; server: MCPServerConfig; in
                                 onChange={(e) => onPresetValue(index, field.key, e.target.checked ? [...chosen, choice.value] : chosen.filter((value) => value !== choice.value), false)}
                             />
                             <span
-                                className="mt-px grid size-4 flex-none place-items-center rounded-sm border-[1.5px] border-border-strong bg-white text-transparent transition-colors peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-brand group-data-[checked=true]/choice:animate-pop group-data-[checked=true]/choice:border-brand group-data-[checked=true]/choice:bg-brand group-data-[checked=true]/choice:text-white"
+                                className="mt-px grid size-4 flex-none place-items-center rounded-sm border-[1.5px] border-border-strong bg-background text-transparent transition-colors peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-brand group-data-[checked=true]/choice:animate-pop group-data-[checked=true]/choice:border-brand group-data-[checked=true]/choice:bg-brand group-data-[checked=true]/choice:text-white"
                                 aria-hidden="true"
                             >
                                 <Check className="size-[11px]" />
@@ -503,7 +503,7 @@ const CustomForm: React.FC<{ server: MCPServerConfig; index: number; onField: Mc
                                     disabled={disabled}
                                     className={cn(
                                         'grid gap-0.5 rounded-md p-2 text-center transition-[background-color,box-shadow] focus-visible:ring-0 focus-visible:outline-offset-1',
-                                        'not-aria-checked:enabled:hover:bg-white/55 aria-checked:bg-white aria-checked:shadow-[0_1px_2px_rgba(28,25,23,0.08),0_0_0_1px_var(--border)]',
+                                        'not-aria-checked:enabled:hover:bg-background/55 aria-checked:bg-background aria-checked:shadow-[var(--shadow-segmented)]',
                                         'disabled:cursor-not-allowed disabled:opacity-50',
                                         BRAND_FOCUS,
                                     )}
