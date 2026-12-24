@@ -1,17 +1,11 @@
 import { type HeatmapChart } from "@data-agent/contracts";
 import type { ChartOption } from "../types.js";
-import { PALETTE, displayScale, fieldLabel, fieldTitle, formatValue } from "../semantics.js";
-import { THEME } from "../theme.js";
+import { displayScale, fieldLabel, fieldTitle, formatValue } from "../semantics.js";
 import { CompileContext, temporalNotice, orderCategories, categoryAxis } from "./shared.js";
 import type { MarkDefinition } from "./types.js";
 
 /** Cell labels stay readable up to about this many cells; past it values show in the tooltip only. */
 const MAX_LABELLED_CELLS = 150;
-
-/** Light end of a sequential scale and centre of a diverging one. */
-const SCALE_LIGHT = "#EEF2F6";
-
-const SCALE_CENTRE = "#F7F7F7";
 
 function compileHeatmap(context: CompileContext, chart: HeatmapChart): ChartOption | undefined {
   const xIndex = context.column(chart.x.field, "/chart/x/field");
@@ -69,9 +63,9 @@ function compileHeatmap(context: CompileContext, chart: HeatmapChart): ChartOpti
     // Symmetric around the declared midpoint, so equal distances get equal colour strength.
     const midpoint = chart.color.midpoint! * display;
     const reach = Math.max(Math.abs(high - midpoint), Math.abs(midpoint - low)) || 1;
-    range = { min: midpoint - reach, max: midpoint + reach, colors: [PALETTE[1], SCALE_CENTRE, PALETTE[0]] };
+    range = { min: midpoint - reach, max: midpoint + reach, colors: [context.palette[1]!, context.theme.page, context.palette[0]!] };
   } else {
-    range = { min: low, max: high === low ? low + 1 : high, colors: [SCALE_LIGHT, PALETTE[0]] };
+    range = { min: low, max: high === low ? low + 1 : high, colors: [context.theme.grid, context.palette[0]!] };
   }
   const format = (value: number) => formatValue(value, color.meta);
   return {
@@ -104,7 +98,7 @@ function compileHeatmap(context: CompileContext, chart: HeatmapChart): ChartOpti
       name: fieldTitle(color.field, color.meta),
       data,
       label: { show: rows.length <= MAX_LABELLED_CELLS, formatter: (params: { value: [number, number, number | string] }) => (typeof params.value[2] === "number" ? format(params.value[2]) : "") },
-      emphasis: { itemStyle: { borderColor: THEME.ink, borderWidth: 1 } },
+      emphasis: { itemStyle: { borderColor: context.theme.ink, borderWidth: 1 } },
     }],
   };
 }

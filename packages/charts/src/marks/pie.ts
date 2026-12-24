@@ -1,7 +1,6 @@
 import { type PieChart } from "@data-agent/contracts";
 import type { ChartOption } from "../types.js";
-import { PALETTE, displayScale, fieldLabel, fieldTitle, formatValue, headlineDigits } from "../semantics.js";
-import { THEME } from "../theme.js";
+import { displayScale, fieldLabel, fieldTitle, formatValue, headlineDigits } from "../semantics.js";
 import { CompileContext, temporalNotice, orderCategories, checkPartOfWhole } from "./shared.js";
 import type { MarkDefinition } from "./types.js";
 
@@ -49,7 +48,7 @@ function compilePie(context: CompileContext, chart: PieChart): ChartOption | und
   }));
   const donut = chart.donut !== false;
   return {
-    color: [...PALETTE],
+    color: [...context.palette],
     ...(context.options.target === "static" ? { animation: false } : {}),
     tooltip: { trigger: "item", formatter: (params: { name: string; value: number; percent: number }) => `${params.name}：${formatValue(params.value, value.meta)}（${params.percent}%）` },
     legend: { bottom: 0, type: labels.length > 8 ? "scroll" : "plain", formatter: (name: string) => `${name}  ${shareByName.get(name) ?? ""}` },
@@ -59,7 +58,7 @@ function compilePie(context: CompileContext, chart: PieChart): ChartOption | und
         type: "text",
         left: "center",
         top: "middle",
-        style: { text: `${formatValue(total, value.meta, { decimals: headlineDigits(total, value.meta) })}\n合计`, textAlign: "center", fill: THEME.ink, fontSize: 15, fontWeight: 600, lineHeight: 20 },
+        style: { text: `${formatValue(total, value.meta, { decimals: headlineDigits(total, value.meta) })}\n合计`, textAlign: "center", fill: context.theme.ink, fontSize: 15, fontWeight: 600, lineHeight: 20 },
       }],
     } : {}),
     series: [{
@@ -68,11 +67,11 @@ function compilePie(context: CompileContext, chart: PieChart): ChartOption | und
       // The ring sits at the centre the hole's text is drawn at; room around it lets labels wrap instead of being cut off.
       radius: donut ? ["42%", "62%"] : "60%",
       avoidLabelOverlap: true,
-      itemStyle: { borderColor: THEME.surface, borderWidth: 2 },
+      itemStyle: { borderColor: context.theme.surface, borderWidth: 2 },
       data,
       // Name and share on separate lines, wrapping long names: a truncated label would hide the share.
-      label: { formatter: "{b}\n{d}%", overflow: "break", lineHeight: 16, color: THEME.inkSoft },
-      labelLine: { length: 8, length2: 8, lineStyle: { color: THEME.muted } },
+      label: { formatter: "{b}\n{d}%", overflow: "break", lineHeight: 16, color: context.theme.inkSoft },
+      labelLine: { length: 8, length2: 8, lineStyle: { color: context.theme.muted } },
     }],
   };
 }

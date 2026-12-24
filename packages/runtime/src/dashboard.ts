@@ -65,7 +65,7 @@ function scriptJson(value: unknown): string {
 
 // A BI page: a header, rows of tiles, then sources and data notes. Tile sizes come from the spec's layout rows.
 // Colours are the chart theme's, so the chrome around a chart matches the chart (ADR-0008 decision 5).
-const STYLE = `:root{--bg:${THEME.page};--tile:${THEME.surface};--rule:${THEME.rule};--ink:${THEME.ink};--ink-soft:${THEME.inkSoft};--muted:${THEME.muted};--error:${THEME.bad};--bad:${THEME.bad};--good:${THEME.good};--focus:${THEME.focus};--context:${THEME.context};--accent:${PALETTE[0]};--shadow:0 1px 2px rgba(23,32,51,.04),0 6px 20px -14px rgba(23,32,51,.18)}
+const STYLE = `:root{--bg:${THEME.page};--tile:${THEME.surface};--rule:${THEME.rule};--ink:${THEME.ink};--ink-soft:${THEME.inkSoft};--muted:${THEME.muted};--error:${THEME.bad};--bad:${THEME.bad};--good:${THEME.good};--focus:${THEME.focus};--context:${THEME.context};--accent:${PALETTE[0]};--shadow:0 1px 2px rgba(28,25,23,.04),0 6px 20px -14px rgba(28,25,23,.18)}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font-family:${THEME.font};-webkit-font-smoothing:antialiased}
 .shell{max-width:1440px;margin:auto;padding:28px 32px 40px}
 .page-head{display:flex;justify-content:space-between;align-items:flex-end;gap:24px;margin-bottom:20px}

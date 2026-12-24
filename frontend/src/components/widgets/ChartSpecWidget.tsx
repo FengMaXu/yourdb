@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef } from 'react';
 import * as echarts from 'echarts';
 import { Download, Maximize2 } from 'lucide-react';
-import { compileChart, type ChartDataset, type PresentationNotice, type SemanticsCheck } from '@data-agent/charts';
+import { compileChart, type ChartDataset, type ChartTheme, type PresentationNotice, type SemanticsCheck } from '@data-agent/charts';
 import BasisDisclosureFooter from '../common/BasisDisclosureFooter';
 import { countAssumedPaths, formatNotesHeadline, type DisclosureNote } from '../tool-audit';
 import { useLanguage } from '../../context/LanguageContext';
@@ -26,6 +26,49 @@ export interface ChartSpecWidgetData {
 /** ECharts measures its box when it mounts, so the size is set inline: it must hold wherever the widget renders, stylesheet or not. */
 const CANVAS_SIZE = { width: '100%', height: 360 } as const;
 
+const CHART_PALETTE_TOKENS = ['--chart-1', '--chart-2', '--chart-3', '--chart-4', '--chart-5'] as const;
+
+const CHART_THEME_TOKENS: ReadonlyArray<readonly [keyof ChartTheme, string]> = [
+    ['ink', '--foreground'],
+    ['inkSoft', '--body-strong'],
+    ['muted', '--muted-foreground'],
+    ['rule', '--border'],
+    ['grid', '--muted'],
+    ['page', '--paper'],
+    ['surface', '--background'],
+    ['focus', '--brand'],
+    ['context', '--border-strong'],
+    ['good', '--success'],
+    ['bad', '--destructive'],
+    ['neutral', '--muted-foreground'],
+    ['tooltip', '--foreground'],
+];
+
+/** Read live CSS custom properties from :root; returns empty overrides when tokens are absent (e.g. jsdom/SSR). */
+export function readChartCssTokens(): { readonly theme?: Partial<ChartTheme>; readonly palette?: readonly string[] } {
+    if (typeof document === 'undefined' || typeof getComputedStyle !== 'function') return {};
+    const style = getComputedStyle(document.documentElement);
+    const read = (token: string) => style.getPropertyValue(token).trim();
+
+    const themeEntries: Partial<Record<keyof ChartTheme, string>> = {};
+    let hasTheme = false;
+    for (const [key, token] of CHART_THEME_TOKENS) {
+        const value = read(token);
+        if (value) {
+            themeEntries[key] = value;
+            hasTheme = true;
+        }
+    }
+
+    const paletteValues = CHART_PALETTE_TOKENS.map(read);
+    const hasPalette = paletteValues.some((value) => value.length > 0);
+
+    return {
+        ...(hasTheme ? { theme: themeEntries } : {}),
+        ...(hasPalette ? { palette: paletteValues } : {}),
+    };
+}
+
 /**
  * A chat chart built by the Runtime: a ChartSpec plus the published rows it was
  * resolved against. It compiles in the browser for the interactive target, so
@@ -36,7 +79,10 @@ const ChartSpecWidget: React.FC<{ widget: ChartSpecWidgetData }> = ({ widget }) 
     const preview = useOptionalPreview();
     const containerRef = useRef<HTMLDivElement>(null);
     const chartRef = useRef<echarts.ECharts | null>(null);
-    const compiled = useMemo(() => compileChart(widget.chartSpec, widget.dataset, { target: 'interactive' }), [widget.chartSpec, widget.dataset]);
+    const compiled = useMemo(
+        () => compileChart(widget.chartSpec, widget.dataset, { target: 'interactive', ...readChartCssTokens() }),
+        [widget.chartSpec, widget.dataset],
+    );
 
     useEffect(() => {
         if (!compiled.ok || !containerRef.current) return;

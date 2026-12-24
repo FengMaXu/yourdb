@@ -1,8 +1,7 @@
 import { type CartesianChart, type ChartLayer } from "@data-agent/contracts";
 import type { ChartOption } from "../types.js";
-import { PALETTE, axisTitle, categoryLabel, displayScale, fieldLabel, fieldTitle, formatValue, headlineDigits, isPercentDisplay, numericCell, unitText, type QuantitativeMeta } from "../semantics.js";
-import { THEME } from "../theme.js";
-import { type Measure, CompileContext, LABEL_CHAR_PX, temporalNotice, orderCategories, seriesGroups, categoryAxis, horizontalLabelChars, viewportZoom, valueAxis, checkPartOfWhole, applySelection } from "./shared.js";
+import { axisTitle, categoryLabel, displayScale, fieldLabel, fieldTitle, formatValue, headlineDigits, isPercentDisplay, numericCell, unitText, type QuantitativeMeta } from "../semantics.js";
+import { type Measure, CompileContext, LABEL_CHAR_PX, temporalNotice, orderCategories, seriesGroups, categoryAxis, horizontalLabelChars, viewportZoom, valueAxis, checkPartOfWhole, applySelection, withAlpha } from "./shared.js";
 import type { MarkDefinition } from "./types.js";
 
 interface LayerPlan {
@@ -89,10 +88,10 @@ function compileCartesian(context: CompileContext, chart: CartesianChart): Chart
     }
   }
   const focused = new Set(highlight?.values ?? []);
-  const toneColor = THEME[highlight?.tone ?? "focus"];
+  const toneColor = context.theme[highlight?.tone ?? "focus"];
   // Context recedes (lighter, per the palette document) so the focus is read first.
-  const contextStyle = { color: THEME.context, opacity: CONTEXT_OPACITY };
-  const backdropStyle = { color: THEME.context, opacity: BACKDROP_OPACITY };
+  const contextStyle = { color: context.theme.context, opacity: CONTEXT_OPACITY };
+  const backdropStyle = { color: context.theme.context, opacity: BACKDROP_OPACITY };
   const emphasisOf = (plan: LayerPlan, key: string) => (isTarget(plan) ? { itemStyle: focused.has(key) ? { color: toneColor, opacity: 1 } : contextStyle } : {});
 
   if (!valueX && xLabels.includes("（空值）")) context.notice({ kind: "layout", code: "NULL_CATEGORY", message: `${fieldTitle(chart.x.field, xMeta)} 为空的行显示为“（空值）”`, field: chart.x.field });
@@ -106,7 +105,7 @@ function compileCartesian(context: CompileContext, chart: CartesianChart): Chart
   const seriesSides: ("left" | "right")[] = [];
   let missing = 0;
   let paletteIndex = 0;
-  const nextColor = (layer: ChartLayer, group: string) => layer.series?.colors?.[group] ?? PALETTE[paletteIndex++ % PALETTE.length];
+  const nextColor = (layer: ChartLayer, group: string) => layer.series?.colors?.[group] ?? context.palette[paletteIndex++ % context.palette.length];
   const layerStyle = (plan: LayerPlan, group: string) => (isTarget(plan) ? contextStyle : isBackdrop(plan) ? backdropStyle : { color: nextColor(plan.layer, group) });
   const onlyScatter = plans.every((plan) => plan.layer.type === "scatter");
 
@@ -269,7 +268,7 @@ function compileCartesian(context: CompileContext, chart: CartesianChart): Chart
   const namedBottom = valueX || horizontal;
   const zoom = valueX ? undefined : viewportZoom(context, categories.length, horizontal);
   return {
-    color: [...PALETTE],
+    color: [...context.palette],
     ...(context.options.target === "static" ? { animation: false } : {}),
     tooltip: { trigger: onlyScatter || valueX ? "item" : "axis" },
     ...(series.length > 1 ? { legend: { top: 0 } } : {}),
@@ -321,7 +320,7 @@ function addReferences(context: CompileContext, chart: CartesianChart, axes: Rea
   for (const [side, data] of lines) {
     const target = series[sides.indexOf(side)];
     // A horizontal chart's category axis runs top down, so a line's start is at the top of the plot.
-    if (target) target.markLine = { symbol: "none", silent: true, lineStyle: { color: THEME.neutral, type: "dashed", width: 1 }, label: { color: THEME.neutral, fontSize: 11, position: horizontal ? "start" : "insideEndTop" }, data };
+    if (target) target.markLine = { symbol: "none", silent: true, lineStyle: { color: context.theme.neutral, type: "dashed", width: 1 }, label: { color: context.theme.neutral, fontSize: 11, position: horizontal ? "start" : "insideEndTop" }, data };
   }
 }
 
@@ -349,15 +348,16 @@ function addBands(context: CompileContext, chart: CartesianChart, positions: Rea
       return;
     }
     // One category has no width on a line's axis, so it is marked with a line instead of an area.
-    if (start === end) markers.push({ [key]: band.from, label: { formatter: band.label, position: horizontal ? "insideStartTop" : "end", color: THEME.muted } });
+    if (start === end) markers.push({ [key]: band.from, label: { formatter: band.label, position: horizontal ? "insideStartTop" : "end", color: context.theme.muted } });
     else areas.push([{ name: band.label, [key]: band.from }, { [key]: to }]);
   });
   const target = series[0];
   if (!target) return;
-  if (areas.length > 0) target.markArea = { silent: true, itemStyle: { color: BAND_FILL }, label: { color: THEME.muted, fontSize: 11, position: horizontal ? "insideLeft" : "insideTop" }, data: areas };
+  const bandFill = withAlpha(context.theme.neutral, 0.1) ?? "rgba(120, 113, 108, 0.1)";
+  if (areas.length > 0) target.markArea = { silent: true, itemStyle: { color: bandFill }, label: { color: context.theme.muted, fontSize: 11, position: horizontal ? "insideLeft" : "insideTop" }, data: areas };
   if (markers.length > 0) {
-    const existing: Record<string, unknown> & { data?: unknown[] } = (target.markLine as Record<string, unknown> & { data?: unknown[] } | undefined) ?? { symbol: "none", silent: true, lineStyle: { color: THEME.neutral, type: "dashed", width: 1 }, label: { color: THEME.neutral, fontSize: 11 } };
-    target.markLine = { ...existing, data: [...(existing.data ?? []), ...markers.map((marker) => ({ ...marker, lineStyle: { color: THEME.context, type: "solid", width: 1 } }))] };
+    const existing: Record<string, unknown> & { data?: unknown[] } = (target.markLine as Record<string, unknown> & { data?: unknown[] } | undefined) ?? { symbol: "none", silent: true, lineStyle: { color: context.theme.neutral, type: "dashed", width: 1 }, label: { color: context.theme.neutral, fontSize: 11 } };
+    target.markLine = { ...existing, data: [...(existing.data ?? []), ...markers.map((marker) => ({ ...marker, lineStyle: { color: context.theme.context, type: "solid", width: 1 } }))] };
   }
 }
 
@@ -390,9 +390,6 @@ function axisLargest(series: readonly Record<string, unknown>[], sides: readonly
   for (const sums of totals.values()) largest = Math.max(largest, ...sums);
   return largest;
 }
-
-/** The neutral reference colour as a wash light enough to sit behind data. */
-const BAND_FILL = `rgba(${[1, 3, 5].map((offset) => parseInt(THEME.neutral.slice(offset, offset + 2), 16)).join(", ")}, 0.1)`;
 
 /** Rows whose x (or scatter id) names every highlighted and banded category, and whose reference columns hold one value. */
 function exampleRows(chart: CartesianChart): Record<string, unknown>[] {
