@@ -445,7 +445,7 @@ const BasisAuditView: React.FC<{
                     <button
                         type="button"
                         onClick={onSwitchToTrace}
-                        className="cursor-pointer rounded-md border border-border bg-white px-3 py-1.5 text-[12px] font-medium text-foreground hover:bg-hover"
+                        className="cursor-pointer rounded-md border border-input bg-background px-3 py-1.5 text-xs font-medium text-foreground shadow-[var(--shadow-xs)] transition-colors hover:bg-hover"
                     >
                         {t('audit.panel.inspectTrace')}
                     </button>
@@ -486,7 +486,7 @@ const BasisAuditView: React.FC<{
                             <span>{t('audit.panel.technicalDetails')}</span>
                         </button>
                     </div>
-                    <div className="overflow-hidden rounded-xl border border-border bg-white">
+                    <div className="overflow-hidden rounded-lg border border-border bg-background">
                         {audit.specItems.map((item, index) => (
                             <div
                                 key={item.path}
@@ -566,7 +566,7 @@ const BasisAuditView: React.FC<{
                         )}
                     </div>
                     <CodeBlock size="sm" className="border-border bg-paper">
-                        <CodeBlockHeader className="border-b border-border bg-white/70 pb-2">
+                        <CodeBlockHeader className="border-b border-border bg-background/80 pb-2">
                             <Database className="size-3.5 text-muted-foreground" aria-hidden="true" />
                             <CodeBlockTitle className="font-mono text-[11px] font-semibold tracking-[0.06em] text-muted-foreground uppercase">
                                 SQL
@@ -587,7 +587,7 @@ const BasisAuditView: React.FC<{
                     <span className="font-mono text-[11px] font-semibold tracking-[0.06em] text-muted-foreground uppercase">
                         {t('audit.panel.outputSnapshot')}
                     </span>
-                    <div className="overflow-hidden rounded-xl border border-border bg-white">
+                    <div className="overflow-hidden rounded-lg border border-border bg-background">
                         <TabularDetailsPreview columns={audit.tabularDetails.columns} rows={audit.tabularDetails.rows} />
                     </div>
                 </section>
@@ -731,18 +731,18 @@ const ToolPanel: React.FC<ToolPanelProps> = ({ tools = [], focusTarget, onClose 
                 'max-[1100px]:absolute max-[1100px]:inset-y-0 max-[1100px]:right-0 max-[1100px]:z-20 max-[1100px]:w-[min(var(--tool-panel-width),calc(100%-12px))] max-[1100px]:min-w-0 max-[1100px]:shadow-[-18px_0_34px_-28px_rgba(28,25,23,0.64)] max-[720px]:w-full',
             )}
         >
-            <div className="box-border flex h-14 min-h-14 items-center justify-between border-b border-border bg-[var(--frame-surface)] pr-3.5 pl-[22px]">
-                <div className="flex items-center gap-2.5">
-                    <span className="text-[0.94rem] font-bold tracking-[-0.01em] text-foreground">{t('tools.details')}</span>
-                    <span className="inline-flex h-6 min-w-6 items-center justify-center rounded-full bg-warm-tint px-2 font-[family-name:var(--font-code)] text-[0.76rem] font-medium text-muted-foreground">{tools.length}</span>
+            <div className="box-border flex h-12 min-h-12 items-center justify-between border-b border-border bg-[var(--frame-surface)] pr-3 pl-5">
+                <div className="flex items-center gap-2">
+                    <span className="text-[13.5px] font-semibold tracking-[-0.01em] text-foreground">{t('tools.details')}</span>
+                    <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-md bg-secondary px-1.5 font-[family-name:var(--font-code)] text-[11px] font-medium text-muted-foreground tabular-nums">{tools.length}</span>
                 </div>
-                <button type="button" className={cn(ICON_ACTION, 'size-8 min-h-8 min-w-8 p-0 text-muted-foreground hover:text-foreground')} onClick={onClose} aria-label={t('common.close')} title={t('common.close')}>
+                <button type="button" className={cn(ICON_ACTION, 'size-7 min-h-7 min-w-7 p-0 text-muted-foreground hover:bg-hover hover:text-foreground')} onClick={onClose} aria-label={t('common.close')} title={t('common.close')}>
                     <X className="size-4" aria-hidden="true" />
                 </button>
             </div>
 
             {tools.length === 0 ? (
-                <div ref={contentRef} className="scrollable-area flex-1 pt-4 pr-4 pb-7 pl-[22px]">
+                <div ref={contentRef} className="scrollable-area flex-1 pt-4 pr-4 pb-7 pl-5">
                     <div className="flex flex-col gap-1.5 px-3 py-6 text-center text-[length:var(--font-size-caption)] leading-[1.45] text-body">
                         <strong className="text-[length:var(--font-size-body-sm)] text-foreground">{t('tools.noCalls')}</strong>
                         <span>{t('tools.noCallsHint')}</span>
@@ -754,8 +754,8 @@ const ToolPanel: React.FC<ToolPanelProps> = ({ tools = [], focusTarget, onClose 
                     onValueChange={(next) => selectTab(next === 'trace' ? 'trace' : 'basis')}
                     className="flex min-h-0 flex-1 flex-col gap-0"
                 >
-                    <div className="shrink-0 border-b border-border bg-[var(--frame-surface)] px-[22px]">
-                        <TabsList variant="line" className="h-auto w-full justify-start gap-6 rounded-none p-0">
+                    <div className="shrink-0 border-b border-border bg-[var(--frame-surface)] px-5">
+                        <TabsList variant="line" className="h-auto w-full justify-start gap-5 rounded-none p-0">
                             <TabsTrigger
                                 value="basis"
                                 className="h-auto flex-none rounded-none border-0 px-0 py-2.5 text-[12.5px] font-medium text-muted-foreground hover:text-foreground data-active:font-semibold data-active:text-foreground group-data-horizontal/tabs:after:bottom-0 group-data-horizontal/tabs:after:h-0.5"
@@ -770,7 +770,7 @@ const ToolPanel: React.FC<ToolPanelProps> = ({ tools = [], focusTarget, onClose 
                             </TabsTrigger>
                         </TabsList>
                     </div>
-                    <div ref={contentRef} className="scrollable-area flex-1 pt-4 pr-4 pb-7 pl-[22px]">
+                    <div ref={contentRef} className="scrollable-area flex-1 pt-4 pr-4 pb-7 pl-5">
                         <TabsContent value="basis">
                             <BasisAuditView
                                 tools={activeTurnTools}

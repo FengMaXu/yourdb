@@ -1501,40 +1501,40 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
             onDragLeave={handleDragLeave}
             onDrop={handleDrop}
         >
-            <header className="flex h-14 items-center justify-between gap-3 border-b border-border bg-[var(--frame-surface)] px-6 text-[0.85rem] font-medium text-body max-[720px]:pr-3 max-[720px]:pl-11">
+            <header className="flex h-12 flex-none items-center justify-between gap-3 border-b border-border bg-[var(--frame-surface)] px-5 text-[13px] font-medium text-body max-[720px]:pr-3 max-[720px]:pl-11">
                 <h1 id="chat-page-title" className="sr-only">{t('chat.pageTitle')}</h1>
-                <div className="flex min-w-0 flex-auto items-center gap-2 overflow-hidden max-[480px]:gap-[5px]">
-                    <span className="-ml-1 inline-flex items-center justify-center p-1 text-body" aria-hidden="true">
+                <div className="flex min-w-0 flex-auto items-center gap-1.5 overflow-hidden max-[480px]:gap-1">
+                    <span className="-ml-1 inline-flex items-center justify-center p-0.5 text-body" aria-hidden="true">
                         <AgentOrbitIcon
-                            size={32}
+                            size={24}
                             className={`shrink-0 transition-colors ${isStreaming ? 'text-brand' : 'text-faint'}`}
                             animated={isStreaming}
                         />
                     </span>
-                    <span className="shrink-0 font-bold tracking-[-0.02em] whitespace-nowrap text-foreground">{t('chat.breadcrumbRoot')}</span>
+                    <span className="shrink-0 font-semibold tracking-[-0.01em] whitespace-nowrap text-foreground">{t('chat.breadcrumbRoot')}</span>
                     {currentTask.name === currentSession.name ? (
                         <>
-                            <span className="mx-1 shrink-0 text-border-strong">/</span>
-                            <span className="max-w-[340px] min-w-0 shrink truncate font-medium max-[480px]:max-w-[140px]">{currentSession.name}</span>
+                            <span className="mx-0.5 shrink-0 text-border-strong">/</span>
+                            <span className="max-w-[340px] min-w-0 shrink truncate font-medium text-body-strong max-[480px]:max-w-[140px]">{currentSession.name}</span>
                         </>
                     ) : (
                         <>
-                            <span className="mx-1 shrink-0 text-border-strong">/</span>
-                            <span className="max-w-[180px] truncate text-body max-[480px]:max-w-[76px]">{currentTask.name}</span>
-                            <span className="mx-1 shrink-0 text-border-strong">/</span>
-                            <span className="max-w-[340px] min-w-0 shrink truncate font-medium max-[480px]:max-w-[76px]">{currentSession.name}</span>
+                            <span className="mx-0.5 shrink-0 text-border-strong">/</span>
+                            <span className="max-w-[180px] truncate text-muted-foreground max-[480px]:max-w-[76px]">{currentTask.name}</span>
+                            <span className="mx-0.5 shrink-0 text-border-strong">/</span>
+                            <span className="max-w-[340px] min-w-0 shrink truncate font-medium text-body-strong max-[480px]:max-w-[76px]">{currentSession.name}</span>
                         </>
                     )}
                 </div>
 
-                <div className="flex shrink-0 items-center gap-1.5">
+                <div className="flex shrink-0 items-center gap-1">
                     {activeDatabaseLabel && (
                         <button
                             type="button"
                             onClick={() => readiness.openSettings('database')}
                             aria-label={t('chat.activeDatabaseAria').replace('{name}', () => activeDatabaseLabel)}
                             title={activeDatabaseLabel}
-                            className="inline-flex h-7 max-w-[200px] shrink-0 cursor-pointer items-center gap-1.5 rounded-full border border-border bg-paper px-2.5 text-[0.76rem] font-medium text-body transition-colors hover:border-border-strong hover:bg-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand max-[480px]:max-w-[120px]"
+                            className="inline-flex h-7 max-w-[200px] shrink-0 cursor-pointer items-center gap-1.5 rounded-md border border-border bg-paper px-2.5 text-xs font-medium text-body transition-colors hover:border-border-strong hover:bg-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand max-[480px]:max-w-[120px]"
                         >
                             <Database size={13} className="shrink-0 text-muted-foreground" aria-hidden="true" />
                             <span className="min-w-0 truncate">{activeDatabaseLabel}</span>
@@ -1544,26 +1544,26 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
                         <button
                             ref={filesDrawerToggleRef}
                             type="button"
-                            className={`inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium whitespace-nowrap transition-[background-color,border-color,color,transform] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand active:scale-[0.97] motion-reduce:transition-none motion-reduce:active:scale-100 ${isFilesDrawerOpen ? 'border-brand/25 bg-brand-soft text-brand' : 'border-transparent bg-transparent text-muted-foreground pointer-fine:hover:bg-hover pointer-fine:hover:text-foreground'}`}
+                            className={`inline-flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium whitespace-nowrap transition-[background-color,border-color,color] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand motion-reduce:transition-none ${isFilesDrawerOpen ? 'border-border bg-secondary text-foreground shadow-[var(--shadow-xs)]' : 'border-transparent bg-transparent text-muted-foreground pointer-fine:hover:bg-hover pointer-fine:hover:text-foreground'}`}
                             onClick={onToggleFilesDrawer}
                             aria-pressed={isFilesDrawerOpen}
                             aria-label={isFilesDrawerOpen ? t('files.closeDrawer') : t('files.openDrawer')}
                         >
-                            <Folder size={15} aria-hidden="true" />
+                            <Folder size={14} aria-hidden="true" />
                             <span className="max-[480px]:hidden">{t('files.toggle')}</span>
                         </button>
                     )}
                     <button
                         ref={toolPanelToggleRef}
                         type="button"
-                        className={`group/details inline-flex h-[34px] shrink-0 cursor-pointer items-center gap-0 rounded-none border-0 bg-transparent px-2 whitespace-nowrap transition-[background-color,border-color,color,transform] focus-visible:rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:cursor-not-allowed disabled:opacity-45 enabled:active:scale-[0.97] motion-reduce:transition-none motion-reduce:enabled:active:scale-100 ${isToolPanelOpen ? 'text-brand' : 'text-muted-foreground pointer-fine:enabled:hover:text-foreground'}`}
+                        className={`group/details inline-flex h-7 shrink-0 cursor-pointer items-center gap-1 rounded-md border px-2 text-xs font-medium whitespace-nowrap transition-[background-color,border-color,color] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:cursor-not-allowed disabled:opacity-45 motion-reduce:transition-none ${isToolPanelOpen ? 'border-border bg-secondary text-foreground shadow-[var(--shadow-xs)]' : 'border-transparent bg-transparent text-muted-foreground pointer-fine:enabled:hover:bg-hover pointer-fine:enabled:hover:text-foreground'}`}
                         onClick={onToggleToolPanel}
                         aria-pressed={isToolPanelOpen}
                         disabled={!hasTools && !isToolPanelOpen}
                         aria-label={isToolPanelOpen ? t('chat.closeDetails') : t('chat.openDetails')}
                     >
-                        <IdCard size={17} aria-hidden="true" />
-                        <span className="inline-block max-w-0 overflow-hidden text-[0.82rem] whitespace-nowrap opacity-0 transition-[max-width,opacity,margin] group-focus-visible/details:ml-1.5 group-focus-visible/details:max-w-[8em] group-focus-visible/details:opacity-100 group-enabled/details:group-hover/details:ml-1.5 group-enabled/details:group-hover/details:max-w-[8em] group-enabled/details:group-hover/details:opacity-100 motion-reduce:transition-none max-[720px]:hidden" aria-hidden="true">{t('chat.details')}</span>
+                        <IdCard size={15} aria-hidden="true" />
+                        <span className="max-[720px]:hidden" aria-hidden="true">{t('chat.details')}</span>
                     </button>
                 </div>
             </header>

@@ -172,4 +172,27 @@ describe('Sidebar simplified navigation', () => {
             'focus-visible:outline-brand',
         );
     });
+
+    it('filters tasks and sessions via the top searchbox and clears cleanly', () => {
+        sessionMock.tasks = [taskA, taskB];
+        sessionMock.sessions = [sessionA1, sessionB1, sessionB2];
+        sessionMock.currentTask = taskA;
+        sessionMock.currentSession = sessionA1;
+
+        render(<SidebarHarness />);
+
+        const searchInput = screen.getByRole('searchbox', { name: '搜索' });
+        fireEvent.change(searchInput, { target: { value: '华东' } });
+
+        expect(screen.queryByRole('button', { name: '销售趋势分析' })).toBeNull();
+        expect(screen.getByRole('button', { name: '季度复盘' })).toBeInTheDocument();
+
+        fireEvent.change(searchInput, { target: { value: '不存在的关键词' } });
+        expect(screen.getByText('无匹配项')).toBeInTheDocument();
+
+        fireEvent.click(screen.getByRole('button', { name: '清除搜索' }));
+        expect(searchInput).toHaveValue('');
+        expect(screen.getByRole('button', { name: '销售趋势分析' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: '季度复盘' })).toBeInTheDocument();
+    });
 });

@@ -17,17 +17,19 @@
 | 用途 | Token | 值 |
 |---|---|---|
 | 标题、正文强调 | `foreground` | `#1c1917` |
-| 次强调文字 | `body-strong` | `#44403c` |
-| 正文 | `body` | `#57534e` |
-| 说明、标签 | `muted-foreground` | `#78716c` |
-| 占位、装饰、禁用 | `faint` | `#6b6560` |
-| 发丝线 | `border` | `#ecebe8` |
-| 输入框边、悬停边 | `input` / `border-strong` | `#e2e0dc` / `#d6d3d1` |
-| 页面底（工作台外框） | `--frame-backdrop` | `#ebeae7` |
-| 面板 | `background` / `card` | `#ffffff` |
-| 侧栏、表头、安静面板 | `paper` | `#fafaf9` |
-| 填充、气泡 | `muted` / `--bubble-bg` | `#f5f5f4` |
-| 行悬停 | `hover` | `#f2f1ef` |
+| 次强调文字 | `body-strong` | `#3f3d3a` |
+| 正文 | `body` | `#55524e` |
+| 说明、标签 | `muted-foreground` | `#716e69` |
+| 占位、装饰、禁用 | `faint` | `#65635f` |
+| 发丝线 | `border` | `#e7e6e3` |
+| 输入框边、悬停边 | `input` / `border-strong` | `#dcdbd7` / `#cfcec9` |
+| 页面底 / 侧栏 | `--frame-backdrop` / `sidebar` | `#f4f4f2` |
+| 主画布、卡片、检视面板 | `background` / `card` | `#ffffff` |
+| 表头、安静次级面板 | `paper` | `#f8f8f7` |
+| 填充、气泡 | `muted` / `--bubble-bg` | `#f2f2f0` |
+| 内凹搜索框、分段轨道 | `surface-recessed` | `#eaeae7` |
+| 行悬停 | `hover` | `#ecece9` |
+| 侧栏树选中态 | `--tree-row-active` | `#e4e3df` |
 | 主按钮 | `primary` / `primary-hover` | `#1c1917` / `#292524` |
 | 品牌、选中、焦点环 | `brand` / `ring` | `#c2410c` |
 | 品牌浅底 | `brand-soft` | `#fff7ed` |

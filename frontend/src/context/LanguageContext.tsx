@@ -21,6 +21,10 @@ export const translations: Record<Language, Record<string, string>> = {
         'sidebar.langToggle': 'Language: Switch to Chinese',
         'sidebar.language': 'Language',
         'sidebar.logout': 'Sign out',
+        'sidebar.searchPlaceholder': 'Search',
+        'sidebar.searchClear': 'Clear search',
+        'sidebar.searchEmpty': 'No matching items',
+        'sidebar.global': 'Global',
 
         'accessibility.skipToContent': 'Skip to main content',
         'common.loading': 'Loading…',
@@ -965,6 +969,10 @@ export const translations: Record<Language, Record<string, string>> = {
         'sidebar.langToggle': '语言：切换到英文',
         'sidebar.language': '语言',
         'sidebar.logout': '退出',
+        'sidebar.searchPlaceholder': '搜索',
+        'sidebar.searchClear': '清除搜索',
+        'sidebar.searchEmpty': '无匹配项',
+        'sidebar.global': '全局',
 
         'accessibility.skipToContent': '跳转到主要内容',
         'common.loading': '加载中…',

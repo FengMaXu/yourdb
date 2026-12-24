@@ -17,9 +17,9 @@ import {
     PanelLeft,
     Plus,
     Save,
+    Search,
     Settings,
     SlidersVertical,
-    SquareCheck,
     Trash2,
     User,
     X,
@@ -94,7 +94,7 @@ export function parseKnowledgeFrontmatter(content: string): { description?: stri
 }
 
 /** Footer entries sit a little tighter than the main ones, and keep their height on the rail. */
-const FOOTER_ITEM = 'min-h-9 justify-start rounded-lg group-data-[rail=true]/sidebar:h-auto group-data-[rail=true]/sidebar:min-h-9';
+const FOOTER_ITEM = 'min-h-8 justify-start rounded-md group-data-[rail=true]/sidebar:h-auto group-data-[rail=true]/sidebar:min-h-9';
 
 const Sidebar: React.FC<SidebarProps> = ({ activeView, onNavigate, collapsed = false, pinned = true, onExpand, onTogglePinned, onCloseMobile }) => {
     const {
@@ -116,6 +116,7 @@ const Sidebar: React.FC<SidebarProps> = ({ activeView, onNavigate, collapsed = f
     const displayName = user?.display_name || user?.username || 'User';
 
     const [tasksExpanded, setTasksExpanded] = useState(true);
+    const [searchQuery, setSearchQuery] = useState('');
     const [expandedTaskIds, setExpandedTaskIds] = useState<Set<string>>(() => new Set());
     const [editingTaskId, setEditingTaskId] = useState<string | null>(null);
     const [editTaskName, setEditTaskName] = useState('');
@@ -318,9 +319,30 @@ const Sidebar: React.FC<SidebarProps> = ({ activeView, onNavigate, collapsed = f
         });
     };
 
+    const normalizedQuery = searchQuery.trim().toLowerCase();
+
+    const filteredTasks = useMemo(() => {
+        if (!normalizedQuery) return tasks;
+        return tasks.filter((task) => {
+            if (task.name.toLowerCase().includes(normalizedQuery)) return true;
+            return sessions.some(
+                (session) => session.taskId === task.id && session.name.toLowerCase().includes(normalizedQuery),
+            );
+        });
+    }, [normalizedQuery, sessions, tasks]);
+
+    const filteredKnowledgeFiles = useMemo(() => {
+        if (!normalizedQuery) return knowledgeFiles;
+        return knowledgeFiles.filter((file) =>
+            [file.name, file.title, file.path, file.knowledgeId]
+                .filter(Boolean)
+                .some((field) => field!.toLowerCase().includes(normalizedQuery)),
+        );
+    }, [knowledgeFiles, normalizedQuery]);
+
     const knowledgeFileTree = useMemo<KnowledgeFileNode[]>(() => {
         const pathMap = new Map<string, KnowledgeFileNode>();
-        knowledgeFiles.forEach((file) => {
+        filteredKnowledgeFiles.forEach((file) => {
             const parts = file.path.split('/');
             let currentPath = '';
             parts.forEach((part, index) => {
@@ -362,7 +384,7 @@ const Sidebar: React.FC<SidebarProps> = ({ activeView, onNavigate, collapsed = f
         }
 
         return roots;
-    }, [knowledgeFiles]);
+    }, [filteredKnowledgeFiles]);
 
     const renderKnowledgeNode = (node: KnowledgeFileNode): React.ReactNode => {
         const { item, children, level } = node;
@@ -391,47 +413,93 @@ const Sidebar: React.FC<SidebarProps> = ({ activeView, onNavigate, collapsed = f
     const parsedKnowledge = useMemo(() => parseKnowledgeFrontmatter(fileContent), [fileContent]);
     const knowledgeDescription = selectedFile?.description || parsedKnowledge.description;
 
+    const handleCreateTask = () => {
+        void createTask().then((created) => {
+            if (!created) return;
+            onNavigate(CHAT_VIEW);
+            onCloseMobile?.();
+            showToast(t('task.created'));
+        });
+    };
+
     return (
         <>
             <nav
                 id="workspace-sidebar"
                 data-rail={collapsed ? 'true' : undefined}
-                className="group/sidebar relative m-0 flex h-full w-full max-w-none min-w-0 shrink-0 flex-col justify-between overflow-hidden rounded-none border-0 bg-transparent p-0 pb-3 shadow-none"
+                className="group/sidebar relative m-0 flex h-full w-full max-w-none min-w-0 shrink-0 flex-col justify-between overflow-hidden rounded-none border-0 bg-transparent p-0 pb-2.5 shadow-none"
                 aria-label={t('sidebar.navigation')}
             >
-                <div className={cn('flex h-14 flex-none items-center border-b border-border', collapsed ? 'justify-center px-2' : 'justify-between gap-2 pr-3 pl-5')}>
+                <div className={cn('flex h-12 flex-none items-center border-b border-border', collapsed ? 'justify-center px-2' : 'justify-between gap-1.5 pr-2 pl-3')}>
                     {!collapsed && (
-                        <div className="flex items-center text-xl leading-none font-bold tracking-[-0.04em] text-foreground max-[720px]:text-base max-[480px]:text-[0.95rem] [&_.brand-wordmark]:h-[22px]"><BrandWordmark title="yourdb" /></div>
+                        <div className="flex min-w-0 items-center text-lg leading-none font-bold tracking-[-0.04em] text-foreground [&_.brand-wordmark]:h-[19px]"><BrandWordmark title="yourdb" /></div>
                     )}
-                    <button
-                        type="button"
-                        className="inline-flex size-8 flex-none cursor-pointer items-center justify-center rounded-lg border-0 bg-transparent p-0 text-muted-foreground transition-colors active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand pointer-fine:hover:bg-[var(--tree-row-hover)] pointer-fine:hover:text-foreground"
-                        onClick={onTogglePinned}
-                        aria-expanded={pinned}
-                        aria-controls="workspace-sidebar"
-                        title={pinned ? t('sidebar.close') : t('sidebar.open')}
-                        aria-label={pinned ? t('sidebar.close') : t('sidebar.open')}
-                    >
-                        <PanelLeft size={18} aria-hidden="true" />
-                    </button>
-                </div>
-                <div className={cn('scrollable-area min-h-0 flex-1 pt-3.5', collapsed ? 'px-2.5' : 'pr-2 pl-2.5')}>
-                    <div className={cn('flex flex-col', collapsed ? 'items-center gap-1.5' : 'gap-1')}>
-
-                        <button type="button" className={cn(NAV_ITEM, 'mb-2')} title={t('sidebar.newTask')} aria-label={t('sidebar.newTask')} onClick={() => {
-                            void createTask().then((created) => {
-                                if (!created) return;
-                                onNavigate(CHAT_VIEW);
-                                onCloseMobile?.();
-                                showToast(t('task.created'));
-                            });
-                        }}>
-                            <SquareCheck className="shrink-0" size={18} />
-                            <span className={NAV_TEXT}>{t('sidebar.newTask')}</span>
+                    <div className="flex shrink-0 items-center gap-1">
+                        {!collapsed && (
+                            <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                className="h-7 gap-1 px-2 text-xs font-medium"
+                                title={t('sidebar.newTask')}
+                                aria-label={t('sidebar.newTask')}
+                                onClick={handleCreateTask}
+                            >
+                                <Plus size={13} aria-hidden="true" />
+                                <span>{t('sidebar.newTask')}</span>
+                            </Button>
+                        )}
+                        <button
+                            type="button"
+                            className="inline-flex size-7 flex-none cursor-pointer items-center justify-center rounded-md border-0 bg-transparent p-0 text-muted-foreground transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand pointer-fine:hover:bg-[var(--tree-row-hover)] pointer-fine:hover:text-foreground"
+                            onClick={onTogglePinned}
+                            aria-expanded={pinned}
+                            aria-controls="workspace-sidebar"
+                            title={pinned ? t('sidebar.close') : t('sidebar.open')}
+                            aria-label={pinned ? t('sidebar.close') : t('sidebar.open')}
+                        >
+                            <PanelLeft size={16} aria-hidden="true" />
                         </button>
+                    </div>
+                </div>
+                {!collapsed && (
+                    <div className="shrink-0 px-2.5 pt-2.5 pb-1">
+                        <div className="relative flex items-center">
+                            <Search size={14} className="pointer-events-none absolute left-2.5 text-faint" aria-hidden="true" />
+                            <Input
+                                variant="subtle"
+                                type="search"
+                                value={searchQuery}
+                                onChange={(event) => setSearchQuery(event.target.value)}
+                                placeholder={t('sidebar.searchPlaceholder')}
+                                aria-label={t('sidebar.searchPlaceholder')}
+                                className="h-8 pr-7 pl-8 text-[12.5px] [&::-webkit-search-cancel-button]:appearance-none"
+                            />
+                            {searchQuery && (
+                                <button
+                                    type="button"
+                                    className="absolute right-1.5 inline-flex size-5 cursor-pointer items-center justify-center rounded-sm border-0 bg-transparent text-faint transition-colors hover:bg-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand"
+                                    onClick={() => setSearchQuery('')}
+                                    aria-label={t('sidebar.searchClear')}
+                                    title={t('sidebar.searchClear')}
+                                >
+                                    <X size={12} aria-hidden="true" />
+                                </button>
+                            )}
+                        </div>
+                    </div>
+                )}
+                <div className={cn('scrollable-area min-h-0 flex-1 pt-2', collapsed ? 'px-2' : 'px-2')}>
+                    <div className={cn('flex flex-col', collapsed ? 'items-center gap-1' : 'gap-0.5')}>
+                        {collapsed && (
+                            <button type="button" className={cn(NAV_ITEM, 'mb-1')} title={t('sidebar.newTask')} aria-label={t('sidebar.newTask')} onClick={handleCreateTask}>
+                                <Plus className="shrink-0" size={16} aria-hidden="true" />
+                                <span className={NAV_TEXT}>{t('sidebar.newTask')}</span>
+                            </button>
+                        )}
 
                         <SectionHeader
-                            icon={<ListChecks className="shrink-0" size={18} />}
+                            icon={<ListChecks className="shrink-0" size={16} />}
                             label={t('sidebar.currentTask')}
                             expanded={tasksExpanded}
                             active={activeView.kind === 'chat'}
@@ -439,10 +507,16 @@ const Sidebar: React.FC<SidebarProps> = ({ activeView, onNavigate, collapsed = f
                         />
                         {!collapsed && tasksExpanded && (
                             <div className={TREE}>
-                                {tasks.map((task) => {
-                                    const expanded = expandedTaskIds.has(task.id);
-                                    const editing = editingTaskId === task.id;
+                                {normalizedQuery && filteredTasks.length === 0 && (
+                                    <TreeNote depth={0}>{t('sidebar.searchEmpty')}</TreeNote>
+                                )}
+                                {filteredTasks.map((task) => {
                                     const taskSessions = sessions.filter((session) => session.taskId === task.id);
+                                    const visibleSessions = normalizedQuery && !task.name.toLowerCase().includes(normalizedQuery)
+                                        ? taskSessions.filter((session) => session.name.toLowerCase().includes(normalizedQuery))
+                                        : taskSessions;
+                                    const expanded = Boolean(normalizedQuery) || expandedTaskIds.has(task.id);
+                                    const editing = editingTaskId === task.id;
 
                                     // Flatten single-session tasks into a single conversation row.
                                     if (taskSessions.length === 1) {
@@ -559,8 +633,8 @@ const Sidebar: React.FC<SidebarProps> = ({ activeView, onNavigate, collapsed = f
                                             />
                                             {expanded && (
                                                 <TreeGroup depth={0}>
-                                                    {taskSessions.length === 0 && <TreeNote depth={1}>{t('session.empty')}</TreeNote>}
-                                                    {taskSessions.map((session) => {
+                                                    {visibleSessions.length === 0 && <TreeNote depth={1}>{t('session.empty')}</TreeNote>}
+                                                    {visibleSessions.map((session) => {
                                                         const editingSess = editingSessionId === session.id;
                                                         return (
                                                             <TreeRow
@@ -615,17 +689,17 @@ const Sidebar: React.FC<SidebarProps> = ({ activeView, onNavigate, collapsed = f
                         )}
 
                         <SectionHeader
-                            icon={<LibraryBig className="shrink-0" size={18} />}
+                            icon={<LibraryBig className="shrink-0" size={16} />}
                             label={t('sidebar.knowledge')}
                             expanded={knowledgeExpanded}
                             onToggle={() => toggleExclusiveSection('knowledge')}
                             actions={!collapsed && (
                                 <>
                                     <TreeAction label={t('common.knowledgeNew')} onClick={handleNewKnowledgeFile}>
-                                        <FilePen size={15} aria-hidden="true" />
+                                        <FilePen size={14} aria-hidden="true" />
                                     </TreeAction>
                                     <TreeAction label={t('common.knowledgeImport')} onClick={() => knowledgeImportInputRef.current?.click()}>
-                                        <FileUp size={15} aria-hidden="true" />
+                                        <FileUp size={14} aria-hidden="true" />
                                     </TreeAction>
                                 </>
                             )}
@@ -643,22 +717,19 @@ const Sidebar: React.FC<SidebarProps> = ({ activeView, onNavigate, collapsed = f
                                 {loadingKnowledge && knowledgeFiles.length === 0 ? (
                                     <TreeNote depth={0} role="status">{t('common.loading')}</TreeNote>
                                 ) : knowledgeFileTree.length === 0 ? (
-                                    <TreeNote depth={0}>{t('common.noKnowledgeFiles')}</TreeNote>
+                                    <TreeNote depth={0}>{normalizedQuery ? t('sidebar.searchEmpty') : t('common.noKnowledgeFiles')}</TreeNote>
                                 ) : knowledgeFileTree.map(renderKnowledgeNode)}
                             </div>
                         )}
                     </div>
                 </div>
 
-                <div className={cn('mt-auto flex shrink-0 flex-col gap-1.5 pt-[22px]', collapsed ? 'items-center px-2.5' : 'pr-2 pl-2.5')}>
-                    <div className={cn(NAV_ITEM, FOOTER_ITEM, 'cursor-default')} title={user?.username || displayName}>
-                        <User className="shrink-0" size={18} />
-                        <span className={NAV_TEXT}>{displayName}</span>
-                    </div>
-                    <button type="button" className={cn(NAV_ITEM, FOOTER_ITEM)} onClick={toggleLanguage} title={t('sidebar.langToggle')} aria-label={t('sidebar.langToggle')}>
-                        <Languages className="shrink-0" size={18} aria-hidden="true" />
-                        <span className={NAV_TEXT}>{t('sidebar.language')}</span>
-                    </button>
+                <div className={cn('mt-auto flex shrink-0 flex-col gap-0.5 border-t border-border pt-2', collapsed ? 'items-center px-2' : 'px-2')}>
+                    {!collapsed && (
+                        <div className="px-2 pt-0.5 pb-1 text-[11px] font-medium text-faint">
+                            {t('sidebar.global')}
+                        </div>
+                    )}
                     <button
                         type="button"
                         className={cn(NAV_ITEM, FOOTER_ITEM, activeView.kind === 'settings' && NAV_EXPANDED)}
@@ -667,7 +738,7 @@ const Sidebar: React.FC<SidebarProps> = ({ activeView, onNavigate, collapsed = f
                         title={t('sidebar.settings')}
                         aria-label={t('sidebar.settings')}
                     >
-                        <Settings className="shrink-0" size={18} />
+                        <Settings className="shrink-0" size={16} />
                         <span className={NAV_TEXT}>{t('sidebar.settings')}</span>
                     </button>
                     {!collapsed && settingsExpanded && (
@@ -676,7 +747,7 @@ const Sidebar: React.FC<SidebarProps> = ({ activeView, onNavigate, collapsed = f
                                 <TreeRow
                                     key={id}
                                     depth={0}
-                                    icon={<Icon size={15} />}
+                                    icon={<Icon size={14} />}
                                     label={t(`settings.${id}`)}
                                     title={t(`settings.${id}`)}
                                     active={isSettingsView(id)}
@@ -685,8 +756,16 @@ const Sidebar: React.FC<SidebarProps> = ({ activeView, onNavigate, collapsed = f
                             ))}
                         </div>
                     )}
+                    <button type="button" className={cn(NAV_ITEM, FOOTER_ITEM)} onClick={toggleLanguage} title={t('sidebar.langToggle')} aria-label={t('sidebar.langToggle')}>
+                        <Languages className="shrink-0" size={16} aria-hidden="true" />
+                        <span className={NAV_TEXT}>{t('sidebar.language')}</span>
+                    </button>
+                    <div className={cn(NAV_ITEM, FOOTER_ITEM, 'cursor-default pointer-fine:hover:bg-transparent pointer-fine:hover:text-body')} title={user?.username || displayName}>
+                        <User className="shrink-0 text-muted-foreground" size={16} />
+                        <span className={NAV_TEXT}>{displayName}</span>
+                    </div>
                     <button type="button" className={cn(NAV_ITEM, FOOTER_ITEM)} onClick={() => void logout()} title={t('sidebar.logout')} aria-label={t('sidebar.logout')}>
-                        <LogOut className="shrink-0" size={18} />
+                        <LogOut className="shrink-0" size={16} />
                         <span className={NAV_TEXT}>{t('sidebar.logout')}</span>
                     </button>
                 </div>

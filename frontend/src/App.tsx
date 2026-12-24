@@ -46,7 +46,7 @@ const SIDEBAR_PEEK_OPEN_DELAY = 80;
 const SIDEBAR_PEEK_CLOSE_DELAY = 180;
 
 /** The full-window screen shown while the app starts or when it could not. */
-const APP_LOADING = 'grid min-h-screen place-items-center bg-paper font-semibold tracking-[0.02em] text-body';
+const APP_LOADING = 'grid min-h-screen place-items-center bg-paper text-[13px] font-medium tracking-[0.01em] text-body';
 
 export function getWorkspaceViewTitle(view: WorkspaceView, t: (key: string) => string): string {
   switch (view.kind) {
@@ -449,7 +449,7 @@ const AppShell: React.FC<AppShellProps> = ({ startupState, startupError, onRetry
     return (
       <div className={APP_LOADING}>
         <div className="w-full max-w-md px-4 font-normal tracking-normal">
-          <Alert variant="destructive" className="border-destructive/30 bg-white p-5 shadow-sm">
+          <Alert variant="destructive" className="border-destructive-border bg-background p-5 shadow-[var(--shadow-sm)]">
             <AlertTriangle className="size-4 shrink-0" aria-hidden="true" />
             <AlertTitle className="text-[15px] font-semibold">{t('app.startupErrorTitle')}</AlertTitle>
             <AlertDescription className="mt-1.5 space-y-3 text-body">
@@ -482,11 +482,11 @@ const AppShell: React.FC<AppShellProps> = ({ startupState, startupError, onRetry
         <SkipLink href="#main-content">{t('accessibility.skipToContent')}</SkipLink>
         <SetupBanner isChatView={activeView.kind === 'chat'} hidden={activeView.kind === 'settings'} />
 
-        {/* The framed workspace: inset on a wide window, edge to edge on a phone. */}
-        <div className="relative m-3.5 flex min-h-0 flex-1 overflow-hidden rounded-xl border border-border bg-[var(--frame-surface)] p-0 shadow-[0_1px_2px_rgba(28,25,23,0.04),0_24px_48px_-32px_rgba(28,25,23,0.18)] max-[1100px]:m-2 max-[720px]:m-0 max-[720px]:rounded-none max-[720px]:border-0">
+        {/* Edge-to-edge three-column desktop workspace shell with 1px hairline dividers. */}
+        <div className="relative flex min-h-0 flex-1 overflow-hidden bg-[var(--frame-surface)] p-0">
           {isNarrow && isSidebarOpen && (
             <div
-              className="fixed inset-0 z-20 bg-black/20"
+              className="fixed inset-0 z-20 bg-overlay-subtle"
               aria-hidden="true"
               onClick={closeMobileSidebar}
             />
@@ -495,14 +495,14 @@ const AppShell: React.FC<AppShellProps> = ({ startupState, startupError, onRetry
             <button
               ref={mobileSidebarOpenerRef}
               type="button"
-              className="absolute top-3 left-3 z-10 inline-flex size-8 cursor-pointer items-center justify-center rounded-lg border-0 bg-transparent p-0 text-muted-foreground transition-colors hover:bg-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+              className="absolute top-2 left-2.5 z-10 inline-flex size-8 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent p-0 text-muted-foreground transition-colors hover:bg-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
               onClick={() => setSidebarOverride(true)}
               aria-expanded={false}
               aria-controls="workspace-sidebar"
               title={t('sidebar.open')}
               aria-label={t('sidebar.open')}
             >
-              <PanelLeft size={18} aria-hidden="true" />
+              <PanelLeft size={16} aria-hidden="true" />
             </button>
           )}
           <div
@@ -511,7 +511,7 @@ const AppShell: React.FC<AppShellProps> = ({ startupState, startupError, onRetry
               'relative z-20 flex min-w-0 flex-none self-stretch border-r border-border bg-[var(--frame-rail)] transition-[width] motion-reduce:transition-none',
               isSidebarOpen || isSidebarPeeking ? 'w-[var(--sidebar-width)]' : 'w-[var(--sidebar-rail-width)]',
               isSidebarOpen
-                ? 'max-[720px]:absolute max-[720px]:inset-y-0 max-[720px]:left-0 max-[720px]:z-30 max-[720px]:w-[220px] max-[720px]:shadow-[18px_0_34px_-28px_rgba(28,25,23,0.64)]'
+                ? 'max-[720px]:absolute max-[720px]:inset-y-0 max-[720px]:left-0 max-[720px]:z-30 max-[720px]:w-[248px] max-[720px]:shadow-[18px_0_34px_-28px_rgba(28,25,23,0.45)]'
                 : 'max-[720px]:hidden',
             )}
             // Tracked while open too, so the hover state is never stale when the sidebar auto-collapses.
@@ -551,10 +551,10 @@ const AppShell: React.FC<AppShellProps> = ({ startupState, startupError, onRetry
                 {isRightPanelOpen && !isNarrow && (
                   <div
                     className={cn(
-                      'group/resize absolute top-[18px] right-0 z-[12] flex h-[calc(100%-36px)] w-4 cursor-ew-resize items-center justify-center focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand',
-                      'after:h-14 after:w-[3px] after:rounded-full after:bg-resize-handle after:opacity-0 after:transition-[opacity,background-color,transform] motion-reduce:after:transition-none',
-                      'hover:after:scale-y-[1.08] hover:after:bg-resize-handle-active hover:after:opacity-100',
-                      isResizingChat && 'after:scale-y-[1.08] after:bg-resize-handle-active after:opacity-100',
+                      'group/resize absolute inset-y-0 -right-1.5 z-[12] flex w-3 cursor-ew-resize items-center justify-center focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand',
+                      'after:h-full after:w-[2px] after:bg-resize-handle after:opacity-0 after:transition-[opacity,background-color] motion-reduce:after:transition-none',
+                      'hover:after:bg-resize-handle-active hover:after:opacity-100',
+                      isResizingChat && 'after:bg-resize-handle-active after:opacity-100',
                     )}
                     role="separator"
                     aria-orientation="vertical"
@@ -588,7 +588,7 @@ const AppShell: React.FC<AppShellProps> = ({ startupState, startupError, onRetry
 
               {isNarrow && isRightPanelOpen && (
                 <div
-                  className="absolute inset-0 z-[15] bg-black/20"
+                  className="absolute inset-0 z-[15] bg-overlay-subtle"
                   aria-hidden="true"
                   onClick={closeRightPanel}
                 />
@@ -684,16 +684,12 @@ const App: React.FC = () => {
   if (status === 'error') {
     return (
       <div className={APP_LOADING} role="alert">
-        <div className="flex max-w-[440px] flex-col items-center gap-3 rounded-xl border border-border bg-white px-6 py-5 text-center shadow-sm">
+        <div className="flex max-w-[440px] flex-col items-center gap-3 rounded-xl border border-border bg-background px-6 py-5 text-center shadow-[var(--shadow-sm)]">
           <p className="m-0 text-sm font-semibold text-foreground">{t('app.connectionError')}</p>
           {authError && <p className="m-0 text-xs font-normal text-muted-foreground">{authError}</p>}
-          <button
-            type="button"
-            className="inline-flex cursor-pointer items-center rounded-md border border-border bg-background px-3.5 py-1.5 text-sm font-medium text-foreground hover:bg-muted"
-            onClick={retryAuth}
-          >
+          <Button type="button" variant="outline" size="sm" onClick={retryAuth}>
             {t('app.retry')}
-          </button>
+          </Button>
         </div>
       </div>
     );

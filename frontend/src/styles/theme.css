@@ -14,15 +14,15 @@
   --popover-foreground: #1c1917;
   --primary: #1c1917;
   --primary-foreground: #fafaf9;
-  --secondary: #f5f5f4;
+  --secondary: #f2f2f0;
   --secondary-foreground: #1c1917;
-  --muted: #f5f5f4;
-  --muted-foreground: #78716c;
-  --accent: #f5f5f4;
+  --muted: #f2f2f0;
+  --muted-foreground: #716e69;
+  --accent: #f2f2f0;
   --accent-foreground: #1c1917;
   --destructive: #b91c1c;
-  --border: #ecebe8;
-  --input: #e2e0dc;
+  --border: #e7e6e3;
+  --input: #dcdbd7;
   --ring: #c2410c;
   --brand: #c2410c;
   --brand-soft: #fff7ed;
@@ -30,13 +30,15 @@
   --brand-bright: #fb923c;
 
   /* Text on paper, darkest to lightest: foreground, body-strong, body, muted-foreground, faint. */
-  --body-strong: #44403c;
-  --body: #57534e;
-  --faint: #6b6560;
-  --border-strong: #d6d3d1;
-  /* The off-white of rails, table heads and quiet panels. */
-  --paper: #fafaf9;
-  --hover: #f2f1ef;
+  --body-strong: #3f3d3a;
+  --body: #55524e;
+  --faint: #65635f;
+  --border-strong: #cfcec9;
+  /* Quiet secondary surface: table heads, subtle cards, secondary panes. */
+  --paper: #f8f8f7;
+  /* Recessed neutral surface: sidebar search field, segmented tab tracks. */
+  --surface-recessed: #eaeae7;
+  --hover: #ecece9;
   --primary-hover: #292524;
 
   /* Status: text colour, a soft fill, a border for the fill. */
@@ -63,62 +65,67 @@
   --chart-3: #1d4ed8;
   --chart-4: #a16207;
   --chart-5: #7c3aed;
-  --sidebar: #fafaf9;
+  --sidebar: #f4f4f2;
   --sidebar-foreground: #1c1917;
   --sidebar-primary: #1c1917;
   --sidebar-primary-foreground: #fafaf9;
-  --sidebar-accent: #f5f5f4;
+  --sidebar-accent: #ecece9;
   --sidebar-accent-foreground: #1c1917;
-  --sidebar-border: #ecebe8;
+  --sidebar-border: #e7e6e3;
   --sidebar-ring: #c2410c;
   /* The chevron drawn inside a native <select>. */
-  --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12' fill='none' stroke='%2378716c' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 4.5 6 7.5 9 4.5'/%3E%3C/svg%3E");
+  --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12' fill='none' stroke='%23716e69' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 4.5 6 7.5 9 4.5'/%3E%3C/svg%3E");
 }
 
 /* App tokens beyond shadcn's: surfaces, text, motion, layout sizes, the sidebar tree. */
 :root {
-  --bubble-bg: #f5f5f4;
+  --bubble-bg: #f2f2f0;
   --bubble-radius: 10px;
-  --frame-backdrop: #ebeae7;
+  --frame-backdrop: #f4f4f2;
   --frame-surface: #ffffff;
-  --frame-rail: #fafaf9;
+  --frame-rail: #f4f4f2;
   --font-code: ui-monospace, 'SF Mono', 'Cascadia Code', Menlo, Consolas, 'PingFang SC', 'Microsoft YaHei', monospace;
   --font-mono: var(--font-code);
-  --sidebar-width: 200px;
-  --sidebar-rail-width: 64px;
-  --thread-line: rgba(120, 53, 15, 0.14);
-  --thread-muted: #6b6560;
-  --tool-panel-width: 410px;
+  --header-height: 48px;
+  --sidebar-width: 236px;
+  --sidebar-rail-width: 56px;
+  --thread-line: rgba(28, 25, 23, 0.1);
+  --thread-muted: #65635f;
+  --tool-panel-width: 420px;
   --font-size-caption: 0.75rem;
-  --font-size-body-sm: 0.875rem;
+  --font-size-body-sm: 0.8125rem;
+  --font-size-body: 0.875rem;
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
-  --overlay: rgba(31, 22, 12, 0.42);
-  --overlay-subtle: rgba(28, 25, 23, 0.32);
-  --warm-tint: rgba(120, 53, 15, 0.08);
-  --warm-tint-subtle: rgba(120, 53, 15, 0.07);
-  --warm-tint-border: rgba(120, 53, 15, 0.14);
-  --warm-tint-border-subtle: rgba(120, 53, 15, 0.1);
-  --warm-tint-border-strong: rgba(120, 53, 15, 0.24);
-  --resize-handle: rgba(120, 53, 15, 0.18);
-  --resize-handle-active: rgba(194, 65, 12, 0.42);
-  --shadow-ring: 0 0 0 4px rgba(194, 65, 12, 0.14);
-  --shadow-btn-primary: 0 1px 2px rgba(28, 25, 23, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  --overlay: rgba(28, 25, 23, 0.38);
+  --overlay-subtle: rgba(28, 25, 23, 0.24);
+  --warm-tint: rgba(28, 25, 23, 0.06);
+  --warm-tint-subtle: rgba(28, 25, 23, 0.04);
+  --warm-tint-border: rgba(28, 25, 23, 0.11);
+  --warm-tint-border-subtle: rgba(28, 25, 23, 0.08);
+  --warm-tint-border-strong: rgba(28, 25, 23, 0.18);
+  --resize-handle: rgba(28, 25, 23, 0.14);
+  --resize-handle-active: rgba(194, 65, 12, 0.45);
+  --shadow-xs: 0 1px 2px rgba(28, 25, 23, 0.05);
+  --shadow-sm: 0 1px 3px rgba(28, 25, 23, 0.06), 0 1px 2px -1px rgba(28, 25, 23, 0.04);
+  --shadow-popover: 0 6px 20px -6px rgba(28, 25, 23, 0.14), 0 1px 2px rgba(28, 25, 23, 0.06);
+  --shadow-ring: 0 0 0 3px rgba(194, 65, 12, 0.14);
+  --shadow-btn-primary: 0 1px 2px rgba(28, 25, 23, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.08);
   --shadow-icon-tile: inset 0 0 0 1px rgba(194, 65, 12, 0.08);
   --shadow-inset-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.72);
   --shadow-brand-glow: 0 0 0 4px rgba(234, 88, 12, 0.18);
   --drop-shadow-orbit: 0 0 8px rgba(194, 65, 12, 0.18);
   --ink-grid-line: rgba(255, 255, 255, 0.045);
   --ink-glow: rgba(234, 88, 12, 0.32);
-  --agent-detail-font-size: 0.86rem;
+  --agent-detail-font-size: 0.84rem;
   --font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Inter', 'Helvetica Neue', 'PingFang SC', 'Hiragino Sans GB',
     'Microsoft YaHei', 'Noto Sans SC', system-ui, sans-serif;
-  --tree-indent: 16px;
-  --tree-inset: 12px;
+  --tree-indent: 14px;
+  --tree-inset: 8px;
   --tree-row-bg: var(--frame-rail);
   --tree-row-hover: var(--hover);
-  --tree-row-active: #ecebe8;
-  --tree-guide: #d6d3ce;
+  --tree-row-active: #e4e3df;
+  --tree-guide: #dad9d4;
 }
 
 @theme inline {
@@ -148,6 +155,7 @@
   --color-faint: var(--faint);
   --color-border-strong: var(--border-strong);
   --color-paper: var(--paper);
+  --color-surface-recessed: var(--surface-recessed);
   --color-hover: var(--hover);
   --color-primary-hover: var(--primary-hover);
   --color-success: var(--success);

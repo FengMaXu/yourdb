@@ -353,12 +353,12 @@ const WorkspaceFilesDrawer: React.FC<WorkspaceFilesDrawerProps> = ({ onClose }) 
             onDrop={handleDrop}
         >
             {/* Header */}
-            <div className="box-border flex h-14 min-h-14 items-center justify-between gap-2 border-b border-border bg-[var(--frame-surface)] px-4">
+            <div className="box-border flex h-12 min-h-12 items-center justify-between gap-2 border-b border-border bg-[var(--frame-surface)] pr-3 pl-5">
                 <div className="flex min-w-0 items-center gap-2">
-                    <h2 className="m-0 truncate text-[0.94rem] font-bold tracking-[-0.01em] text-foreground">
+                    <h2 className="m-0 truncate text-[13.5px] font-semibold tracking-[-0.01em] text-foreground">
                         {t('files.title')}
                     </h2>
-                    <span className="inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-md bg-muted px-1.5 font-mono text-[11px] font-medium text-muted-foreground tabular-nums">
+                    <span className="inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-md bg-secondary px-1.5 font-mono text-[11px] font-medium text-muted-foreground tabular-nums">
                         {files.length}
                     </span>
                 </div>
@@ -373,7 +373,7 @@ const WorkspaceFilesDrawer: React.FC<WorkspaceFilesDrawerProps> = ({ onClose }) 
                     />
                     <button
                         type="button"
-                        className="inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-lg border border-input bg-white px-2.5 text-xs font-medium text-body-strong transition-colors hover:bg-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:cursor-not-allowed disabled:opacity-50"
+                        className="inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-md border border-input bg-background px-2.5 text-xs font-medium text-body-strong shadow-[var(--shadow-xs)] transition-colors hover:border-border-strong hover:bg-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:cursor-not-allowed disabled:opacity-50"
                         onClick={() => fileInputRef.current?.click()}
                         disabled={!sessionId || isUploading}
                     >
@@ -386,7 +386,7 @@ const WorkspaceFilesDrawer: React.FC<WorkspaceFilesDrawerProps> = ({ onClose }) 
                     </button>
                     <button
                         type="button"
-                        className="inline-flex size-8 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent p-0 text-muted-foreground transition-colors hover:bg-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+                        className="inline-flex size-7 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent p-0 text-muted-foreground transition-colors hover:bg-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
                         onClick={onClose}
                         aria-label={t('common.close')}
                         title={t('common.close')}
@@ -396,9 +396,9 @@ const WorkspaceFilesDrawer: React.FC<WorkspaceFilesDrawerProps> = ({ onClose }) 
                 </div>
             </div>
 
-            {/* Category filter pills */}
+            {/* Category filter tabs */}
             <div
-                className="flex items-center gap-1 overflow-x-auto border-b border-border bg-[var(--frame-surface)] px-4 py-2.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+                className="flex items-center gap-4 overflow-x-auto border-b border-border bg-[var(--frame-surface)] px-5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
                 role="tablist"
                 aria-label={t('files.title')}
             >
@@ -411,10 +411,10 @@ const WorkspaceFilesDrawer: React.FC<WorkspaceFilesDrawerProps> = ({ onClose }) 
                             role="tab"
                             aria-selected={active}
                             className={cn(
-                                'shrink-0 cursor-pointer rounded-full border-0 px-2.5 py-1 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand',
+                                'relative shrink-0 cursor-pointer border-0 bg-transparent px-0 py-2.5 text-[12.5px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand',
                                 active
-                                    ? 'bg-hover text-foreground'
-                                    : 'bg-transparent text-muted-foreground hover:bg-paper hover:text-foreground',
+                                    ? 'font-semibold text-foreground after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:bg-foreground after:content-[""]'
+                                    : 'text-muted-foreground hover:text-foreground',
                             )}
                             onClick={() => setActiveCategory(tab.id)}
                         >
@@ -443,7 +443,7 @@ const WorkspaceFilesDrawer: React.FC<WorkspaceFilesDrawerProps> = ({ onClose }) 
                         <p className="m-0 text-body">{t('files.loadFailed')}</p>
                         <button
                             type="button"
-                            className="cursor-pointer rounded-md border border-input bg-white px-3 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-hover"
+                            className="cursor-pointer rounded-md border border-input bg-background px-3 py-1.5 text-xs font-medium text-foreground shadow-[var(--shadow-xs)] transition-colors hover:bg-hover"
                             onClick={() => void loadFiles(sessionId)}
                         >
                             {t('common.retry')}
@@ -510,7 +510,7 @@ const WorkspaceFilesDrawer: React.FC<WorkspaceFilesDrawerProps> = ({ onClose }) 
                                                 {canPreview && (
                                                     <button
                                                         type="button"
-                                                        className="cursor-pointer rounded-md border border-input bg-white px-2 py-0.5 text-[11px] font-medium text-body-strong transition-colors hover:bg-hover focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand"
+                                                        className="cursor-pointer rounded-md border border-input bg-background px-2 py-0.5 text-[11px] font-medium text-body-strong shadow-[var(--shadow-xs)] transition-colors hover:border-border-strong hover:bg-hover focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand"
                                                         onClick={() => handlePreview(file, ownerSessionId)}
                                                     >
                                                         {t('files.preview')}
@@ -578,7 +578,7 @@ const WorkspaceFilesDrawer: React.FC<WorkspaceFilesDrawerProps> = ({ onClose }) 
                     <DialogFooter>
                         <button
                             type="button"
-                            className="cursor-pointer rounded-lg border border-input bg-white px-3.5 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-hover disabled:opacity-50"
+                            className="cursor-pointer rounded-md border border-input bg-background px-3 py-1.5 text-xs font-medium text-foreground shadow-[var(--shadow-xs)] transition-colors hover:bg-hover disabled:opacity-50"
                             onClick={() => setPendingDelete(null)}
                             disabled={isDeleting}
                         >
@@ -586,7 +586,7 @@ const WorkspaceFilesDrawer: React.FC<WorkspaceFilesDrawerProps> = ({ onClose }) 
                         </button>
                         <button
                             type="button"
-                            className="cursor-pointer rounded-lg border-0 bg-destructive px-3.5 py-1.5 text-xs font-medium text-white transition-colors hover:bg-destructive/90 disabled:opacity-50"
+                            className="cursor-pointer rounded-md border-0 bg-destructive px-3 py-1.5 text-xs font-medium text-primary-foreground transition-colors hover:bg-destructive/90 disabled:opacity-50"
                             onClick={() => void handleConfirmDelete()}
                             disabled={isDeleting}
                         >

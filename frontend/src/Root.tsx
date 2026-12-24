@@ -32,7 +32,7 @@ const KitRoute = import.meta.env.DEV
 const RouteLoadingFallback: React.FC = () => {
     const { t } = useLanguage();
     return (
-        <div className="grid min-h-screen place-items-center bg-paper font-semibold tracking-[0.02em] text-body" role="status">
+        <div className="grid min-h-screen place-items-center bg-paper text-[13px] font-medium tracking-[0.01em] text-body" role="status">
             {t('app.preparing')}
         </div>
     );

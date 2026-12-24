@@ -8,10 +8,11 @@ const depthStyle = (depth: number): DepthStyle => ({ '--depth': depth });
 
 /** A sidebar entry: icon and label on the rail's ground; collapses to an icon tile on the rail. */
 export const NAV_ITEM = cn(
-    'relative flex w-full cursor-pointer items-center gap-2.5 overflow-hidden rounded-xl border-0 bg-transparent px-2.5 py-2 text-left text-[0.86rem] font-medium whitespace-nowrap text-body',
-    'transition-[background-color,color,transform,box-shadow] active:scale-[0.97] motion-reduce:transition-none motion-reduce:active:scale-100',
-    'pointer-fine:hover:translate-x-0.5 pointer-fine:hover:bg-white/70 pointer-fine:hover:text-foreground motion-reduce:pointer-fine:hover:translate-x-0',
-    'group-data-[rail=true]/sidebar:h-10 group-data-[rail=true]/sidebar:w-10 group-data-[rail=true]/sidebar:justify-center group-data-[rail=true]/sidebar:gap-0 group-data-[rail=true]/sidebar:p-0 pointer-fine:group-data-[rail=true]/sidebar:hover:translate-x-0',
+    'relative flex w-full cursor-pointer items-center gap-2 overflow-hidden rounded-md border-0 bg-transparent px-2 py-1.5 text-left text-[13px] font-medium whitespace-nowrap text-body',
+    'transition-[background-color,color] motion-reduce:transition-none',
+    'pointer-fine:hover:bg-[var(--tree-row-hover)] pointer-fine:hover:text-foreground',
+    'focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand',
+    'group-data-[rail=true]/sidebar:h-9 group-data-[rail=true]/sidebar:w-9 group-data-[rail=true]/sidebar:justify-center group-data-[rail=true]/sidebar:gap-0 group-data-[rail=true]/sidebar:p-0',
 );
 /** The text beside a nav item's icon; hidden on the rail. */
 export const NAV_TEXT = 'flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden text-ellipsis group-data-[rail=true]/sidebar:hidden';
@@ -92,7 +93,7 @@ interface TreeRowProps {
 }
 
 /** A row's content, indented by its --depth: the tree's inset plus one indent per level. */
-const ROW_MAIN = 'flex h-full min-w-0 flex-auto items-center gap-1.5 rounded-lg border-0 bg-transparent py-0 pr-2 pl-[calc(var(--tree-inset)+var(--depth)*var(--tree-indent))] text-left text-[0.82rem]';
+const ROW_MAIN = 'flex h-full min-w-0 flex-auto items-center gap-1.5 rounded-md border-0 bg-transparent py-0 pr-2 pl-[calc(var(--tree-inset)+var(--depth)*var(--tree-indent))] text-left text-[13px]';
 
 export const TreeRow: React.FC<TreeRowProps> = ({
     depth,
@@ -114,14 +115,14 @@ export const TreeRow: React.FC<TreeRowProps> = ({
             {expandable && <ChevronRight className="size-3.5" />}
         </span>
     ) : null;
-    const iconSpan = <span className={cn('inline-flex flex-none', active ? 'text-brand' : 'text-muted-foreground')} aria-hidden="true">{icon}</span>;
+    const iconSpan = <span className={cn('inline-flex flex-none', active ? 'text-foreground' : 'text-muted-foreground')} aria-hidden="true">{icon}</span>;
     void secondary;
 
     return (
         // --row-bg is the row's current ground, so the actions' fade matches it.
         <div
             className={cn(
-                'group/row relative flex h-[30px] items-center rounded-lg transition-colors',
+                'group/row relative flex h-[29px] items-center rounded-md transition-colors',
                 active
                     ? 'bg-[var(--row-bg)] [--row-bg:var(--tree-row-active)]'
                     : 'bg-transparent [--row-bg:var(--tree-row-bg)] focus-within:bg-[var(--row-bg)] focus-within:[--row-bg:var(--tree-row-hover)] hover:bg-[var(--row-bg)] hover:[--row-bg:var(--tree-row-hover)]',
@@ -140,7 +141,7 @@ export const TreeRow: React.FC<TreeRowProps> = ({
                     className={cn(
                         ROW_MAIN,
                         'cursor-pointer focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand',
-                        active ? 'font-semibold text-foreground' : 'font-medium text-body group-hover/row:text-foreground',
+                        active ? 'font-medium text-foreground' : 'font-normal text-body group-hover/row:text-foreground',
                     )}
                     title={title}
                     aria-expanded={expandable ? expanded : undefined}
@@ -152,7 +153,7 @@ export const TreeRow: React.FC<TreeRowProps> = ({
                     <span className="min-w-0 flex-auto truncate">
                         {label}
                     </span>
-                    {meta !== undefined && meta !== null && <span className="max-w-[5em] flex-none truncate font-[family-name:var(--font-code)] text-[0.68rem] text-[var(--thread-muted)]">{meta}</span>}
+                    {meta !== undefined && meta !== null && <span className="max-w-[5em] flex-none truncate font-[family-name:var(--font-code)] text-[11px] text-[var(--thread-muted)] tabular-nums">{meta}</span>}
                 </button>
             )}
             {actions && (
