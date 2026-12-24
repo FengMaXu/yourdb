@@ -1,5 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
+import { PreviewProvider } from '../../context/PreviewContext';
 import WidgetRenderer, { type WidgetSpec } from './WidgetRenderer';
 
 describe('WidgetRenderer chart replay', () => {
@@ -157,5 +158,34 @@ describe('WidgetRenderer chart replay', () => {
         const richTextRegion = screen.getByRole('region', { name: '数据表格' });
         expect(richTextRegion).toHaveAttribute('tabindex', '0');
         expect(richTextRegion).toHaveClass('focus-visible:outline-2', 'focus-visible:outline-offset-2', 'focus-visible:outline-brand');
+    });
+
+    it('renders FileLinkWidget as a single-surface compact row with status pill and borderless action buttons', () => {
+        const { container } = render(
+            <PreviewProvider>
+                <WidgetRenderer
+                    widget={{
+                        widget_id: 'file-1',
+                        kind: 'file_link',
+                        title: '销售摘要.html',
+                        file_path: 'reports/销售摘要.html',
+                        download_url: '/workspace/files/download?path=s1%2Freports%2Fsummary.html',
+                        file_type: 'html',
+                    }}
+                    currentSessionId="s1"
+                />
+            </PreviewProvider>,
+        );
+
+        expect(screen.getAllByText('销售摘要.html')).toHaveLength(1);
+        expect(screen.getByText('已生成')).toBeInTheDocument();
+
+        const previewBtn = screen.getByRole('button', { name: '查看' });
+        const downloadBtn = screen.getByRole('button', { name: '下载' });
+        expect(previewBtn).toHaveClass('border-0', 'bg-transparent');
+        expect(downloadBtn).toHaveClass('border-0', 'bg-transparent');
+
+        // Single-surface card (exactly one bordered card surface, no nested outer+inner card)
+        expect(container.querySelectorAll('.border-border')).toHaveLength(1);
     });
 });

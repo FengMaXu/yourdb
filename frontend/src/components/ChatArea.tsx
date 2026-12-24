@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
-import { AGENT_ICON_SVG, AGENT_ROW, MESSAGE_COLUMN, USER_ROW, agentIcon } from './chat-styles';
+import { AGENT_ROW, MESSAGE_COLUMN, USER_ROW } from './chat-styles';
 import {
     ArrowDown,
     Folder,
@@ -31,7 +31,7 @@ import { useOptionalPreview } from '../context/PreviewContext';
 import AgentOrbitIcon from './AgentOrbitIcon';
 import { IdCard } from 'lucide-react';
 import { isAgentMessageEmpty } from '../utils/agent-message';
-import { groupIntoTurns, type ChatItem } from '../utils/agent-turns';
+import { formatMessageTime, groupIntoTurns, type ChatItem } from '../utils/agent-turns';
 import AgentTurn from './AgentTurn';
 import ChatComposer, { sendButton, type ChatComposerHandle } from './ChatComposer';
 import { Button } from '@/components/ui/button';
@@ -1618,25 +1618,36 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
                 )}
 
                 {chatItems.map((item, index) => (
-                    item.kind === 'user' ? (
-                        <div key={item.message.id} className={USER_ROW} data-message-role="user">
-                            <div className="flex min-w-0 flex-col items-end gap-1.5">
-                                <div className="rounded-[var(--bubble-radius)] border-0 bg-[var(--bubble-bg)] px-4 py-3 text-[0.95rem] leading-[1.6] wrap-anywhere whitespace-pre-wrap text-foreground shadow-none in-[:lang(zh-CN)]:leading-[1.75]">
-                                    {item.message.content}
+                    item.kind === 'user' ? (() => {
+                        const userTime = formatMessageTime(item.message.timestamp);
+                        return (
+                            <div key={item.message.id} className={USER_ROW} data-message-role="user">
+                                <div className="flex min-w-0 flex-col items-end gap-1.5">
+                                    <div className="flex flex-col rounded-[var(--bubble-radius)] border-0 bg-[var(--bubble-bg)] px-4 py-3 text-[0.95rem] leading-[1.6] wrap-anywhere whitespace-pre-wrap text-foreground shadow-none in-[:lang(zh-CN)]:leading-[1.75]">
+                                        <span>{item.message.content}</span>
+                                        {userTime && (
+                                            <time
+                                                dateTime={new Date(item.message.timestamp!).toISOString()}
+                                                className="mt-1 self-end text-[0.7rem] leading-none text-muted-foreground tabular-nums"
+                                            >
+                                                {userTime}
+                                            </time>
+                                        )}
+                                    </div>
+                                    {item.message.attachments && item.message.attachments.length > 0 && (
+                                        <ul className="m-0 flex list-none flex-wrap justify-end gap-1.5 p-0" aria-label={t('chat.attachedFiles')}>
+                                            {item.message.attachments.map((file) => (
+                                                <li key={file} className="inline-flex max-w-[260px] items-center gap-1.5 rounded-lg border border-border bg-white py-1 pr-2 pl-2.5 text-[0.8rem] text-body [&>span]:min-w-0 [&>span]:truncate" title={file}>
+                                                    <FileIcon filename={file} size={14} />
+                                                    <span>{file}</span>
+                                                </li>
+                                            ))}
+                                        </ul>
+                                    )}
                                 </div>
-                                {item.message.attachments && item.message.attachments.length > 0 && (
-                                    <ul className="m-0 flex list-none flex-wrap justify-end gap-1.5 p-0" aria-label={t('chat.attachedFiles')}>
-                                        {item.message.attachments.map((file) => (
-                                            <li key={file} className="inline-flex max-w-[260px] items-center gap-1.5 rounded-lg border border-border bg-white py-1 pr-2 pl-2.5 text-[0.8rem] text-body [&>span]:min-w-0 [&>span]:truncate" title={file}>
-                                                <FileIcon filename={file} size={14} />
-                                                <span>{file}</span>
-                                            </li>
-                                        ))}
-                                    </ul>
-                                )}
                             </div>
-                        </div>
-                    ) : (() => {
+                        );
+                    })() : (() => {
                         const prevItem = index > 0 ? chatItems[index - 1] : undefined;
                         const retryUserMessage = prevItem?.kind === 'user' && prevItem.message.content ? prevItem.message : undefined;
                         return (
@@ -1663,9 +1674,6 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
 
                 {pendingClarification && (
                     <div className={AGENT_ROW}>
-                        <div className={agentIcon(false)}>
-                            <AgentOrbitIcon size={32} animated={false} className={AGENT_ICON_SVG} />
-                        </div>
                         <div className={MESSAGE_COLUMN}>
                             <div className="rounded-[var(--bubble-radius)] bg-[var(--bubble-bg)] px-3.5 py-3">
                                 <div className="mb-1 text-[length:var(--font-size-caption)] font-semibold text-brand">{t('chat.clarificationTitle')}</div>

@@ -7,7 +7,7 @@ import { usePreview } from '../../context/PreviewContext';
 import { resolveWorkspaceDownloadUrl, resolveWorkspacePreviewUrl } from '../../utils/resolveInternalUrl';
 import ErrorBoundary from '../common/ErrorBoundary';
 import type { DisclosureNote } from '../tool-audit';
-import { ArrowDown, ArrowUp, ArrowUpDown, Check, Copy, Download, Eye, File, FileCode, FileSpreadsheet, FileText, Image } from 'lucide-react';
+import { ArrowDown, ArrowUp, ArrowUpDown, Check, Copy, Download, File, FileCode, FileSpreadsheet, FileText, Image, Maximize2 } from 'lucide-react';
 
 export type WidgetKind = 'kpi' | 'metric_cards' | 'table' | 'chart' | 'steps' | 'rich_text' | 'echarts' | 'file_link';
 
@@ -663,41 +663,42 @@ const FileLinkWidget: React.FC<FileLinkWidgetProps> = ({ widget, t, currentSessi
     })();
 
     return (
-        <div className="overflow-hidden rounded-lg border border-border bg-white">
-            <div className="flex items-center gap-4 bg-paper px-5 py-4">
-                <div className="flex items-center text-body"><FileIcon size={30} /></div>
-                <div className="flex-1">
-                    <div className="mb-1 text-[16px] font-semibold text-foreground">
-                        {title}
-                    </div>
-                    {subtitle && (
-                        <div className="text-[13px] text-muted-foreground">
-                            {subtitle}
-                        </div>
-                    )}
-                </div>
-                <div className={FILE_ACTIONS}>
-                    {canPreview && previewUrl && (
-                        <button
-                            type="button"
-                            className={FILE_ACTION_BUTTON}
-                            onClick={() => openPreview(previewUrl, title || file_path || 'preview', normalizedFileType)}
-                            title={t('widgets.preview')}
-                            aria-label={t('widgets.preview')}
-                        >
-                            <Eye size={15} strokeWidth={2} />
-                        </button>
-                    )}
+        <div className="flex w-full items-center justify-between gap-3 rounded-xl border border-border bg-white px-4 py-3 transition-colors hover:border-border-strong motion-reduce:transition-none">
+            <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                <FileIcon size={16} className="shrink-0 text-muted-foreground" aria-hidden="true" />
+                <span className="min-w-0 truncate text-[0.875rem] font-medium text-foreground" title={title}>
+                    {title}
+                </span>
+                <span className="shrink-0 rounded-full bg-paper px-2 py-0.5 text-[0.75rem] leading-tight text-muted-foreground">
+                    {t('widgets.fileGenerated')}
+                </span>
+                {subtitle && (
+                    <span className="min-w-0 truncate text-[0.75rem] text-muted-foreground max-[720px]:hidden" title={subtitle}>
+                        {subtitle}
+                    </span>
+                )}
+            </div>
+            <div className={FILE_ACTIONS}>
+                {canPreview && previewUrl && (
                     <button
                         type="button"
                         className={FILE_ACTION_BUTTON}
-                        onClick={handleDownload}
-                        title={t('widgets.download')}
-                        aria-label={t('widgets.download')}
+                        onClick={() => openPreview(previewUrl, title || file_path || 'preview', normalizedFileType)}
+                        title={t('widgets.preview')}
+                        aria-label={t('widgets.preview')}
                     >
-                        <Download size={15} strokeWidth={2} />
+                        <Maximize2 size={15} strokeWidth={1.8} aria-hidden="true" />
                     </button>
-                </div>
+                )}
+                <button
+                    type="button"
+                    className={FILE_ACTION_BUTTON}
+                    onClick={handleDownload}
+                    title={t('widgets.download')}
+                    aria-label={t('widgets.download')}
+                >
+                    <Download size={15} strokeWidth={1.8} aria-hidden="true" />
+                </button>
             </div>
         </div>
     );
@@ -752,16 +753,28 @@ const WidgetBody: React.FC<WidgetRendererProps> = ({ widget, currentSessionId })
     }
 };
 
-const WidgetRenderer: React.FC<WidgetRendererProps> = ({ widget, currentSessionId }) => (
-    <div className="mt-2.5 rounded-xl border border-border bg-white p-3.5">
-        <div className="text-[15px] font-semibold text-foreground">{widget.title}</div>
-        {widget.subtitle && <div className="mt-1 text-[12px] text-muted-foreground">{widget.subtitle}</div>}
-        <div className="mt-3">
-            <ErrorBoundary level="widget" resetKeys={[widget.widget_id, widget.kind, widget.status]}>
-                <WidgetBody widget={widget} currentSessionId={currentSessionId} />
-            </ErrorBoundary>
+const WidgetRenderer: React.FC<WidgetRendererProps> = ({ widget, currentSessionId }) => {
+    if (widget.kind === 'file_link' && widget.status !== 'error') {
+        return (
+            <div className="mt-2.5">
+                <ErrorBoundary level="widget" resetKeys={[widget.widget_id, widget.kind, widget.status]}>
+                    <WidgetBody widget={widget} currentSessionId={currentSessionId} />
+                </ErrorBoundary>
+            </div>
+        );
+    }
+
+    return (
+        <div className="mt-2.5 rounded-xl border border-border bg-white p-3.5">
+            <div className="text-[15px] font-semibold text-foreground">{widget.title}</div>
+            {widget.subtitle && <div className="mt-1 text-[12px] text-muted-foreground">{widget.subtitle}</div>}
+            <div className="mt-3">
+                <ErrorBoundary level="widget" resetKeys={[widget.widget_id, widget.kind, widget.status]}>
+                    <WidgetBody widget={widget} currentSessionId={currentSessionId} />
+                </ErrorBoundary>
+            </div>
         </div>
-    </div>
-);
+    );
+};
 
 export default React.memo(WidgetRenderer);

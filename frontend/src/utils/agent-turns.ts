@@ -117,3 +117,17 @@ export function formatDuration(ms: number, language: 'zh' | 'en'): string {
         : translate(language, 'duration.seconds'))
         .replace('{seconds}', String(seconds));
 }
+
+/** Format a valid finite positive epoch timestamp (ms) as local 24-hour HH:mm, or null if unavailable. */
+export function formatMessageTime(timestamp?: number): string | null {
+    if (typeof timestamp !== 'number' || !Number.isFinite(timestamp) || timestamp <= 0) {
+        return null;
+    }
+    const date = new Date(timestamp);
+    if (Number.isNaN(date.getTime())) {
+        return null;
+    }
+    const hours = String(date.getHours()).padStart(2, '0');
+    const minutes = String(date.getMinutes()).padStart(2, '0');
+    return `${hours}:${minutes}`;
+}

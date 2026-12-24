@@ -7,6 +7,7 @@ const runtime = vi.hoisted(() => ({
     options: undefined as { afterSequence?: number; onConnected?: () => void; onConnectionChange?: (state: string) => void } | undefined,
     state: undefined as unknown,
     initialSessionState: null as { sessionId: string; state: unknown } | null,
+    currentTranscript: [{ id: 'u1', role: 'user', content: '三行业指标' }] as Array<Record<string, unknown>>,
     runStateReads: 0,
     fullStateReads: 0,
     subscribeCalls: 0,
@@ -53,7 +54,7 @@ vi.mock('../../hooks/useSession', () => ({
     useSession: () => ({
         currentTask: { id: 'task-1', name: 'Task' },
         currentSession: { id: 'session-1', taskId: 'task-1', name: 'Session' },
-        currentTranscript: [{ id: 'u1', role: 'user', content: '三行业指标' }],
+        currentTranscript: runtime.currentTranscript,
         initialSessionState: runtime.initialSessionState,
         attachedFiles: [],
         setAttachedFiles: vi.fn(),
@@ -81,6 +82,7 @@ describe('ChatArea restoring a session', () => {
         runtime.listener = undefined;
         runtime.options = undefined;
         runtime.initialSessionState = null;
+        runtime.currentTranscript = [{ id: 'u1', role: 'user', content: '三行业指标' }];
         runtime.runStateReads = 0;
         runtime.fullStateReads = 0;
         runtime.subscribeCalls = 0;
@@ -373,5 +375,38 @@ describe('ChatArea clarification', () => {
 
         const statuses = screen.getAllByRole('status');
         expect(statuses.some((node) => node.textContent?.includes('需要你的澄清') && node.textContent?.includes('按哪个口径统计？'))).toBe(true);
+    });
+
+    it('renders user bubble HH:mm timestamp when valid and renders clarification card without a 32px avatar gutter', async () => {
+        const userTimestamp = new Date(2026, 3, 15, 19, 59, 0).getTime();
+        runtime.currentTranscript = [
+            { id: 'u1', role: 'user', content: '把三大行业的结果整理成一份报告', timestamp: userTimestamp },
+        ];
+        runtime.state = {
+            messages: runtime.currentTranscript,
+            inProgressRun: null,
+            pendingClarification: {
+                clarificationId: 'c-1',
+                question: '按哪个口径统计？',
+                options: ['累计', '当月'],
+                createdAt: userTimestamp + 1000,
+            },
+            eventSequence: 41,
+        };
+        const { container } = renderChat();
+
+        const userRow = await waitFor(() => {
+            const row = container.querySelector('[data-message-role="user"]');
+            expect(row?.textContent).toContain('把三大行业的结果整理成一份报告');
+            return row as HTMLElement;
+        });
+        const timeEl = userRow.querySelector('time');
+        expect(timeEl).not.toBeNull();
+        expect(timeEl).toHaveTextContent('19:59');
+
+        const clarificationTitle = await screen.findByText('按哪个口径统计？');
+        const clarificationRow = clarificationTitle.closest('.w-full');
+        expect(clarificationRow).not.toBeNull();
+        expect(clarificationRow?.children).toHaveLength(1);
     });
 });
