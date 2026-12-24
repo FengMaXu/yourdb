@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Check, ChevronDown, Database, Eye, EyeOff, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -53,6 +53,8 @@ export interface QuickSetupDrawerProps {
     step: SetupDrawerStep;
     onStepChange: (step: SetupDrawerStep) => void;
     onClose: () => void;
+    /** When true, renders body content inside WorkspaceInspector without its own aside or header chrome. */
+    embedded?: boolean;
 }
 
 /**
@@ -63,6 +65,7 @@ export const QuickSetupDrawer: React.FC<QuickSetupDrawerProps> = ({
     step,
     onStepChange,
     onClose,
+    embedded = false,
 }) => {
     const { t } = useLanguage();
     const readiness = useReadiness();
@@ -94,15 +97,23 @@ export const QuickSetupDrawer: React.FC<QuickSetupDrawerProps> = ({
     const [isSavingDb, setIsSavingDb] = useState(false);
     const [dbFeedback, setDbFeedback] = useState<ProbeResult | null>(null);
 
-    // Automatically close once both model and database are ready.
+    const wasReadyOnMountRef = useRef(readiness.ready);
+
+    // Automatically close once both model and database become ready.
+    // In embedded mode, only auto-close when transitioning from unready -> ready so opening the Setup tab while already configured stays open.
     useEffect(() => {
-        if (readiness.ready) {
+        if (!readiness.ready) {
+            wasReadyOnMountRef.current = false;
+            return;
+        }
+        if (!embedded || !wasReadyOnMountRef.current) {
             onClose();
         }
-    }, [readiness.ready, onClose]);
+    }, [embedded, readiness.ready, onClose]);
 
-    // Allow Escape to dismiss the drawer.
+    // Allow Escape to dismiss the standalone drawer (WorkspaceInspector / AppShell owns Escape in embedded mode).
     useEffect(() => {
+        if (embedded) return;
         const handleKeyDown = (event: KeyboardEvent) => {
             if (event.key === 'Escape') {
                 onClose();
@@ -110,7 +121,7 @@ export const QuickSetupDrawer: React.FC<QuickSetupDrawerProps> = ({
         };
         window.addEventListener('keydown', handleKeyDown);
         return () => window.removeEventListener('keydown', handleKeyDown);
-    }, [onClose]);
+    }, [embedded, onClose]);
 
     // Pre-populate fields from the current runtime config when opened.
     useEffect(() => {
@@ -336,28 +347,8 @@ export const QuickSetupDrawer: React.FC<QuickSetupDrawerProps> = ({
         }
     };
 
-    return (
-        <aside
-            aria-label={t('setup.drawer.title')}
-            className="flex h-full w-[340px] shrink-0 flex-col border-l border-border bg-white max-[720px]:fixed max-[720px]:inset-0 max-[720px]:z-40 max-[720px]:w-full max-[720px]:border-l-0"
-        >
-            {/* Header */}
-            <div className="flex h-14 shrink-0 items-center justify-between border-b border-border px-5">
-                <h2 className="m-0 text-[0.95rem] font-semibold tracking-[-0.01em] text-foreground">
-                    {t('setup.drawer.title')}
-                </h2>
-                <button
-                    type="button"
-                    onClick={onClose}
-                    aria-label={t('setup.drawer.close')}
-                    className="inline-flex size-7 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-muted-foreground transition-colors hover:bg-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
-                >
-                    <X size={16} aria-hidden="true" />
-                </button>
-            </div>
-
-            {/* Body */}
-            <div className="scrollable-area flex min-h-0 flex-1 flex-col justify-between p-5">
+    const bodyContent = (
+            <div className={cn('scrollable-area flex min-h-0 flex-1 flex-col justify-between bg-[var(--frame-surface)]', embedded ? 'px-[22px] py-5' : 'p-5')}>
                 <div>
                     {/* Compact Two-Step Indicator */}
                     <nav
@@ -768,6 +759,33 @@ export const QuickSetupDrawer: React.FC<QuickSetupDrawerProps> = ({
                     </div>
                 )}
             </div>
+    );
+
+    if (embedded) {
+        return bodyContent;
+    }
+
+    return (
+        <aside
+            aria-label={t('setup.drawer.title')}
+            className="flex h-full w-[340px] shrink-0 flex-col border-l border-border bg-white max-[720px]:fixed max-[720px]:inset-0 max-[720px]:z-40 max-[720px]:w-full max-[720px]:border-l-0"
+        >
+            {/* Header */}
+            <div className="flex h-14 shrink-0 items-center justify-between border-b border-border px-5">
+                <h2 className="m-0 text-[0.95rem] font-semibold tracking-[-0.01em] text-foreground">
+                    {t('setup.drawer.title')}
+                </h2>
+                <button
+                    type="button"
+                    onClick={onClose}
+                    aria-label={t('setup.drawer.close')}
+                    className="inline-flex size-7 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-muted-foreground transition-colors hover:bg-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+                >
+                    <X size={16} aria-hidden="true" />
+                </button>
+            </div>
+
+            {bodyContent}
         </aside>
     );
 };

@@ -94,6 +94,8 @@ interface ChatAreaProps {
     filesDrawerToggleRef?: React.Ref<HTMLButtonElement>;
     isFilesDrawerOpen?: boolean;
     hasTools?: boolean;
+    /** When true, the top-bar inspector toggle remains enabled even before any tool calls exist. */
+    allowEmptyInspector?: boolean;
     /** Called when the runtime refuses a turn because no model is configured. */
     onModelNotConfigured?: () => void;
     /** Opens the inline guided setup drawer from the empty-session checklist. */
@@ -422,6 +424,7 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
     filesDrawerToggleRef,
     isFilesDrawerOpen = false,
     hasTools = false,
+    allowEmptyInspector = false,
     onModelNotConfigured,
     onStartSetup,
 }) => {
@@ -1556,14 +1559,14 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
                     <button
                         ref={toolPanelToggleRef}
                         type="button"
-                        className={`group/details inline-flex h-[34px] shrink-0 cursor-pointer items-center gap-0 rounded-none border-0 bg-transparent px-2 whitespace-nowrap transition-[background-color,border-color,color,transform] focus-visible:rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:cursor-not-allowed disabled:opacity-45 enabled:active:scale-[0.97] motion-reduce:transition-none motion-reduce:enabled:active:scale-100 ${isToolPanelOpen ? 'text-brand' : 'text-muted-foreground pointer-fine:enabled:hover:text-foreground'}`}
+                        className={`group/details inline-flex h-8 shrink-0 cursor-pointer items-center gap-0 rounded-lg border px-2 whitespace-nowrap transition-[background-color,border-color,color,transform] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand active:scale-[0.97] disabled:cursor-default disabled:opacity-40 motion-reduce:transition-none motion-reduce:active:scale-100 ${isToolPanelOpen ? 'border-border bg-hover text-foreground' : 'border-transparent bg-transparent text-muted-foreground pointer-fine:hover:bg-hover pointer-fine:hover:text-foreground'}`}
                         onClick={onToggleToolPanel}
+                        disabled={!allowEmptyInspector && !hasTools && !isToolPanelOpen}
                         aria-pressed={isToolPanelOpen}
-                        disabled={!hasTools && !isToolPanelOpen}
                         aria-label={isToolPanelOpen ? t('chat.closeDetails') : t('chat.openDetails')}
                     >
                         <IdCard size={17} aria-hidden="true" />
-                        <span className="inline-block max-w-0 overflow-hidden text-[0.82rem] whitespace-nowrap opacity-0 transition-[max-width,opacity,margin] group-focus-visible/details:ml-1.5 group-focus-visible/details:max-w-[8em] group-focus-visible/details:opacity-100 group-enabled/details:group-hover/details:ml-1.5 group-enabled/details:group-hover/details:max-w-[8em] group-enabled/details:group-hover/details:opacity-100 motion-reduce:transition-none max-[720px]:hidden" aria-hidden="true">{t('chat.details')}</span>
+                        <span className="inline-block max-w-0 overflow-hidden text-[0.82rem] whitespace-nowrap opacity-0 transition-[max-width,opacity,margin] group-focus-visible/details:ml-1.5 group-focus-visible/details:max-w-[8em] group-focus-visible/details:opacity-100 group-hover/details:ml-1.5 group-hover/details:max-w-[8em] group-hover/details:opacity-100 motion-reduce:transition-none max-[720px]:hidden" aria-hidden="true">{t('chat.details')}</span>
                     </button>
                 </div>
             </header>

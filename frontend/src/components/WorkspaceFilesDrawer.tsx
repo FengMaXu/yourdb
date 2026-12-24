@@ -104,9 +104,13 @@ interface PendingDeleteTarget {
 
 interface WorkspaceFilesDrawerProps {
     onClose: () => void;
+    /** When true, renders body content inside WorkspaceInspector without its own aside or header chrome. */
+    embedded?: boolean;
+    /** Notifies the host shell when the current session's file count changes. */
+    onFileCountChange?: (count: number) => void;
 }
 
-const WorkspaceFilesDrawer: React.FC<WorkspaceFilesDrawerProps> = ({ onClose }) => {
+const WorkspaceFilesDrawer: React.FC<WorkspaceFilesDrawerProps> = ({ onClose, embedded = false, onFileCountChange }) => {
     const { t } = useLanguage();
     const { openPreview } = usePreview();
     const {
@@ -143,6 +147,10 @@ const WorkspaceFilesDrawer: React.FC<WorkspaceFilesDrawerProps> = ({ onClose }) 
         () => (isCurrentSessionState ? sessionState.items : []),
         [isCurrentSessionState, sessionState.items],
     );
+
+    useEffect(() => {
+        onFileCountChange?.(files.length);
+    }, [files.length, onFileCountChange]);
     const loadError = isCurrentSessionState ? sessionState.loadError : false;
     const activePendingDelete = pendingDelete && pendingDelete.sessionId === sessionId ? pendingDelete : null;
     const isSessionLoading = Boolean(sessionId) && (!isCurrentSessionState || (isLoading && !sessionState.loaded));
@@ -340,99 +348,106 @@ const WorkspaceFilesDrawer: React.FC<WorkspaceFilesDrawerProps> = ({ onClose }) 
         return IMAGE_EXTENSIONS.has(ext) ? t('files.categoryChart') : t('files.categoryOutput');
     };
 
-    return (
-        <aside
-            aria-label={t('files.title')}
-            className={cn(
-                'relative m-0 flex max-w-none min-w-[300px] flex-auto flex-col overflow-hidden border-0 border-l border-border bg-[var(--frame-surface)]',
-                'max-[1100px]:absolute max-[1100px]:inset-y-0 max-[1100px]:right-0 max-[1100px]:z-20 max-[1100px]:w-[min(var(--tool-panel-width),calc(100%-12px))] max-[1100px]:min-w-0 max-[1100px]:shadow-[-18px_0_34px_-28px_rgba(28,25,23,0.64)] max-[720px]:w-full',
-            )}
-            onDragEnter={handleDragEnter}
-            onDragOver={handleDragOver}
-            onDragLeave={handleDragLeave}
-            onDrop={handleDrop}
-        >
-            {/* Header */}
-            <div className="box-border flex h-14 min-h-14 items-center justify-between gap-2 border-b border-border bg-[var(--frame-surface)] px-4">
-                <div className="flex min-w-0 items-center gap-2">
-                    <h2 className="m-0 truncate text-[0.94rem] font-bold tracking-[-0.01em] text-foreground">
-                        {t('files.title')}
-                    </h2>
-                    <span className="inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-md bg-muted px-1.5 font-mono text-[11px] font-medium text-muted-foreground tabular-nums">
-                        {files.length}
-                    </span>
-                </div>
-
-                <div className="flex shrink-0 items-center gap-1.5">
-                    <input
-                        ref={fileInputRef}
-                        type="file"
-                        multiple
-                        hidden
-                        onChange={handleFileInputChange}
-                    />
-                    <button
-                        type="button"
-                        className="inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-lg border border-input bg-white px-2.5 text-xs font-medium text-body-strong transition-colors hover:bg-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:cursor-not-allowed disabled:opacity-50"
-                        onClick={() => fileInputRef.current?.click()}
-                        disabled={!sessionId || isUploading}
-                    >
-                        {isUploading ? (
-                            <Loader2 className="size-3.5 animate-spin text-muted-foreground" aria-hidden="true" />
-                        ) : (
-                            <Upload className="size-3.5 text-muted-foreground" aria-hidden="true" />
-                        )}
-                        <span>{isUploading ? t('files.uploading') : t('files.upload')}</span>
-                    </button>
-                    <button
-                        type="button"
-                        className="inline-flex size-8 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent p-0 text-muted-foreground transition-colors hover:bg-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
-                        onClick={onClose}
-                        aria-label={t('common.close')}
-                        title={t('common.close')}
-                    >
-                        <X className="size-4" aria-hidden="true" />
-                    </button>
-                </div>
-            </div>
-
-            {/* Category filter pills */}
-            <div
-                className="flex items-center gap-1 overflow-x-auto border-b border-border bg-[var(--frame-surface)] px-4 py-2.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-                role="tablist"
-                aria-label={t('files.title')}
+    const uploadButton = (
+        <>
+            <input
+                ref={fileInputRef}
+                type="file"
+                multiple
+                hidden
+                onChange={handleFileInputChange}
+            />
+            <button
+                type="button"
+                className="inline-flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border border-input bg-white px-2.5 text-xs font-medium text-body-strong transition-colors hover:bg-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:cursor-not-allowed disabled:opacity-50"
+                onClick={() => fileInputRef.current?.click()}
+                disabled={!sessionId || isUploading}
             >
-                {FILTER_TABS.map((tab) => {
-                    const active = activeCategory === tab.id;
-                    return (
+                {isUploading ? (
+                    <Loader2 className="size-3.5 animate-spin text-muted-foreground" aria-hidden="true" />
+                ) : (
+                    <Upload className="size-3.5 text-muted-foreground" aria-hidden="true" />
+                )}
+                <span>{isUploading ? t('files.uploading') : t('files.upload')}</span>
+            </button>
+        </>
+    );
+
+    const bodyContent = (
+        <>
+            {!embedded && (
+                /* Header */
+                <div className="box-border flex h-14 min-h-14 items-center justify-between gap-2 border-b border-border bg-[var(--frame-surface)] px-4">
+                    <div className="flex min-w-0 items-center gap-2">
+                        <h2 className="m-0 truncate text-[0.94rem] font-bold tracking-[-0.01em] text-foreground">
+                            {t('files.title')}
+                        </h2>
+                        <span className="inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-md bg-muted px-1.5 font-mono text-[11px] font-medium text-muted-foreground tabular-nums">
+                            {files.length}
+                        </span>
+                    </div>
+
+                    <div className="flex shrink-0 items-center gap-1.5">
+                        {uploadButton}
                         <button
-                            key={tab.id}
                             type="button"
-                            role="tab"
-                            aria-selected={active}
-                            className={cn(
-                                'shrink-0 cursor-pointer rounded-full border-0 px-2.5 py-1 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand',
-                                active
-                                    ? 'bg-hover text-foreground'
-                                    : 'bg-transparent text-muted-foreground hover:bg-paper hover:text-foreground',
-                            )}
-                            onClick={() => setActiveCategory(tab.id)}
+                            className="inline-flex size-8 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent p-0 text-muted-foreground transition-colors hover:bg-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+                            onClick={onClose}
+                            aria-label={t('common.close')}
+                            title={t('common.close')}
                         >
-                            {t(tab.labelKey)}
+                            <X className="size-4" aria-hidden="true" />
                         </button>
-                    );
-                })}
+                    </div>
+                </div>
+            )}
+
+            {/* Category filter bar */}
+            <div
+                className={cn(
+                    'flex items-center justify-between gap-2 border-b border-border bg-[var(--frame-surface)] py-2.5',
+                    embedded ? 'px-[22px]' : 'px-4',
+                )}
+            >
+                <div
+                    className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+                    role={embedded ? 'group' : 'tablist'}
+                    aria-label={t('files.title')}
+                >
+                    {FILTER_TABS.map((tab) => {
+                        const active = activeCategory === tab.id;
+                        return (
+                            <button
+                                key={tab.id}
+                                type="button"
+                                role={embedded ? undefined : 'tab'}
+                                aria-selected={embedded ? undefined : active}
+                                aria-pressed={embedded ? active : undefined}
+                                className={cn(
+                                    'shrink-0 cursor-pointer rounded-full border-0 px-2.5 py-1 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand',
+                                    active
+                                        ? 'bg-hover text-foreground'
+                                        : 'bg-transparent text-muted-foreground hover:bg-paper hover:text-foreground',
+                                )}
+                                onClick={() => setActiveCategory(tab.id)}
+                            >
+                                {t(tab.labelKey)}
+                            </button>
+                        );
+                    })}
+                </div>
+                {embedded && uploadButton}
             </div>
 
             {/* Error banners */}
             {(uploadError || deleteError) && (
-                <div className="border-b border-destructive-border bg-destructive-soft px-4 py-2 text-xs text-destructive" role="alert">
+                <div className={cn('border-b border-destructive-border bg-destructive-soft py-2 text-xs text-destructive', embedded ? 'px-[22px]' : 'px-4')} role="alert">
                     {uploadError ? t('files.uploadFailed') : t('files.deleteFailed')}
                 </div>
             )}
 
             {/* File list */}
-            <div className="scrollable-area flex-1 bg-paper/40">
+            <div className={cn('scrollable-area flex-1', embedded ? 'bg-[var(--frame-surface)]' : 'bg-paper/40')}>
                 {isSessionLoading ? (
                     <div className="flex items-center justify-center gap-2 px-4 py-10 text-xs text-muted-foreground">
                         <Loader2 className="size-4 animate-spin" aria-hidden="true" />
@@ -475,7 +490,7 @@ const WorkspaceFilesDrawer: React.FC<WorkspaceFilesDrawerProps> = ({ onClose }) 
                             return (
                                 <li
                                     key={`${ownerSessionId}:${file.path}`}
-                                    className="px-4 py-3 transition-colors hover:bg-hover/60"
+                                    className={cn('py-3 transition-colors hover:bg-hover/60', embedded ? 'px-[22px]' : 'px-4')}
                                 >
                                     <div className="flex items-start gap-2.5">
                                         <div
@@ -595,6 +610,36 @@ const WorkspaceFilesDrawer: React.FC<WorkspaceFilesDrawerProps> = ({ onClose }) 
                     </DialogFooter>
                 </DialogContent>
             </Dialog>
+        </>
+    );
+
+    if (embedded) {
+        return (
+            <div
+                className="relative flex min-h-0 flex-1 flex-col overflow-hidden bg-[var(--frame-surface)]"
+                onDragEnter={handleDragEnter}
+                onDragOver={handleDragOver}
+                onDragLeave={handleDragLeave}
+                onDrop={handleDrop}
+            >
+                {bodyContent}
+            </div>
+        );
+    }
+
+    return (
+        <aside
+            aria-label={t('files.title')}
+            className={cn(
+                'relative m-0 flex max-w-none min-w-[300px] flex-auto flex-col overflow-hidden border-0 border-l border-border bg-[var(--frame-surface)]',
+                'max-[1100px]:absolute max-[1100px]:inset-y-0 max-[1100px]:right-0 max-[1100px]:z-20 max-[1100px]:w-[min(var(--tool-panel-width),calc(100%-12px))] max-[1100px]:min-w-0 max-[1100px]:shadow-[-18px_0_34px_-28px_rgba(28,25,23,0.64)] max-[720px]:w-full',
+            )}
+            onDragEnter={handleDragEnter}
+            onDragOver={handleDragOver}
+            onDragLeave={handleDragLeave}
+            onDrop={handleDrop}
+        >
+            {bodyContent}
         </aside>
     );
 };

@@ -49,6 +49,8 @@ interface ToolPanelProps {
     tools?: ToolData[];
     focusTarget?: ToolPanelFocusTarget | null;
     onClose?: () => void;
+    /** When true, renders body content inside WorkspaceInspector without its own aside or header chrome. */
+    embedded?: boolean;
 }
 
 const useCopy = () => {
@@ -636,7 +638,7 @@ const BasisDisclosureCard: React.FC<{ audit: BasisAuditData }> = ({ audit }) => 
     );
 };
 
-const ToolPanel: React.FC<ToolPanelProps> = ({ tools = [], focusTarget, onClose }) => {
+const ToolPanel: React.FC<ToolPanelProps> = ({ tools = [], focusTarget, onClose, embedded = false }) => {
     const { t } = useLanguage();
     const { copiedKey, copy } = useCopy();
     const contentRef = useRef<HTMLDivElement>(null);
@@ -723,6 +725,71 @@ const ToolPanel: React.FC<ToolPanelProps> = ({ tools = [], focusTarget, onClose 
         contentRef.current.scrollTop = activeTab === 'trace' ? contentRef.current.scrollHeight : 0;
     }, [activeTab, tools.length, activeTurnKey, pinnedToolCallId]);
 
+    const bodyContent = tools.length === 0 ? (
+        <div ref={contentRef} className="scrollable-area flex-1 pt-4 pr-4 pb-7 pl-[22px]">
+            <div className="flex flex-col gap-1.5 px-3 py-6 text-center text-[length:var(--font-size-caption)] leading-[1.45] text-body">
+                <strong className="text-[length:var(--font-size-body-sm)] text-foreground">{t('tools.noCalls')}</strong>
+                <span>{t('tools.noCallsHint')}</span>
+            </div>
+        </div>
+    ) : (
+        <Tabs
+            value={activeTab}
+            onValueChange={(next) => selectTab(next === 'trace' ? 'trace' : 'basis')}
+            className="flex min-h-0 flex-1 flex-col gap-0"
+        >
+            <div className="shrink-0 border-b border-border bg-[var(--frame-surface)] px-[22px]">
+                <TabsList variant="line" className="h-auto w-full justify-start gap-6 rounded-none p-0">
+                    <TabsTrigger
+                        value="basis"
+                        className="h-auto flex-none rounded-none border-0 px-0 py-2.5 text-[12.5px] font-medium text-muted-foreground hover:text-foreground data-active:font-semibold data-active:text-foreground group-data-horizontal/tabs:after:bottom-0 group-data-horizontal/tabs:after:h-0.5"
+                    >
+                        {t('audit.panel.tabBasis')}
+                    </TabsTrigger>
+                    <TabsTrigger
+                        value="trace"
+                        className="h-auto flex-none rounded-none border-0 px-0 py-2.5 text-[12.5px] font-medium text-muted-foreground hover:text-foreground data-active:font-semibold data-active:text-foreground group-data-horizontal/tabs:after:bottom-0 group-data-horizontal/tabs:after:h-0.5"
+                    >
+                        {t('audit.panel.tabTrace').replace('{count}', String(tools.length))}
+                    </TabsTrigger>
+                </TabsList>
+            </div>
+            <div ref={contentRef} className="scrollable-area flex-1 pt-4 pr-4 pb-7 pl-[22px]">
+                <TabsContent value="basis">
+                    <BasisAuditView
+                        tools={activeTurnTools}
+                        turns={turns}
+                        activeTurnKey={activeTurnKey}
+                        onSelectTurn={selectTurn}
+                        onSwitchToTrace={() => selectTab('trace')}
+                    />
+                </TabsContent>
+                <TabsContent value="trace">
+                    <ol className="m-0 list-none p-0 font-[family-name:var(--font-code)]">
+                        {tools.map((tool, index) => {
+                            const open = openOverrides[tool.toolCallId] ?? (tool.toolCallId === defaultOpenToolId || tool.status === 'error');
+                            return (
+                                <ThreadItem
+                                    key={tool.toolCallId}
+                                    tool={tool}
+                                    index={index}
+                                    open={open}
+                                    onToggle={handleToggleTool}
+                                    copiedKey={copiedKey}
+                                    onCopy={copy}
+                                />
+                            );
+                        })}
+                    </ol>
+                </TabsContent>
+            </div>
+        </Tabs>
+    );
+
+    if (embedded) {
+        return <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-[var(--frame-surface)]">{bodyContent}</div>;
+    }
+
     return (
         // Beside the chat on a wide window; over it, from the right, below 1100px; full width below 720px.
         <aside
@@ -741,66 +808,7 @@ const ToolPanel: React.FC<ToolPanelProps> = ({ tools = [], focusTarget, onClose 
                 </button>
             </div>
 
-            {tools.length === 0 ? (
-                <div ref={contentRef} className="scrollable-area flex-1 pt-4 pr-4 pb-7 pl-[22px]">
-                    <div className="flex flex-col gap-1.5 px-3 py-6 text-center text-[length:var(--font-size-caption)] leading-[1.45] text-body">
-                        <strong className="text-[length:var(--font-size-body-sm)] text-foreground">{t('tools.noCalls')}</strong>
-                        <span>{t('tools.noCallsHint')}</span>
-                    </div>
-                </div>
-            ) : (
-                <Tabs
-                    value={activeTab}
-                    onValueChange={(next) => selectTab(next === 'trace' ? 'trace' : 'basis')}
-                    className="flex min-h-0 flex-1 flex-col gap-0"
-                >
-                    <div className="shrink-0 border-b border-border bg-[var(--frame-surface)] px-[22px]">
-                        <TabsList variant="line" className="h-auto w-full justify-start gap-6 rounded-none p-0">
-                            <TabsTrigger
-                                value="basis"
-                                className="h-auto flex-none rounded-none border-0 px-0 py-2.5 text-[12.5px] font-medium text-muted-foreground hover:text-foreground data-active:font-semibold data-active:text-foreground group-data-horizontal/tabs:after:bottom-0 group-data-horizontal/tabs:after:h-0.5"
-                            >
-                                {t('audit.panel.tabBasis')}
-                            </TabsTrigger>
-                            <TabsTrigger
-                                value="trace"
-                                className="h-auto flex-none rounded-none border-0 px-0 py-2.5 text-[12.5px] font-medium text-muted-foreground hover:text-foreground data-active:font-semibold data-active:text-foreground group-data-horizontal/tabs:after:bottom-0 group-data-horizontal/tabs:after:h-0.5"
-                            >
-                                {t('audit.panel.tabTrace').replace('{count}', String(tools.length))}
-                            </TabsTrigger>
-                        </TabsList>
-                    </div>
-                    <div ref={contentRef} className="scrollable-area flex-1 pt-4 pr-4 pb-7 pl-[22px]">
-                        <TabsContent value="basis">
-                            <BasisAuditView
-                                tools={activeTurnTools}
-                                turns={turns}
-                                activeTurnKey={activeTurnKey}
-                                onSelectTurn={selectTurn}
-                                onSwitchToTrace={() => selectTab('trace')}
-                            />
-                        </TabsContent>
-                        <TabsContent value="trace">
-                            <ol className="m-0 list-none p-0 font-[family-name:var(--font-code)]">
-                                {tools.map((tool, index) => {
-                                    const open = openOverrides[tool.toolCallId] ?? (tool.toolCallId === defaultOpenToolId || tool.status === 'error');
-                                    return (
-                                        <ThreadItem
-                                            key={tool.toolCallId}
-                                            tool={tool}
-                                            index={index}
-                                            open={open}
-                                            onToggle={handleToggleTool}
-                                            copiedKey={copiedKey}
-                                            onCopy={copy}
-                                        />
-                                    );
-                                })}
-                            </ol>
-                        </TabsContent>
-                    </div>
-                </Tabs>
-            )}
+            {bodyContent}
         </aside>
     );
 };
