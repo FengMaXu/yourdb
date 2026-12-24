@@ -84,7 +84,7 @@
   --frame-rail: #fafaf9;
   --font-code: ui-monospace, 'SF Mono', 'Cascadia Code', Menlo, Consolas, 'PingFang SC', 'Microsoft YaHei', monospace;
   --font-mono: var(--font-code);
-  --sidebar-width: 200px;
+  --sidebar-width: 248px;
   --sidebar-rail-width: 64px;
   --thread-line: rgba(120, 53, 15, 0.14);
   --thread-muted: #6b6560;

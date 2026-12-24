@@ -22,7 +22,7 @@ body {
   height: 100dvh;
   min-height: 100%;
   overflow: hidden;
-  background: var(--frame-backdrop);
+  background: var(--frame-surface);
   color: var(--foreground);
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
