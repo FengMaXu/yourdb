@@ -152,7 +152,16 @@ export const TreeRow: React.FC<TreeRowProps> = ({
                     <span className="min-w-0 flex-auto truncate">
                         {label}
                     </span>
-                    {meta !== undefined && meta !== null && <span className="max-w-[5em] flex-none truncate font-[family-name:var(--font-code)] text-[0.68rem] text-[var(--thread-muted)]">{meta}</span>}
+                    {meta !== undefined && meta !== null && (
+                        <span
+                            className={cn(
+                                'max-w-[5em] flex-none truncate font-[family-name:var(--font-code)] text-[0.68rem] text-[var(--thread-muted)] tabular-nums transition-opacity motion-reduce:transition-none',
+                                actions && 'group-hover/row:opacity-0 group-focus-within/row:opacity-0',
+                            )}
+                        >
+                            {meta}
+                        </span>
+                    )}
                 </button>
             )}
             {actions && (

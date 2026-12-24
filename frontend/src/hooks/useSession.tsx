@@ -23,6 +23,7 @@ export interface Session {
     taskId: string;
     name: string;
     createdAt: string;
+    updatedAt?: string;
 }
 
 const CURRENT_TASK_STORAGE_KEY = 'data-agent:current-task';
@@ -167,11 +168,12 @@ export function SessionProvider({
         createdAt: new Date(task.createdAt ?? Date.now()).toISOString(),
         updatedAt: new Date(task.updatedAt ?? Date.now()).toISOString(),
     }), [defaultTaskName]);
-    const toSession = useCallback((session: { id: string; taskId?: string; name: string }): Session => ({
+    const toSession = useCallback((session: { id: string; taskId?: string; name: string; createdAt?: number; updatedAt?: number }): Session => ({
         id: session.id,
         taskId: session.taskId ?? '',
         name: DEFAULT_SESSION_NAMES.has(session.name) ? defaultSessionName : session.name,
-        createdAt: new Date().toISOString(),
+        createdAt: new Date(session.createdAt ?? Date.now()).toISOString(),
+        ...(session.updatedAt !== undefined ? { updatedAt: new Date(session.updatedAt).toISOString() } : {}),
     }), [defaultSessionName]);
 
     useEffect(() => {

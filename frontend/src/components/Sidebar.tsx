@@ -17,16 +17,16 @@ import {
     PanelLeft,
     Plus,
     Save,
+    Search,
     Settings,
     SlidersVertical,
-    SquareCheck,
     Trash2,
     User,
     X,
 } from 'lucide-react';
 import { toast as notify } from 'sonner';
 import { BrandWordmark } from './Brand';
-import { NAV_EXPANDED, NAV_ITEM, NAV_TEXT, SectionHeader, TREE, TreeAction, TreeGroup, TreeNote, TreeRow } from './SidebarTree';
+import { NAV_EXPANDED, NAV_ITEM, TreeAction, TreeGroup, TreeNote, TreeRow } from './SidebarTree';
 import { cn } from '@/lib/utils';
 import {
     type KnowledgeFile,
@@ -37,6 +37,7 @@ import remarkGfm from 'remark-gfm';
 import { useSession } from '../hooks/useSession';
 import { formatTemplate, useLanguage } from '../context/LanguageContext';
 import { useAuth } from '../hooks/useAuth';
+import { formatRelativeTime } from '../utils/relative-time';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -93,8 +94,40 @@ export function parseKnowledgeFrontmatter(content: string): { description?: stri
     };
 }
 
-/** Footer entries sit a little tighter than the main ones, and keep their height on the rail. */
-const FOOTER_ITEM = 'min-h-9 justify-start rounded-lg group-data-[rail=true]/sidebar:h-auto group-data-[rail=true]/sidebar:min-h-9';
+/** Compact icon-only button used in the bottom utility bar. */
+const UTILITY_ICON_BTN = 'inline-flex size-8 flex-none cursor-pointer items-center justify-center rounded-lg border-0 bg-transparent p-0 text-muted-foreground transition-colors active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand pointer-fine:hover:bg-[var(--tree-row-hover)] pointer-fine:hover:text-foreground';
+
+function countKnowledgeFiles(nodes: KnowledgeFileNode[]): number {
+    return nodes.reduce((total, node) => (
+        total + (node.item.type === 'directory' ? countKnowledgeFiles(node.children) : 1)
+    ), 0);
+}
+
+function filterKnowledgeNodes(nodes: KnowledgeFileNode[], query: string): KnowledgeFileNode[] {
+    if (!query) return nodes;
+    const result: KnowledgeFileNode[] = [];
+    for (const node of nodes) {
+        const { item, children } = node;
+        const selfMatches = (
+            (item.title ?? '').toLowerCase().includes(query)
+            || item.name.toLowerCase().includes(query)
+            || item.path.toLowerCase().includes(query)
+        );
+        if (item.type === 'directory') {
+            if (selfMatches) {
+                result.push(node);
+            } else {
+                const matchedChildren = filterKnowledgeNodes(children, query);
+                if (matchedChildren.length > 0) {
+                    result.push({ ...node, children: matchedChildren });
+                }
+            }
+        } else if (selfMatches) {
+            result.push(node);
+        }
+    }
+    return result;
+}
 
 const Sidebar: React.FC<SidebarProps> = ({ activeView, onNavigate, collapsed = false, pinned = true, onExpand, onTogglePinned, onCloseMobile }) => {
     const {
@@ -114,8 +147,9 @@ const Sidebar: React.FC<SidebarProps> = ({ activeView, onNavigate, collapsed = f
     const { t, toggleLanguage } = useLanguage();
     const { user, logout } = useAuth();
     const displayName = user?.display_name || user?.username || 'User';
+    const profileLabel = formatTemplate(t('sidebar.profile'), { name: displayName });
 
-    const [tasksExpanded, setTasksExpanded] = useState(true);
+    const [searchQuery, setSearchQuery] = useState('');
     const [expandedTaskIds, setExpandedTaskIds] = useState<Set<string>>(() => new Set());
     const [editingTaskId, setEditingTaskId] = useState<string | null>(null);
     const [editTaskName, setEditTaskName] = useState('');
@@ -125,7 +159,6 @@ const Sidebar: React.FC<SidebarProps> = ({ activeView, onNavigate, collapsed = f
     const [newKnowledgePath, setNewKnowledgePath] = useState('doc/');
     const [pendingDelete, setPendingDelete] = useState<{ kind: 'task' | 'session'; id: string; name: string } | null>(null);
     const [knowledgeExpanded, setKnowledgeExpanded] = useState(false);
-    const [settingsExpanded, setSettingsExpanded] = useState(activeView.kind === 'settings');
     const [knowledgeFiles, setKnowledgeFiles] = useState<KnowledgeFile[]>([]);
     const [loadingKnowledge, setLoadingKnowledge] = useState(false);
     const [knowledgeExpandedPaths, setKnowledgeExpandedPaths] = useState<Set<string>>(new Set(['doc']));
@@ -135,7 +168,12 @@ const Sidebar: React.FC<SidebarProps> = ({ activeView, onNavigate, collapsed = f
     const [isEditing, setIsEditing] = useState(false);
     const [saving, setSaving] = useState(false);
     const knowledgeImportInputRef = useRef<HTMLInputElement>(null);
+    const knowledgeLoadedRef = useRef(false);
 
+    const trimmedQuery = searchQuery.trim().toLowerCase();
+    const isSearching = trimmedQuery.length > 0;
+    const safeTasks = useMemo(() => tasks ?? [], [tasks]);
+    const safeSessions = useMemo(() => sessions ?? [], [sessions]);
 
     // Successes fade on their own; an error stays until it is dismissed. Each kind has one toast,
     // which a newer one replaces, as the sidebar's own toast did.
@@ -160,6 +198,7 @@ const Sidebar: React.FC<SidebarProps> = ({ activeView, onNavigate, collapsed = f
                 ...(f.readOnly ? { readOnly: true } : {}),
                 ...(f.hasContent === false ? { hasContent: false } : {}),
             })) };
+            knowledgeLoadedRef.current = true;
             setKnowledgeFiles(response.files);
         } catch {
             showToast(t('knowledge.loadFailed'), 'error');
@@ -169,39 +208,23 @@ const Sidebar: React.FC<SidebarProps> = ({ activeView, onNavigate, collapsed = f
     }, [showToast, t]);
 
     useEffect(() => {
-        if (knowledgeExpanded) void loadKnowledgeFiles();
-    }, [knowledgeExpanded, loadKnowledgeFiles]);
+        if (knowledgeExpanded || (isSearching && !knowledgeLoadedRef.current)) {
+            void loadKnowledgeFiles();
+        }
+    }, [isSearching, knowledgeExpanded, loadKnowledgeFiles]);
 
     useEffect(() => {
         if (!currentTask?.id) return;
         setExpandedTaskIds((prev) => (prev.has(currentTask.id) ? prev : new Set(prev).add(currentTask.id)));
     }, [currentTask?.id]);
 
-
-    useEffect(() => {
-        if (activeView.kind === 'settings') {
-            setSettingsExpanded(true);
-            setTasksExpanded(false);
-            setKnowledgeExpanded(false);
-        }
-    }, [activeView.kind]);
-
-    const toggleExclusiveSection = (section: 'tasks' | 'knowledge') => {
-        // From the icon rail, a section icon expands the sidebar straight into that section.
-        const open = (current: boolean) => (collapsed ? true : !current);
-        if (collapsed) onExpand?.();
-        setTasksExpanded(section === 'tasks' ? open(tasksExpanded) : false);
-        setKnowledgeExpanded(section === 'knowledge' ? open(knowledgeExpanded) : false);
-    };
-
-    const toggleSettings = () => {
-        const nextExpanded = collapsed ? true : !settingsExpanded;
-        if (collapsed) onExpand?.();
-        setSettingsExpanded(nextExpanded);
-        if (nextExpanded) {
-            setTasksExpanded(false);
-            setKnowledgeExpanded(false);
-        }
+    const handleCreateTask = () => {
+        void createTask().then((created) => {
+            if (!created) return;
+            onNavigate(CHAT_VIEW);
+            onCloseMobile?.();
+            showToast(t('task.created'));
+        });
     };
 
     const isSettingsView = (section: SettingsSection) => activeView.kind === 'settings' && activeView.section === section;
@@ -364,24 +387,64 @@ const Sidebar: React.FC<SidebarProps> = ({ activeView, onNavigate, collapsed = f
         return roots;
     }, [knowledgeFiles]);
 
+    const filteredKnowledgeTree = useMemo(
+        () => filterKnowledgeNodes(knowledgeFileTree, trimmedQuery),
+        [knowledgeFileTree, trimmedQuery],
+    );
+
+    const filteredTaskEntries = useMemo(() => {
+        return safeTasks.flatMap((task) => {
+            const allSessions = safeSessions.filter((session) => session.taskId === task.id);
+            if (!isSearching) {
+                return [{ task, allSessions, visibleSessions: allSessions, forceExpanded: false }];
+            }
+            if (allSessions.length === 1) {
+                const singleSession = allSessions[0];
+                const flatLabel = singleSession.name || task.name;
+                const matches = (
+                    flatLabel.toLowerCase().includes(trimmedQuery)
+                    || task.name.toLowerCase().includes(trimmedQuery)
+                    || singleSession.name.toLowerCase().includes(trimmedQuery)
+                );
+                return matches ? [{ task, allSessions, visibleSessions: allSessions, forceExpanded: false }] : [];
+            }
+            const taskMatches = task.name.toLowerCase().includes(trimmedQuery);
+            const matchingSessions = allSessions.filter((session) => session.name.toLowerCase().includes(trimmedQuery));
+            if (taskMatches) {
+                return [{ task, allSessions, visibleSessions: allSessions, forceExpanded: allSessions.length > 0 }];
+            }
+            if (matchingSessions.length > 0) {
+                return [{ task, allSessions, visibleSessions: matchingSessions, forceExpanded: true }];
+            }
+            return [];
+        });
+    }, [isSearching, safeSessions, safeTasks, trimmedQuery]);
+
+    const effectiveKnowledgeExpanded = knowledgeExpanded || (isSearching && filteredKnowledgeTree.length > 0);
+    const knowledgeMetaCount = isSearching
+        ? countKnowledgeFiles(filteredKnowledgeTree)
+        : knowledgeFiles.length;
+
     const renderKnowledgeNode = (node: KnowledgeFileNode): React.ReactNode => {
         const { item, children, level } = node;
         const isDirectory = item.type === 'directory';
         const hasChildren = isDirectory || children.length > 0;
-        const expanded = knowledgeExpandedPaths.has(item.path);
+        const expanded = isSearching ? true : knowledgeExpandedPaths.has(item.path);
+        const childCount = isDirectory ? countKnowledgeFiles(children) : 0;
         return (
             <React.Fragment key={item.path}>
                 <TreeRow
-                    depth={level}
+                    depth={level + 1}
                     icon={isDirectory ? <Folder size={15} /> : <FileText size={15} />}
                     label={item.knowledgeId ? (item.title ?? item.name) : item.name}
+                    meta={isDirectory && childCount > 0 ? String(childCount) : undefined}
                     title={isDirectory ? item.path : [knowledgeLabel(item, t), item.description, item.path, item.readOnly ? t('common.knowledgeBuiltinHint') : item.hasContent === false ? t('common.knowledgePlaceholderHint') : ''].filter(Boolean).join('\n')}
                     expanded={hasChildren ? expanded : undefined}
                     active={!isDirectory && editorOpen && selectedFile?.path === item.path}
                     onSelect={() => hasChildren ? toggleKnowledgePath(item.path) : void openKnowledgeFile(item)}
                 />
                 {expanded && children.length > 0 && (
-                    <TreeGroup depth={level}>{children.map(renderKnowledgeNode)}</TreeGroup>
+                    <TreeGroup depth={level + 1}>{children.map(renderKnowledgeNode)}</TreeGroup>
                 )}
             </React.Fragment>
         );
@@ -396,299 +459,415 @@ const Sidebar: React.FC<SidebarProps> = ({ activeView, onNavigate, collapsed = f
             <nav
                 id="workspace-sidebar"
                 data-rail={collapsed ? 'true' : undefined}
-                className="group/sidebar relative m-0 flex h-full w-full max-w-none min-w-0 shrink-0 flex-col justify-between overflow-hidden rounded-none border-0 bg-transparent p-0 pb-3 shadow-none"
+                className="group/sidebar relative m-0 flex h-full w-full max-w-none min-w-0 shrink-0 flex-col justify-between overflow-hidden rounded-none border-0 bg-transparent p-0 pb-2.5 shadow-none"
                 aria-label={t('sidebar.navigation')}
             >
-                <div className={cn('flex h-14 flex-none items-center border-b border-border', collapsed ? 'justify-center px-2' : 'justify-between gap-2 pr-3 pl-5')}>
-                    {!collapsed && (
-                        <div className="flex items-center text-xl leading-none font-bold tracking-[-0.04em] text-foreground max-[720px]:text-base max-[480px]:text-[0.95rem] [&_.brand-wordmark]:h-[22px]"><BrandWordmark title="yourdb" /></div>
+                {collapsed ? (
+                    <div className="flex h-14 flex-none items-center justify-center border-b border-border px-2">
+                        <button
+                            type="button"
+                            className="inline-flex size-9 flex-none cursor-pointer items-center justify-center rounded-full border border-input bg-background text-foreground shadow-[0_1px_2px_rgba(28,25,23,0.04)] transition-colors hover:bg-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand active:scale-95"
+                            title={t('sidebar.newTask')}
+                            aria-label={t('sidebar.newTask')}
+                            onClick={handleCreateTask}
+                        >
+                            <Plus size={16} aria-hidden="true" />
+                        </button>
+                    </div>
+                ) : (
+                    <div className="flex-none space-y-2.5 border-b border-border px-3.5 pt-3.5 pb-3">
+                        <div className="flex items-center justify-between gap-2 px-0.5">
+                            <div className="flex items-center text-xl leading-none font-bold tracking-[-0.04em] text-foreground max-[720px]:text-base max-[480px]:text-[0.95rem] [&_.brand-wordmark]:h-[20px]">
+                                <BrandWordmark title="yourdb" />
+                            </div>
+                            <button
+                                type="button"
+                                className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-input bg-background px-2.5 py-1 text-xs font-medium text-foreground shadow-[0_1px_2px_rgba(28,25,23,0.04)] transition-colors hover:bg-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand active:scale-95"
+                                title={t('sidebar.newTask')}
+                                aria-label={t('sidebar.newTask')}
+                                onClick={handleCreateTask}
+                            >
+                                <Plus size={13} aria-hidden="true" />
+                                <span>{t('sidebar.new')}</span>
+                            </button>
+                        </div>
+                        <div className="relative">
+                            <div className="flex items-center gap-2 rounded-lg bg-muted px-2.5 py-1.5 transition-colors hover:bg-hover focus-within:bg-background focus-within:ring-1 focus-within:ring-border-strong">
+                                <Search size={14} className="shrink-0 text-muted-foreground" aria-hidden="true" />
+                                <input
+                                    type="search"
+                                    value={searchQuery}
+                                    onChange={(event) => setSearchQuery(event.target.value)}
+                                    onKeyDown={(event) => {
+                                        if (event.key === 'Escape' && searchQuery) {
+                                            event.stopPropagation();
+                                            setSearchQuery('');
+                                        }
+                                    }}
+                                    placeholder={t('sidebar.searchPlaceholder')}
+                                    aria-label={t('sidebar.searchPlaceholder')}
+                                    className="min-w-0 flex-1 border-0 bg-transparent p-0 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none [&::-webkit-search-cancel-button]:hidden"
+                                />
+                                {searchQuery && (
+                                    <button
+                                        type="button"
+                                        className="inline-flex size-4 shrink-0 cursor-pointer items-center justify-center rounded-sm border-0 bg-transparent p-0 text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand"
+                                        onClick={() => setSearchQuery('')}
+                                        title={t('sidebar.clearSearch')}
+                                        aria-label={t('sidebar.clearSearch')}
+                                    >
+                                        <X size={12} aria-hidden="true" />
+                                    </button>
+                                )}
+                            </div>
+                        </div>
+                    </div>
+                )}
+
+                <div className={cn('scrollable-area min-h-0 flex-1 py-2.5', collapsed ? 'px-2.5' : 'px-2.5')}>
+                    {collapsed ? (
+                        <div className="flex flex-col items-center gap-1.5">
+                            <button
+                                type="button"
+                                className={cn(NAV_ITEM, activeView.kind === 'chat' && NAV_EXPANDED)}
+                                title={t('sidebar.workspace')}
+                                aria-label={t('sidebar.workspace')}
+                                onClick={() => onExpand?.()}
+                            >
+                                <ListChecks className="shrink-0" size={18} aria-hidden="true" />
+                            </button>
+                            <button
+                                type="button"
+                                className={cn(NAV_ITEM, knowledgeExpanded && NAV_EXPANDED)}
+                                title={t('sidebar.knowledge')}
+                                aria-label={t('sidebar.knowledge')}
+                                onClick={() => {
+                                    onExpand?.();
+                                    setKnowledgeExpanded(true);
+                                }}
+                            >
+                                <LibraryBig className="shrink-0" size={18} aria-hidden="true" />
+                            </button>
+                            <button
+                                type="button"
+                                className={cn(NAV_ITEM, activeView.kind === 'settings' && NAV_EXPANDED)}
+                                title={t('sidebar.global')}
+                                aria-label={t('sidebar.global')}
+                                onClick={() => onExpand?.()}
+                            >
+                                <Settings className="shrink-0" size={18} aria-hidden="true" />
+                            </button>
+                        </div>
+                    ) : (
+                        <div className="space-y-3">
+                            <section aria-label={t('sidebar.workspace')}>
+                                <div className="mb-1 px-2 text-[11px] font-medium text-muted-foreground">
+                                    {t('sidebar.workspace')}
+                                </div>
+                                <div className="space-y-0.5">
+                                    {isSearching && filteredTaskEntries.length === 0 ? (
+                                        <TreeNote depth={0} role="status">
+                                            <div className="flex items-center justify-between gap-2">
+                                                <span className="min-w-0 truncate">{t('sidebar.searchEmpty')}</span>
+                                                <button
+                                                    type="button"
+                                                    className="shrink-0 cursor-pointer border-0 bg-transparent p-0 text-xs font-medium text-brand underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+                                                    onClick={() => setSearchQuery('')}
+                                                >
+                                                    {t('sidebar.clearSearch')}
+                                                </button>
+                                            </div>
+                                        </TreeNote>
+                                    ) : (
+                                        filteredTaskEntries.map(({ task, allSessions, visibleSessions, forceExpanded }) => {
+                                            const expanded = forceExpanded || expandedTaskIds.has(task.id);
+                                            const editing = editingTaskId === task.id;
+
+                                            // Flatten single-session tasks into a single conversation row.
+                                            if (allSessions.length === 1) {
+                                                const singleSession = allSessions[0];
+                                                const flatLabel = singleSession.name || task.name;
+                                                const rowMeta = formatRelativeTime(
+                                                    singleSession.updatedAt ?? singleSession.createdAt ?? task.updatedAt ?? task.createdAt,
+                                                    t,
+                                                ) || undefined;
+                                                return (
+                                                    <TreeRow
+                                                        key={task.id}
+                                                        depth={0}
+                                                        icon={<MessageSquare size={15} />}
+                                                        label={flatLabel}
+                                                        title={flatLabel}
+                                                        meta={rowMeta}
+                                                        active={activeView.kind === 'chat' && currentSession?.id === singleSession.id}
+                                                        onSelect={() => {
+                                                            switchSession(singleSession.id);
+                                                            onNavigate(CHAT_VIEW);
+                                                            onCloseMobile?.();
+                                                        }}
+                                                        editor={editing ? (
+                                                            <input
+                                                                className="mr-[30px] h-6 min-w-0 flex-auto rounded-md border border-border bg-[var(--frame-surface)] px-1.5 text-[0.82rem] text-foreground outline-none focus:border-brand/45"
+                                                                value={editTaskName}
+                                                                onChange={(event) => setEditTaskName(event.target.value)}
+                                                                onKeyDown={(event) => {
+                                                                    if (event.key === 'Enter') commitTaskName(task.id, singleSession.id);
+                                                                    if (event.key === 'Escape') setEditingTaskId(null);
+                                                                }}
+                                                                onBlur={() => commitTaskName(task.id, singleSession.id)}
+                                                                autoFocus
+                                                                aria-label={flatLabel}
+                                                            />
+                                                        ) : undefined}
+                                                        actions={editing ? (
+                                                            <TreeAction label={t('common.save')} onClick={() => commitTaskName(task.id, singleSession.id)} preventBlur>
+                                                                <Check size={14} aria-hidden="true" />
+                                                            </TreeAction>
+                                                        ) : (
+                                                            <>
+                                                                <TreeAction label={t('session.create')} onClick={() => {
+                                                                    setExpandedTaskIds((prev) => new Set(prev).add(task.id));
+                                                                    createSession(task.id);
+                                                                    onNavigate(CHAT_VIEW);
+                                                                    onCloseMobile?.();
+                                                                }}>
+                                                                    <Plus size={14} aria-hidden="true" />
+                                                                </TreeAction>
+                                                                <TreeAction label={t('common.edit')} onClick={() => { setEditTaskName(flatLabel); setEditingTaskId(task.id); }}>
+                                                                    <Edit3 size={14} aria-hidden="true" />
+                                                                </TreeAction>
+                                                                <TreeAction label={t('common.delete')} tone="danger" onClick={() => setPendingDelete({ kind: 'task', id: task.id, name: flatLabel })}>
+                                                                    <Trash2 size={14} aria-hidden="true" />
+                                                                </TreeAction>
+                                                            </>
+                                                        )}
+                                                    />
+                                                );
+                                            }
+
+                                            const folderMeta = allSessions.length > 0
+                                                ? String(allSessions.length)
+                                                : (formatRelativeTime(task.updatedAt || task.createdAt, t) || undefined);
+
+                                            return (
+                                                <React.Fragment key={task.id}>
+                                                    <TreeRow
+                                                        depth={0}
+                                                        icon={<Folder size={15} />}
+                                                        label={task.name}
+                                                        title={task.name}
+                                                        meta={folderMeta}
+                                                        expanded={expanded}
+                                                        active={activeView.kind === 'chat' && currentTask?.id === task.id && (!currentSession || !expanded)}
+                                                        onSelect={() => {
+                                                            const switchingToDifferentTask = currentTask?.id !== task.id;
+                                                            switchTask(task.id);
+                                                            onNavigate(CHAT_VIEW);
+                                                            if (switchingToDifferentTask) {
+                                                                setExpandedTaskIds((prev) => new Set(prev).add(task.id));
+                                                            } else {
+                                                                toggleTask(task.id);
+                                                            }
+                                                        }}
+                                                        editor={editing ? (
+                                                            <input
+                                                                className="mr-[30px] h-6 min-w-0 flex-auto rounded-md border border-border bg-[var(--frame-surface)] px-1.5 text-[0.82rem] text-foreground outline-none focus:border-brand/45"
+                                                                value={editTaskName}
+                                                                onChange={(event) => setEditTaskName(event.target.value)}
+                                                                onKeyDown={(event) => {
+                                                                    if (event.key === 'Enter') commitTaskName(task.id);
+                                                                    if (event.key === 'Escape') setEditingTaskId(null);
+                                                                }}
+                                                                onBlur={() => commitTaskName(task.id)}
+                                                                autoFocus
+                                                                aria-label={task.name}
+                                                            />
+                                                        ) : undefined}
+                                                        actions={editing ? (
+                                                            <TreeAction label={t('common.save')} onClick={() => commitTaskName(task.id)} preventBlur>
+                                                                <Check size={14} aria-hidden="true" />
+                                                            </TreeAction>
+                                                        ) : (
+                                                            <>
+                                                                <TreeAction label={t('session.create')} onClick={() => {
+                                                                    setExpandedTaskIds((prev) => new Set(prev).add(task.id));
+                                                                    createSession(task.id);
+                                                                    onNavigate(CHAT_VIEW);
+                                                                    onCloseMobile?.();
+                                                                }}>
+                                                                    <Plus size={14} aria-hidden="true" />
+                                                                </TreeAction>
+                                                                <TreeAction label={t('common.edit')} onClick={() => { setEditTaskName(task.name); setEditingTaskId(task.id); }}>
+                                                                    <Edit3 size={14} aria-hidden="true" />
+                                                                </TreeAction>
+                                                                <TreeAction label={t('common.delete')} tone="danger" onClick={() => setPendingDelete({ kind: 'task', id: task.id, name: task.name })}>
+                                                                    <Trash2 size={14} aria-hidden="true" />
+                                                                </TreeAction>
+                                                            </>
+                                                        )}
+                                                    />
+                                                    {expanded && (
+                                                        <TreeGroup depth={0}>
+                                                            {visibleSessions.length === 0 && <TreeNote depth={1}>{t('session.empty')}</TreeNote>}
+                                                            {visibleSessions.map((session) => {
+                                                                const editingSess = editingSessionId === session.id;
+                                                                const sessionMeta = formatRelativeTime(session.updatedAt ?? session.createdAt, t) || undefined;
+                                                                return (
+                                                                    <TreeRow
+                                                                        key={session.id}
+                                                                        depth={1}
+                                                                        icon={<MessageSquare size={15} />}
+                                                                        label={session.name}
+                                                                        title={session.name}
+                                                                        meta={sessionMeta}
+                                                                        active={activeView.kind === 'chat' && currentSession?.id === session.id}
+                                                                        onSelect={() => {
+                                                                            switchSession(session.id);
+                                                                            onNavigate(CHAT_VIEW);
+                                                                            onCloseMobile?.();
+                                                                        }}
+                                                                        editor={editingSess ? (
+                                                                            <input
+                                                                                className="mr-[30px] h-6 min-w-0 flex-auto rounded-md border border-border bg-[var(--frame-surface)] px-1.5 text-[0.82rem] text-foreground outline-none focus:border-brand/45"
+                                                                                value={editSessionName}
+                                                                                onChange={(event) => setEditSessionName(event.target.value)}
+                                                                                onKeyDown={(event) => {
+                                                                                    if (event.key === 'Enter') commitSessionName(session.id);
+                                                                                    if (event.key === 'Escape') setEditingSessionId(null);
+                                                                                }}
+                                                                                onBlur={() => commitSessionName(session.id)}
+                                                                                autoFocus
+                                                                                aria-label={session.name}
+                                                                            />
+                                                                        ) : undefined}
+                                                                        actions={editingSess ? (
+                                                                            <TreeAction label={t('common.save')} onClick={() => commitSessionName(session.id)} preventBlur>
+                                                                                <Check size={14} aria-hidden="true" />
+                                                                            </TreeAction>
+                                                                        ) : (
+                                                                            <>
+                                                                                <TreeAction label={t('session.rename')} onClick={() => { setEditSessionName(session.name); setEditingSessionId(session.id); }}>
+                                                                                    <Edit3 size={14} aria-hidden="true" />
+                                                                                </TreeAction>
+                                                                                <TreeAction label={t('common.delete')} tone="danger" onClick={() => setPendingDelete({ kind: 'session', id: session.id, name: session.name })}>
+                                                                                    <Trash2 size={14} aria-hidden="true" />
+                                                                                </TreeAction>
+                                                                            </>
+                                                                        )}
+                                                                    />
+                                                                );
+                                                            })}
+                                                        </TreeGroup>
+                                                    )}
+                                                </React.Fragment>
+                                            );
+                                        })
+                                    )}
+
+                                    <TreeRow
+                                        depth={0}
+                                        icon={<LibraryBig size={15} />}
+                                        label={t('sidebar.knowledge')}
+                                        title={t('sidebar.knowledge')}
+                                        meta={knowledgeMetaCount > 0 ? String(knowledgeMetaCount) : undefined}
+                                        expanded={effectiveKnowledgeExpanded}
+                                        onSelect={() => setKnowledgeExpanded((prev) => !prev)}
+                                        actions={effectiveKnowledgeExpanded ? (
+                                            <>
+                                                <TreeAction label={t('common.knowledgeNew')} onClick={handleNewKnowledgeFile}>
+                                                    <FilePen size={14} aria-hidden="true" />
+                                                </TreeAction>
+                                                <TreeAction label={t('common.knowledgeImport')} onClick={() => knowledgeImportInputRef.current?.click()}>
+                                                    <FileUp size={14} aria-hidden="true" />
+                                                </TreeAction>
+                                            </>
+                                        ) : undefined}
+                                    />
+                                    <input
+                                        ref={knowledgeImportInputRef}
+                                        type="file"
+                                        multiple
+                                        accept=".md,.markdown,.txt"
+                                        hidden
+                                        onChange={(event) => { void handleImportKnowledge(event); }}
+                                    />
+                                    {effectiveKnowledgeExpanded && (
+                                        <TreeGroup depth={0}>
+                                            {loadingKnowledge && knowledgeFiles.length === 0 ? (
+                                                <TreeNote depth={1} role="status">{t('common.loading')}</TreeNote>
+                                            ) : filteredKnowledgeTree.length === 0 ? (
+                                                <TreeNote depth={1}>{t('common.noKnowledgeFiles')}</TreeNote>
+                                            ) : filteredKnowledgeTree.map(renderKnowledgeNode)}
+                                        </TreeGroup>
+                                    )}
+                                </div>
+                            </section>
+
+                            <div className="mx-1 border-t border-border" />
+
+                            <section aria-label={t('sidebar.global')}>
+                                <div className="mb-1 px-2 text-[11px] font-medium text-muted-foreground">
+                                    {t('sidebar.global')}
+                                </div>
+                                <div className="space-y-0.5">
+                                    {SETTINGS_SECTIONS.map(({ id, icon: Icon }) => (
+                                        <TreeRow
+                                            key={id}
+                                            depth={0}
+                                            icon={<Icon size={15} />}
+                                            label={t(`settings.${id}`)}
+                                            title={t(`settings.${id}`)}
+                                            active={isSettingsView(id)}
+                                            onSelect={() => { onNavigate({ kind: 'settings', section: id }); onCloseMobile?.(); }}
+                                        />
+                                    ))}
+                                </div>
+                            </section>
+                        </div>
                     )}
+                </div>
+
+                <div className={cn('mt-auto flex shrink-0 border-t border-border', collapsed ? 'flex-col items-center gap-1 px-2 pt-2' : 'items-center justify-between px-3 pt-2.5')}>
                     <button
                         type="button"
-                        className="inline-flex size-8 flex-none cursor-pointer items-center justify-center rounded-lg border-0 bg-transparent p-0 text-muted-foreground transition-colors active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand pointer-fine:hover:bg-[var(--tree-row-hover)] pointer-fine:hover:text-foreground"
+                        className={UTILITY_ICON_BTN}
                         onClick={onTogglePinned}
                         aria-expanded={pinned}
                         aria-controls="workspace-sidebar"
                         title={pinned ? t('sidebar.close') : t('sidebar.open')}
                         aria-label={pinned ? t('sidebar.close') : t('sidebar.open')}
                     >
-                        <PanelLeft size={18} aria-hidden="true" />
+                        <PanelLeft size={16} aria-hidden="true" />
                     </button>
-                </div>
-                <div className={cn('scrollable-area min-h-0 flex-1 pt-3.5', collapsed ? 'px-2.5' : 'pr-2 pl-2.5')}>
-                    <div className={cn('flex flex-col', collapsed ? 'items-center gap-1.5' : 'gap-1')}>
-
-                        <button type="button" className={cn(NAV_ITEM, 'mb-2')} title={t('sidebar.newTask')} aria-label={t('sidebar.newTask')} onClick={() => {
-                            void createTask().then((created) => {
-                                if (!created) return;
-                                onNavigate(CHAT_VIEW);
-                                onCloseMobile?.();
-                                showToast(t('task.created'));
-                            });
-                        }}>
-                            <SquareCheck className="shrink-0" size={18} />
-                            <span className={NAV_TEXT}>{t('sidebar.newTask')}</span>
+                    <div className={cn('flex items-center gap-1', collapsed && 'flex-col')}>
+                        <button
+                            type="button"
+                            className={UTILITY_ICON_BTN}
+                            onClick={toggleLanguage}
+                            title={t('sidebar.langToggle')}
+                            aria-label={t('sidebar.langToggle')}
+                        >
+                            <Languages size={16} aria-hidden="true" />
                         </button>
-
-                        <SectionHeader
-                            icon={<ListChecks className="shrink-0" size={18} />}
-                            label={t('sidebar.currentTask')}
-                            expanded={tasksExpanded}
-                            active={activeView.kind === 'chat'}
-                            onToggle={() => toggleExclusiveSection('tasks')}
-                        />
-                        {!collapsed && tasksExpanded && (
-                            <div className={TREE}>
-                                {tasks.map((task) => {
-                                    const expanded = expandedTaskIds.has(task.id);
-                                    const editing = editingTaskId === task.id;
-                                    const taskSessions = sessions.filter((session) => session.taskId === task.id);
-
-                                    // Flatten single-session tasks into a single conversation row.
-                                    if (taskSessions.length === 1) {
-                                        const singleSession = taskSessions[0];
-                                        const flatLabel = singleSession.name || task.name;
-                                        return (
-                                            <TreeRow
-                                                key={task.id}
-                                                depth={0}
-                                                icon={<MessageSquare size={15} />}
-                                                label={flatLabel}
-                                                title={flatLabel}
-                                                active={activeView.kind === 'chat' && currentSession?.id === singleSession.id}
-                                                onSelect={() => {
-                                                    switchSession(singleSession.id);
-                                                    onNavigate(CHAT_VIEW);
-                                                    onCloseMobile?.();
-                                                }}
-                                                editor={editing ? (
-                                                    <input
-                                                        className="mr-[30px] h-6 min-w-0 flex-auto rounded-md border border-border bg-[var(--frame-surface)] px-1.5 text-[0.82rem] text-foreground outline-none focus:border-brand/45"
-                                                        value={editTaskName}
-                                                        onChange={(event) => setEditTaskName(event.target.value)}
-                                                        onKeyDown={(event) => {
-                                                            if (event.key === 'Enter') commitTaskName(task.id, singleSession.id);
-                                                            if (event.key === 'Escape') setEditingTaskId(null);
-                                                        }}
-                                                        onBlur={() => commitTaskName(task.id, singleSession.id)}
-                                                        autoFocus
-                                                        aria-label={flatLabel}
-                                                    />
-                                                ) : undefined}
-                                                actions={editing ? (
-                                                    <TreeAction label={t('common.save')} onClick={() => commitTaskName(task.id, singleSession.id)} preventBlur>
-                                                        <Check size={14} aria-hidden="true" />
-                                                    </TreeAction>
-                                                ) : (
-                                                    <>
-                                                        <TreeAction label={t('session.create')} onClick={() => {
-                                                            setExpandedTaskIds((prev) => new Set(prev).add(task.id));
-                                                            createSession(task.id);
-                                                            onNavigate(CHAT_VIEW);
-                                                            onCloseMobile?.();
-                                                        }}>
-                                                            <Plus size={14} aria-hidden="true" />
-                                                        </TreeAction>
-                                                        <TreeAction label={t('common.edit')} onClick={() => { setEditTaskName(flatLabel); setEditingTaskId(task.id); }}>
-                                                            <Edit3 size={14} aria-hidden="true" />
-                                                        </TreeAction>
-                                                        <TreeAction label={t('common.delete')} tone="danger" onClick={() => setPendingDelete({ kind: 'task', id: task.id, name: flatLabel })}>
-                                                            <Trash2 size={14} aria-hidden="true" />
-                                                        </TreeAction>
-                                                    </>
-                                                )}
-                                            />
-                                        );
-                                    }
-
-                                    return (
-                                        <React.Fragment key={task.id}>
-                                            <TreeRow
-                                                depth={0}
-                                                icon={<Folder size={15} />}
-                                                label={task.name}
-                                                title={task.name}
-                                                expanded={expanded}
-                                                active={activeView.kind === 'chat' && currentTask?.id === task.id && (!currentSession || !expanded)}
-                                                onSelect={() => {
-                                                    const switchingToDifferentTask = currentTask?.id !== task.id;
-                                                    switchTask(task.id);
-                                                    onNavigate(CHAT_VIEW);
-                                                    if (switchingToDifferentTask) {
-                                                        setExpandedTaskIds((prev) => new Set(prev).add(task.id));
-                                                    } else {
-                                                        toggleTask(task.id);
-                                                    }
-                                                }}
-                                                editor={editing ? (
-                                                    <input
-                                                        className="mr-[30px] h-6 min-w-0 flex-auto rounded-md border border-border bg-[var(--frame-surface)] px-1.5 text-[0.82rem] text-foreground outline-none focus:border-brand/45"
-                                                        value={editTaskName}
-                                                        onChange={(event) => setEditTaskName(event.target.value)}
-                                                        onKeyDown={(event) => {
-                                                            if (event.key === 'Enter') commitTaskName(task.id);
-                                                            if (event.key === 'Escape') setEditingTaskId(null);
-                                                        }}
-                                                        onBlur={() => commitTaskName(task.id)}
-                                                        autoFocus
-                                                        aria-label={task.name}
-                                                    />
-                                                ) : undefined}
-                                                actions={editing ? (
-                                                    <TreeAction label={t('common.save')} onClick={() => commitTaskName(task.id)} preventBlur>
-                                                        <Check size={14} aria-hidden="true" />
-                                                    </TreeAction>
-                                                ) : (
-                                                    <>
-                                                        <TreeAction label={t('session.create')} onClick={() => {
-                                                            setExpandedTaskIds((prev) => new Set(prev).add(task.id));
-                                                            createSession(task.id);
-                                                            onNavigate(CHAT_VIEW);
-                                                            onCloseMobile?.();
-                                                        }}>
-                                                            <Plus size={14} aria-hidden="true" />
-                                                        </TreeAction>
-                                                        <TreeAction label={t('common.edit')} onClick={() => { setEditTaskName(task.name); setEditingTaskId(task.id); }}>
-                                                            <Edit3 size={14} aria-hidden="true" />
-                                                        </TreeAction>
-                                                        <TreeAction label={t('common.delete')} tone="danger" onClick={() => setPendingDelete({ kind: 'task', id: task.id, name: task.name })}>
-                                                            <Trash2 size={14} aria-hidden="true" />
-                                                        </TreeAction>
-                                                    </>
-                                                )}
-                                            />
-                                            {expanded && (
-                                                <TreeGroup depth={0}>
-                                                    {taskSessions.length === 0 && <TreeNote depth={1}>{t('session.empty')}</TreeNote>}
-                                                    {taskSessions.map((session) => {
-                                                        const editingSess = editingSessionId === session.id;
-                                                        return (
-                                                            <TreeRow
-                                                                key={session.id}
-                                                                depth={1}
-                                                                icon={<MessageSquare size={15} />}
-                                                                label={session.name}
-                                                                title={session.name}
-                                                                active={activeView.kind === 'chat' && currentSession?.id === session.id}
-                                                                onSelect={() => {
-                                                                    switchSession(session.id);
-                                                                    onNavigate(CHAT_VIEW);
-                                                                    onCloseMobile?.();
-                                                                }}
-                                                                editor={editingSess ? (
-                                                                    <input
-                                                                        className="mr-[30px] h-6 min-w-0 flex-auto rounded-md border border-border bg-[var(--frame-surface)] px-1.5 text-[0.82rem] text-foreground outline-none focus:border-brand/45"
-                                                                        value={editSessionName}
-                                                                        onChange={(event) => setEditSessionName(event.target.value)}
-                                                                        onKeyDown={(event) => {
-                                                                            if (event.key === 'Enter') commitSessionName(session.id);
-                                                                            if (event.key === 'Escape') setEditingSessionId(null);
-                                                                        }}
-                                                                        onBlur={() => commitSessionName(session.id)}
-                                                                        autoFocus
-                                                                        aria-label={session.name}
-                                                                    />
-                                                                ) : undefined}
-                                                                actions={editingSess ? (
-                                                                    <TreeAction label={t('common.save')} onClick={() => commitSessionName(session.id)} preventBlur>
-                                                                        <Check size={14} aria-hidden="true" />
-                                                                    </TreeAction>
-                                                                ) : (
-                                                                    <>
-                                                                        <TreeAction label={t('session.rename')} onClick={() => { setEditSessionName(session.name); setEditingSessionId(session.id); }}>
-                                                                            <Edit3 size={14} aria-hidden="true" />
-                                                                        </TreeAction>
-                                                                        <TreeAction label={t('common.delete')} tone="danger" onClick={() => setPendingDelete({ kind: 'session', id: session.id, name: session.name })}>
-                                                                            <Trash2 size={14} aria-hidden="true" />
-                                                                        </TreeAction>
-                                                                    </>
-                                                                )}
-                                                            />
-                                                        );
-                                                    })}
-                                                </TreeGroup>
-                                            )}
-                                        </React.Fragment>
-                                    );
-                                })}
-                            </div>
-                        )}
-
-                        <SectionHeader
-                            icon={<LibraryBig className="shrink-0" size={18} />}
-                            label={t('sidebar.knowledge')}
-                            expanded={knowledgeExpanded}
-                            onToggle={() => toggleExclusiveSection('knowledge')}
-                            actions={!collapsed && (
-                                <>
-                                    <TreeAction label={t('common.knowledgeNew')} onClick={handleNewKnowledgeFile}>
-                                        <FilePen size={15} aria-hidden="true" />
-                                    </TreeAction>
-                                    <TreeAction label={t('common.knowledgeImport')} onClick={() => knowledgeImportInputRef.current?.click()}>
-                                        <FileUp size={15} aria-hidden="true" />
-                                    </TreeAction>
-                                </>
-                            )}
-                        />
-                        <input
-                            ref={knowledgeImportInputRef}
-                            type="file"
-                            multiple
-                            accept=".md,.markdown,.txt"
-                            hidden
-                            onChange={(event) => { void handleImportKnowledge(event); }}
-                        />
-                        {!collapsed && knowledgeExpanded && (
-                            <div className={TREE}>
-                                {loadingKnowledge && knowledgeFiles.length === 0 ? (
-                                    <TreeNote depth={0} role="status">{t('common.loading')}</TreeNote>
-                                ) : knowledgeFileTree.length === 0 ? (
-                                    <TreeNote depth={0}>{t('common.noKnowledgeFiles')}</TreeNote>
-                                ) : knowledgeFileTree.map(renderKnowledgeNode)}
-                            </div>
-                        )}
+                        <button
+                            type="button"
+                            className={UTILITY_ICON_BTN}
+                            onClick={() => showToast(profileLabel)}
+                            title={profileLabel}
+                            aria-label={profileLabel}
+                        >
+                            <User size={16} aria-hidden="true" />
+                        </button>
+                        <button
+                            type="button"
+                            className={UTILITY_ICON_BTN}
+                            onClick={() => void logout()}
+                            title={t('sidebar.logout')}
+                            aria-label={t('sidebar.logout')}
+                        >
+                            <LogOut size={16} aria-hidden="true" />
+                        </button>
                     </div>
-                </div>
-
-                <div className={cn('mt-auto flex shrink-0 flex-col gap-1.5 pt-[22px]', collapsed ? 'items-center px-2.5' : 'pr-2 pl-2.5')}>
-                    <div className={cn(NAV_ITEM, FOOTER_ITEM, 'cursor-default')} title={user?.username || displayName}>
-                        <User className="shrink-0" size={18} />
-                        <span className={NAV_TEXT}>{displayName}</span>
-                    </div>
-                    <button type="button" className={cn(NAV_ITEM, FOOTER_ITEM)} onClick={toggleLanguage} title={t('sidebar.langToggle')} aria-label={t('sidebar.langToggle')}>
-                        <Languages className="shrink-0" size={18} aria-hidden="true" />
-                        <span className={NAV_TEXT}>{t('sidebar.language')}</span>
-                    </button>
-                    <button
-                        type="button"
-                        className={cn(NAV_ITEM, FOOTER_ITEM, activeView.kind === 'settings' && NAV_EXPANDED)}
-                        onClick={toggleSettings}
-                        aria-expanded={settingsExpanded}
-                        title={t('sidebar.settings')}
-                        aria-label={t('sidebar.settings')}
-                    >
-                        <Settings className="shrink-0" size={18} />
-                        <span className={NAV_TEXT}>{t('sidebar.settings')}</span>
-                    </button>
-                    {!collapsed && settingsExpanded && (
-                        <div className={cn(TREE, 'mb-0.5')}>
-                            {SETTINGS_SECTIONS.map(({ id, icon: Icon }) => (
-                                <TreeRow
-                                    key={id}
-                                    depth={0}
-                                    icon={<Icon size={15} />}
-                                    label={t(`settings.${id}`)}
-                                    title={t(`settings.${id}`)}
-                                    active={isSettingsView(id)}
-                                    onSelect={() => { onNavigate({ kind: 'settings', section: id }); onCloseMobile?.(); }}
-                                />
-                            ))}
-                        </div>
-                    )}
-                    <button type="button" className={cn(NAV_ITEM, FOOTER_ITEM)} onClick={() => void logout()} title={t('sidebar.logout')} aria-label={t('sidebar.logout')}>
-                        <LogOut className="shrink-0" size={18} />
-                        <span className={NAV_TEXT}>{t('sidebar.logout')}</span>
-                    </button>
                 </div>
 
             </nav>
