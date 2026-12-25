@@ -49,7 +49,7 @@ export default function KitPage() {
     const [traceOpen, setTraceOpen] = useState(true);
     return (
         <TooltipProvider>
-            <main className="mx-auto flex min-h-dvh max-w-4xl flex-col gap-8 bg-background p-8 text-foreground">
+            <main className="mx-auto flex h-dvh max-w-4xl flex-col gap-8 overflow-y-auto bg-background p-8 text-foreground">
                 <header className="flex items-center justify-between">
                     <h1 className="text-xl font-semibold">yourdb UI kit</h1>
                     <Badge variant="outline">dev only</Badge>
