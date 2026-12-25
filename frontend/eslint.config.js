@@ -5,38 +5,59 @@ import reactRefresh from 'eslint-plugin-react-refresh'
 import tseslint from 'typescript-eslint'
 import { defineConfig, globalIgnores } from 'eslint/config'
 
-const RGBA_CALL_RE = /(?:^|[^a-zA-Z0-9-])rgba\s*\(/i
+const RGBA_CALL_RE = /rgba\s*\(/gi
+const WHITE_BLACK_UTILITY_RE = /\b(?:bg|text|border|fill|stroke|ring|from|to|via|divide|outline|shadow|decoration|accent|placeholder)-(?:white|black)(?:\/[\w.[\]%]+)?\b/
+const ARBITRARY_Z_INDEX_RE = /\bz-\[[^\]]+\]/
+
+function createStringPatternRule(pattern, messageId, message) {
+  return {
+    meta: {
+      type: 'problem',
+      schema: [],
+      messages: {
+        [messageId]: message,
+      },
+    },
+    create(context) {
+      function checkText(node, text) {
+        pattern.lastIndex = 0
+        if (pattern.test(text)) {
+          context.report({ node, messageId })
+        }
+      }
+
+      return {
+        Literal(node) {
+          if (typeof node.value === 'string') {
+            checkText(node, node.value)
+          }
+        },
+        TemplateLiteral(node) {
+          const text = node.quasis.map((q) => q.value.raw).join('__EXPR__')
+          checkText(node, text)
+        },
+      }
+    },
+  }
+}
 
 const designPlugin = {
   rules: {
-    'no-raw-rgba': {
-      meta: {
-        type: 'problem',
-        schema: [],
-        messages: {
-          rawRgba: 'Use a theme token (var(--shadow-…), var(--overlay), …) instead of raw rgba() or ad-hoc shadow-[...rgba(...)]. See DESIGN.md.',
-        },
-      },
-      create(context) {
-        function checkText(node, text) {
-          if (RGBA_CALL_RE.test(text)) {
-            context.report({ node, messageId: 'rawRgba' })
-          }
-        }
-
-        return {
-          Literal(node) {
-            if (typeof node.value === 'string') {
-              checkText(node, node.value)
-            }
-          },
-          TemplateLiteral(node) {
-            const text = node.quasis.map((q) => q.value.raw).join('__EXPR__')
-            checkText(node, text)
-          },
-        }
-      },
-    },
+    'no-raw-rgba': createStringPatternRule(
+      RGBA_CALL_RE,
+      'rawRgba',
+      'Use a theme color or elevation token (shadow-card, shadow-modal, bg-overlay, …) instead of a raw rgba() value. See DESIGN.md.',
+    ),
+    'no-hardcoded-white-black': createStringPatternRule(
+      WHITE_BLACK_UTILITY_RE,
+      'hardcodedWhiteBlack',
+      'Use a semantic surface, foreground, or overlay token (bg-background, text-primary-foreground, bg-overlay, …) instead of hardcoded white/black utilities. See DESIGN.md.',
+    ),
+    'no-arbitrary-z-index': createStringPatternRule(
+      ARBITRARY_Z_INDEX_RE,
+      'arbitraryZIndex',
+      'Use a coordinated z-index layer utility (z-raised, z-sticky, z-drawer, z-popover, z-modal, z-preview, z-drag-overlay, z-skip) instead of arbitrary z-[…] values. See DESIGN.md.',
+    ),
   },
 }
 
@@ -82,6 +103,8 @@ export default defineConfig([
     },
     rules: {
       'design/no-raw-rgba': 'error',
+      'design/no-hardcoded-white-black': 'error',
+      'design/no-arbitrary-z-index': 'error',
       'no-restricted-syntax': ['error',
         ...(dictionary ? [] : CJK_SELECTORS),
         {
@@ -99,14 +122,6 @@ export default defineConfig([
         {
           selector: 'TemplateElement[value.raw=/\\brounded(?:-[trblse]{1,2})?-(?:(?:2xl|3xl|4xl)\\b|\\[\\d+(?:\\.\\d+)?px\\])/]',
           message: 'Use a documented radius scale utility (rounded-sm through rounded-xl, rounded-full, or var(--bubble-radius)). See DESIGN.md.',
-        },
-        {
-          selector: 'Literal[value=/\\b(?:bg-white|text-black)(?:\\/(?:\\d+|\\[[^\\]]+\\]))?(?!-)/]',
-          message: 'Use a theme token (bg-background, bg-card, text-foreground, …) instead of raw bg-white or text-black. See DESIGN.md.',
-        },
-        {
-          selector: 'TemplateElement[value.raw=/\\b(?:bg-white|text-black)(?:\\/(?:\\d+|\\[[^\\]]+\\]))?(?!-)/]',
-          message: 'Use a theme token (bg-background, bg-card, text-foreground, …) instead of raw bg-white or text-black. See DESIGN.md.',
         },
         {
           selector: 'Literal[value=/\\b(?:bg|text|border(?:-[trblxyse])?|ring|outline|divide|fill|stroke|from|via|to|accent|caret|decoration|placeholder|shadow)-(?:gray|slate)-\\d+(?:\\/\\d+)?\\b/]',

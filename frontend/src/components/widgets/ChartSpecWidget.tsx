@@ -226,9 +226,9 @@ const ChartSpecWidget: React.FC<{ widget: ChartSpecWidgetData }> = ({ widget }) 
                 <AlertTriangle className="size-4 shrink-0" aria-hidden="true" />
                 <AlertTitle>{t('widgets.chartRenderError')}</AlertTitle>
                 <AlertDescription className="mt-1 space-y-2.5 text-body">
-                    <p className="m-0 text-[13px] leading-relaxed">{t('widgets.chartRenderErrorHint')}</p>
+                    <p className="m-0 text-ui-xs leading-relaxed">{t('widgets.chartRenderErrorHint')}</p>
                     <p
-                        className="m-0 rounded-md bg-muted/60 px-2.5 py-1.5 font-mono text-[12px] break-words text-destructive"
+                        className="m-0 rounded-md bg-muted/60 px-2.5 py-1.5 font-mono text-xs break-words text-destructive"
                         aria-label={t('errorBoundary.details')}
                     >
                         {unexpectedError}
@@ -247,7 +247,7 @@ const ChartSpecWidget: React.FC<{ widget: ChartSpecWidgetData }> = ({ widget }) 
     if (!compiled.ok) {
         const errors = 'errors' in compiled ? compiled.errors : [];
         return (
-            <div role="alert" className="text-[13px] text-destructive">
+            <div role="alert" className="text-ui-xs text-destructive">
                 {errors.map((error, index) => <div key={index}>[{error.code}] {error.message}</div>)}
             </div>
         );
@@ -331,39 +331,45 @@ const ChartSpecWidget: React.FC<{ widget: ChartSpecWidgetData }> = ({ widget }) 
     return (
         <div>
             <div className="mb-1 flex flex-wrap items-center justify-end gap-1.5">
-                <button
+                <Button
                     type="button"
+                    variant="unstyled"
+                    size="none"
                     onClick={() => setShowDataTable((prev) => !prev)}
-                    className={`inline-flex cursor-pointer items-center gap-1 rounded-md border px-2 py-1 text-[11.5px] font-medium transition-colors hover:border-border-strong hover:bg-background hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand motion-reduce:transition-none ${showDataTable ? 'border-border-strong bg-background text-foreground' : 'border-border bg-paper text-body'}`}
+                    className={`inline-flex cursor-pointer items-center gap-1 rounded-md border px-2 py-1 text-caption font-medium transition-colors hover:border-border-strong hover:bg-background hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand motion-reduce:transition-none ${showDataTable ? 'border-border-strong bg-background text-foreground' : 'border-border bg-paper text-body'}`}
                     aria-expanded={showDataTable}
                     aria-controls={dataTableId}
                     title={dataTableToggleLabel}
                 >
                     <Table2 className="size-3" aria-hidden="true" />
                     <span>{dataTableToggleLabel}</span>
-                </button>
+                </Button>
                 {preview && (
-                    <button
+                    <Button
                         type="button"
+                        variant="unstyled"
+                        size="none"
                         onClick={handlePreviewImage}
-                        className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-border bg-paper px-2 py-1 text-[11.5px] font-medium text-body transition-colors hover:border-border-strong hover:bg-background hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand motion-reduce:transition-none"
+                        className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-border bg-paper px-2 py-1 text-caption font-medium text-body transition-colors hover:border-border-strong hover:bg-background hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand motion-reduce:transition-none"
                         aria-label={t('widgets.fullscreen')}
                         title={t('widgets.fullscreen')}
                     >
                         <Maximize2 className="size-3" aria-hidden="true" />
                         <span>{t('widgets.fullscreen')}</span>
-                    </button>
+                    </Button>
                 )}
-                <button
+                <Button
                     type="button"
+                    variant="unstyled"
+                    size="none"
                     onClick={handleDownloadImage}
-                    className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-border bg-paper px-2 py-1 text-[11.5px] font-medium text-body transition-colors hover:border-border-strong hover:bg-background hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand motion-reduce:transition-none"
+                    className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-border bg-paper px-2 py-1 text-caption font-medium text-body transition-colors hover:border-border-strong hover:bg-background hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand motion-reduce:transition-none"
                     aria-label={t('widgets.downloadImage')}
                     title={t('widgets.downloadImage')}
                 >
                     <Download className="size-3" aria-hidden="true" />
                     <span>{t('widgets.downloadImage')}</span>
-                </button>
+                </Button>
             </div>
             <div
                 ref={containerRef}
@@ -380,9 +386,9 @@ const ChartSpecWidget: React.FC<{ widget: ChartSpecWidgetData }> = ({ widget }) 
                     <div className="max-h-80 overflow-y-auto rounded-[inherit]">
                         <Table
                             containerLabel={tableRegionLabel}
-                            className="text-[12.5px]"
+                            className="text-xs"
                         >
-                            <TableCaption className="my-2 px-3 text-left text-[11.5px]">
+                            <TableCaption className="my-2 px-3 text-left text-caption">
                                 {tableCaption}
                             </TableCaption>
                             <TableHeader>
@@ -391,7 +397,7 @@ const ChartSpecWidget: React.FC<{ widget: ChartSpecWidgetData }> = ({ widget }) 
                                         <TableHead
                                             key={`${column}-${colIndex}`}
                                             scope="col"
-                                            className="h-8 bg-muted/40 px-2.5 text-[11.5px] font-semibold text-foreground"
+                                            className="h-8 bg-muted/40 px-2.5 text-caption font-semibold text-foreground"
                                         >
                                             {column}
                                         </TableHead>
@@ -431,15 +437,17 @@ const ChartSpecWidget: React.FC<{ widget: ChartSpecWidgetData }> = ({ widget }) 
                     </div>
                     {hasOverflowRows && (
                         <div className="flex items-center justify-end border-t border-border px-2.5 py-1.5">
-                            <button
+                            <Button
                                 type="button"
+                                variant="unstyled"
+                                size="none"
                                 onClick={() => setShowAllTableRows((prev) => !prev)}
-                                className="inline-flex cursor-pointer items-center rounded-md border border-border bg-paper px-2 py-1 text-[11.5px] font-medium text-body transition-colors hover:border-border-strong hover:bg-background hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand motion-reduce:transition-none"
+                                className="inline-flex cursor-pointer items-center rounded-md border border-border bg-paper px-2 py-1 text-caption font-medium text-body transition-colors hover:border-border-strong hover:bg-background hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand motion-reduce:transition-none"
                             >
                                 {showAllTableRows
                                     ? formatTemplate(t('widgets.chartDataTableCollapseRows'), { count: String(INITIAL_DATA_TABLE_ROWS) })
                                     : formatTemplate(t('widgets.expandRows'), { count: String(totalRows) })}
-                            </button>
+                            </Button>
                         </div>
                     )}
                 </div>

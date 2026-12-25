@@ -139,19 +139,19 @@ const WorkbenchDemo: React.FC = () => {
     ];
 
     return (
-        <figure className="m-0 rounded-xl bg-[var(--frame-backdrop)] p-1.5 shadow-[var(--shadow-hero-frame)] sm:p-2.5">
+        <figure className="m-0 rounded-xl bg-[var(--frame-backdrop)] p-1.5 shadow-showcase sm:p-2.5">
             <figcaption className="sr-only">{t('landing.hero.demoLabel')}</figcaption>
             <div className="grid overflow-hidden rounded-xl bg-background ring-1 ring-foreground/5 md:grid-cols-[184px_minmax(0,1fr)]" aria-hidden="true" inert>
                 <aside className="hidden flex-col gap-1 border-r border-border bg-paper px-3 py-4 md:flex">
-                    <span className="mb-4 px-2 text-[1.35rem] leading-none text-foreground"><BrandWordmark /></span>
+                    <span className="mb-4 px-2 text-xl leading-none text-foreground"><BrandWordmark /></span>
                     {rail.map(({ label, icon: Icon, active }) => (
-                        <span key={label} className={cn('flex items-center gap-2.5 rounded-md px-2 py-2 text-[0.85rem]', active ? 'font-semibold text-brand' : 'text-body')}>
+                        <span key={label} className={cn('flex items-center gap-2.5 rounded-md px-2 py-2 text-ui-sm', active ? 'font-semibold text-brand' : 'text-body')}>
                             <Icon size={16} />{label}
                         </span>
                     ))}
                 </aside>
                 <div className="flex min-w-0 flex-col">
-                    <div className="flex h-12 items-center gap-2 border-b border-border px-4 text-[0.8rem] text-muted-foreground sm:px-5">
+                    <div className="flex h-12 items-center gap-2 border-b border-border px-4 text-ui-xs text-muted-foreground sm:px-5">
                         {demo.crumbs.map((crumb, index) => (
                             <React.Fragment key={crumb}>
                                 {index > 0 && <span className="text-faint">/</span>}
@@ -161,7 +161,7 @@ const WorkbenchDemo: React.FC = () => {
                     </div>
 
                     <div className="mx-auto flex w-full max-w-[760px] min-h-[540px] flex-col gap-4 px-4 py-6 text-left sm:px-6">
-                        <div className={cn('ml-auto max-w-[85%] rounded-[var(--bubble-radius)] bg-[var(--bubble-bg)] px-4 py-3 text-[0.95rem] leading-[1.6] text-foreground', RISE)}>
+                        <div className={cn('ml-auto max-w-[85%] rounded-[var(--bubble-radius)] bg-[var(--bubble-bg)] px-4 py-3 text-ui-md leading-[1.6] text-foreground', RISE)}>
                             {demo.ask}
                         </div>
 
@@ -176,7 +176,7 @@ const WorkbenchDemo: React.FC = () => {
                                             {stage >= 2 && <TraceDescription>{demo.took}</TraceDescription>}
                                         </TraceLine>
                                     </Trace>
-                                    {stage >= 2 && <p className={cn('text-[0.95rem] leading-[1.75] text-foreground', RISE)}>{demo.answer}</p>}
+                                    {stage >= 2 && <p className={cn('text-ui-md leading-[1.75] text-foreground', RISE)}>{demo.answer}</p>}
                                     {stage >= 3 && <div className={RISE}><WidgetRenderer widget={metrics} /></div>}
                                     {stage >= 4 && (
                                         <div className={RISE}>
@@ -189,7 +189,7 @@ const WorkbenchDemo: React.FC = () => {
                         )}
                     </div>
 
-                    <div className="mx-3 mb-3 flex items-center gap-3 rounded-xl border border-border px-4 py-3 text-[0.85rem] text-muted-foreground sm:mx-5 sm:mb-5">
+                    <div className="mx-3 mb-3 flex items-center gap-3 rounded-xl border border-border px-4 py-3 text-ui-sm text-muted-foreground sm:mx-5 sm:mb-5">
                         <Paperclip size={16} />
                         <span className="flex-1 truncate">{t('chat.placeholder')}</span>
                         <span className="grid size-8 place-items-center rounded-lg bg-muted text-faint"><Send size={15} /></span>
@@ -210,10 +210,10 @@ const SectionHead: React.FC<{ id: SectionId; dark?: boolean; children?: React.Re
                 <span className={dark ? 'text-brand-bright' : 'text-brand'}>0{index + 1}</span>
                 <span className={dark ? 'text-ink-panel-muted' : 'text-faint'}>-- <span lang={language === 'zh' ? 'en' : undefined}>{SECTIONS[index].keyword}</span> · {t(`landing.${id}.kicker`)}</span>
             </p>
-            <h2 className={cn('mt-4 text-[clamp(1.9rem,3.6vw,2.75rem)] leading-[1.15] font-[650] tracking-[-0.02em] [font-feature-settings:"halt"]', dark ? 'text-white' : 'text-foreground')}>
+            <h2 className={cn('mt-4 text-display-lg leading-[1.15] font-[650] tracking-[-0.02em] [font-feature-settings:"halt"]', dark ? 'text-ink-panel-foreground' : 'text-foreground')}>
                 {children ?? t(`landing.${id}.title`)}
             </h2>
-            <p className={cn('mt-4 text-[1.05rem] leading-relaxed', dark ? 'text-ink-panel-muted' : 'text-body')}>{t(`landing.${id}.desc`)}</p>
+            <p className={cn('mt-4 text-ui-lg leading-relaxed', dark ? 'text-ink-panel-muted' : 'text-body')}>{t(`landing.${id}.desc`)}</p>
         </div>
     );
 };
@@ -235,7 +235,7 @@ const Capabilities: React.FC = () => {
             <SectionHead id="what" />
             <div className="mt-12 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                 {CAPABILITIES.map(({ key, icon: Icon }) => (
-                    <article key={key} className="flex flex-col gap-3 rounded-xl border border-border bg-background p-5 transition-[border-color,box-shadow] hover:border-border-strong hover:shadow-[var(--shadow-card-hover)]">
+                    <article key={key} className="flex flex-col gap-3 rounded-xl border border-border bg-background p-5 transition-[border-color,box-shadow] hover:border-border-strong hover:shadow-card-hover">
                         <span className="grid size-9 place-items-center rounded-lg bg-brand-soft text-brand"><Icon size={18} /></span>
                         <h3 className="mt-1 text-lg font-semibold text-foreground">{t(`landing.cap.${key}.title`)}</h3>
                         <p className="text-sm leading-relaxed text-body">{t(`landing.cap.${key}.desc`)}</p>
@@ -270,8 +270,8 @@ const Personas: React.FC = () => {
                         {PERSONAS.map((key) => (
                             <TableRow key={key} className="hover:bg-transparent">
                                 <TableHead scope="row" className="h-auto px-5 py-5 align-top text-base font-semibold whitespace-normal text-foreground">{t(`landing.who.${key}.name`)}</TableHead>
-                                <TableCell className="px-5 py-5 align-top text-[0.95rem] leading-relaxed whitespace-normal text-faint line-through decoration-border-strong">{t(`landing.who.${key}.pain`)}</TableCell>
-                                <TableCell className="px-5 py-5 align-top text-[0.95rem] leading-relaxed font-medium whitespace-normal text-foreground">{t(`landing.who.${key}.fix`)}</TableCell>
+                                <TableCell className="px-5 py-5 align-top text-ui-md leading-relaxed whitespace-normal text-faint line-through decoration-border-strong">{t(`landing.who.${key}.pain`)}</TableCell>
+                                <TableCell className="px-5 py-5 align-top text-ui-md leading-relaxed font-medium whitespace-normal text-foreground">{t(`landing.who.${key}.fix`)}</TableCell>
                             </TableRow>
                         ))}
                     </TableBody>
@@ -287,28 +287,28 @@ const Phone: React.FC = () => {
     const { t } = useLanguage();
     return (
         // eslint-disable-next-line no-restricted-syntax -- Decorative phone bezel frame (out of scope per DESIGN.md)
-        <div className="mx-auto w-[300px] max-w-full flex-none rounded-[40px] border border-white/15 bg-background/5 p-2.5" role="img" aria-label={t('landing.phone.label')}>
+        <div className="mx-auto w-[300px] max-w-full flex-none rounded-[40px] border border-ink-panel-foreground/15 bg-ink-panel-foreground/5 p-2.5" role="img" aria-label={t('landing.phone.label')}>
             {/* eslint-disable-next-line no-restricted-syntax -- Decorative phone bezel frame (out of scope per DESIGN.md) */}
             <div className="flex min-h-[560px] flex-col overflow-hidden rounded-[32px] bg-background text-foreground" aria-hidden="true">
                 <div className="flex items-center gap-2 border-b border-border px-[18px] pt-5 pb-3.5">
                     <BrandMark className="h-5" />
                     <BrandWordmark className="h-3" />
-                    <small className="ml-auto flex items-center gap-1.5 text-[11px] text-muted-foreground">
+                    <small className="ml-auto flex items-center gap-1.5 text-caption text-muted-foreground">
                         <span className="size-1.5 rounded-full bg-success" />{t('landing.phone.status')}
                     </small>
                 </div>
-                <div className="flex flex-1 flex-col gap-2.5 px-3.5 py-4 text-[13px] leading-relaxed">
+                <div className="flex flex-1 flex-col gap-2.5 px-3.5 py-4 text-ui-xs leading-relaxed">
                     <p className="max-w-[80%] self-end rounded-[var(--bubble-radius)] bg-[var(--bubble-bg)] px-3 py-2">{t('landing.phone.q1')}</p>
                     <p className="max-w-[90%]">{t('landing.phone.a1')}</p>
                     <div className="rounded-lg border border-border p-3">
-                        <small className="mb-2 block text-[11px] text-muted-foreground">{t('landing.phone.chartTitle')}</small>
+                        <small className="mb-2 block text-caption text-muted-foreground">{t('landing.phone.chartTitle')}</small>
                         <span className="flex h-14 items-end gap-1">
                             {PHONE_BARS.map((height, index) => (
                                 <i key={height} className={cn('flex-1 rounded-t-sm', index === PHONE_BARS.length - 1 ? 'bg-chart-1' : 'bg-border-strong')} style={{ height: `${height}%` }} />
                             ))}
                         </span>
                     </div>
-                    <p className="flex items-center gap-2 self-start rounded-lg border border-border bg-paper px-3 py-2 font-mono text-[11px] text-body">
+                    <p className="flex items-center gap-2 self-start rounded-lg border border-border bg-paper px-3 py-2 font-mono text-caption text-body">
                         <FileCode size={14} className="text-brand" />east_weekly_sales.html
                     </p>
                     <p className="max-w-[80%] self-end rounded-[var(--bubble-radius)] bg-[var(--bubble-bg)] px-3 py-2">{t('landing.phone.q2')}</p>
@@ -329,14 +329,14 @@ const Devices: React.FC = () => {
                     <SectionHead id="where" dark />
                     <ul className="mt-8 flex flex-wrap gap-2">
                         {DEVICES.map(({ key, icon: Icon }) => (
-                            <li key={key} className="flex items-center gap-2 rounded-full border border-white/15 bg-background/5 px-3.5 py-1.5 text-sm text-white">
+                            <li key={key} className="flex items-center gap-2 rounded-full border border-ink-panel-foreground/15 bg-ink-panel-foreground/5 px-3.5 py-1.5 text-sm text-ink-panel-foreground">
                                 <Icon size={15} className="text-brand-bright" />{t(`landing.where.${key}`)}
                             </li>
                         ))}
                     </ul>
-                    <ul className="mt-8 grid gap-3 border-t border-white/10 pt-6">
+                    <ul className="mt-8 grid gap-3 border-t border-ink-panel-foreground/10 pt-6">
                         {WHERE_POINTS.map((key) => (
-                            <li key={key} className="flex gap-3 text-[0.95rem] leading-relaxed">
+                            <li key={key} className="flex gap-3 text-ui-md leading-relaxed">
                                 <Check size={17} className="mt-[3px] flex-none text-brand-bright" aria-hidden="true" />{t(`landing.where.point.${key}`)}
                             </li>
                         ))}
@@ -355,7 +355,7 @@ const GUARD_LINES = [
 ];
 
 const DEMO_ROW = 'flex items-baseline justify-between gap-3 border-b border-border px-3 py-2.5 last:border-b-0';
-const TAG = 'flex-none rounded-full px-2 py-0.5 font-sans text-[11px] font-medium whitespace-nowrap';
+const TAG = 'flex-none rounded-full px-2 py-0.5 font-sans text-caption font-medium whitespace-nowrap';
 
 /** Each promise ends in a small console showing its mechanism at work. */
 const PromiseDemo: React.FC<{ promise: string }> = ({ promise }) => {
@@ -419,7 +419,7 @@ const Promises: React.FC = () => {
                         <p className="mt-3 text-sm leading-relaxed text-body">{t(`landing.why.${key}.desc`)}</p>
                         <ul className="mt-5 grid content-start gap-2.5">
                             {PROMISE_POINTS[key].map((point) => (
-                                <li key={point} className="flex items-center gap-2.5 text-[0.95rem] font-medium text-foreground">
+                                <li key={point} className="flex items-center gap-2.5 text-ui-md font-medium text-foreground">
                                     <CircleCheck size={16} className="flex-none text-brand" aria-hidden="true" />{t(`landing.${point}`)}
                                 </li>
                             ))}
@@ -472,7 +472,7 @@ const DownloadDialog: React.FC<{ open: boolean; onOpenChange: (open: boolean) =>
                     <Button variant="ghost" size="icon-sm" aria-label={t('landing.download.close')} onClick={() => onOpenChange(false)}><X /></Button>
                 </div>
                 <DialogTitle className="mt-3 text-2xl leading-tight font-[650] text-foreground">{t('landing.download.title')}</DialogTitle>
-                <DialogDescription className="mt-2 text-[0.95rem] leading-relaxed text-body">{t('landing.download.desc')}</DialogDescription>
+                <DialogDescription className="mt-2 text-ui-md leading-relaxed text-body">{t('landing.download.desc')}</DialogDescription>
                 <ul className="mt-6 grid border-t border-border">
                     <li className="flex items-center justify-between gap-4 border-b border-border py-4">
                         <div className="grid gap-1">
@@ -510,7 +510,7 @@ const LandingPage: React.FC = () => {
         <div className="h-dvh overflow-x-hidden overflow-y-auto scroll-smooth bg-background text-foreground motion-reduce:scroll-auto">
             <SkipLink href="#landing-content" className="not-focus-visible:shadow-none">{t('accessibility.skipToContent')}</SkipLink>
 
-            <header className="sticky top-0 z-40 border-b border-border bg-background/85 backdrop-blur-md">
+            <header className="sticky top-0 z-sticky border-b border-border bg-background/85 backdrop-blur-md">
                 <div className={cn(WRAP, 'flex h-16 items-center justify-between gap-4')}>
                     <a className="flex items-center gap-2 text-foreground" href="#landing-content" aria-label="yourdb">
                         <BrandMark className="h-6" />
@@ -536,13 +536,13 @@ const LandingPage: React.FC = () => {
                 <section className="relative">
                     <div className={cn(WRAP, 'pt-16 pb-20 text-center md:pt-24 md:pb-28')}>
                         <p className="font-mono text-xs text-faint">-- {t('landing.hero.subtitle')}</p>
-                        <h1 lang={englishPartLang} className="mx-auto mt-5 max-w-[16ch] text-[clamp(2.4rem,6vw,4.5rem)] leading-[1.05] font-bold tracking-[-0.04em] text-foreground">
+                        <h1 lang={englishPartLang} className="mx-auto mt-5 max-w-[16ch] text-display-hero leading-[1.05] font-bold tracking-[-0.04em] text-foreground">
                             Anytime, anywhere, it&apos;s <span className="text-brand">yourdb</span>.
                         </h1>
-                        <p className="mx-auto mt-6 max-w-[640px] text-[1.1rem] leading-relaxed text-balance text-body">{t('landing.hero.lead')}</p>
+                        <p className="mx-auto mt-6 max-w-[640px] text-lg leading-relaxed text-balance text-body">{t('landing.hero.lead')}</p>
                         <div className="mt-9 flex flex-wrap justify-center gap-3">
-                            {getStarted('h-11 gap-2 px-5 text-[0.95rem]', <>{t('landing.hero.primary')}<ArrowRight /></>)}
-                            <a href="#what" className={cn(buttonVariants({ variant: 'outline' }), 'h-11 gap-2 px-5 text-[0.95rem]')}>
+                            {getStarted('h-11 gap-2 px-5 text-ui-md', <>{t('landing.hero.primary')}<ArrowRight /></>)}
+                            <a href="#what" className={cn(buttonVariants({ variant: 'outline' }), 'h-11 gap-2 px-5 text-ui-md')}>
                                 {t('landing.hero.secondary')}<ArrowDown />
                             </a>
                         </div>
@@ -562,10 +562,10 @@ const LandingPage: React.FC = () => {
                         <p className="font-mono text-xs text-ink-panel-muted">
                             <span lang={englishPartLang} className="text-brand-bright">LIMIT</span> 1; -- {t('landing.final.kicker')}
                         </p>
-                        <h2 className="mt-6 max-w-[18ch] text-[clamp(2.2rem,5vw,4rem)] leading-[1.1] font-bold tracking-[-0.03em] text-white">{t('landing.final.title')}</h2>
+                        <h2 className="mt-6 max-w-[18ch] text-display-xl leading-[1.1] font-bold tracking-[-0.03em] text-ink-panel-foreground">{t('landing.final.title')}</h2>
                         <div className="mt-10 flex flex-wrap items-center justify-between gap-6">
                             <p className="text-lg text-ink-panel-muted">{t('landing.final.desc')}</p>
-                            {getStarted('h-12 gap-2 bg-background px-6 text-base text-foreground hover:bg-background/90', <>{t('landing.hero.primary')}<ArrowRight /></>)}
+                            {getStarted('h-12 gap-2 bg-ink-panel-foreground px-6 text-base text-ink-panel hover:bg-ink-panel-foreground/90', <>{t('landing.hero.primary')}<ArrowRight /></>)}
                         </div>
                     </div>
                 </section>

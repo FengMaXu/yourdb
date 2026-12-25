@@ -35,6 +35,7 @@ import { groupIntoTurns, type ChatItem } from '../utils/agent-turns';
 import AgentTurn from './AgentTurn';
 import ChatComposer, { sendButton, type ChatComposerHandle } from './ChatComposer';
 import { Button } from '@/components/ui/button';
+import { Textarea } from '@/components/ui/textarea';
 import { SampleDatabaseIntro } from './SampleDatabaseIntro';
 import { SetupChecklist } from './SetupChecklist';
 import { useReadiness } from '../hooks/useReadiness';
@@ -1501,7 +1502,7 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
             onDragLeave={handleDragLeave}
             onDrop={handleDrop}
         >
-            <header className="flex h-14 items-center justify-between gap-3 border-b border-border bg-[var(--frame-surface)] px-6 text-[0.85rem] font-medium text-body max-[720px]:pr-3 max-[720px]:pl-11">
+            <header className="flex h-14 items-center justify-between gap-3 border-b border-border bg-[var(--frame-surface)] px-6 text-ui-base font-medium text-body max-[720px]:pr-3 max-[720px]:pl-11">
                 <h1 id="chat-page-title" className="sr-only">{t('chat.pageTitle')}</h1>
                 <div className="flex min-w-0 flex-auto items-center gap-2 overflow-hidden max-[480px]:gap-[5px]">
                     <span className="-ml-1 inline-flex items-center justify-center p-1 text-body" aria-hidden="true">
@@ -1529,21 +1530,25 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
 
                 <div className="flex shrink-0 items-center gap-1.5">
                     {activeDatabaseLabel && (
-                        <button
+                        <Button
                             type="button"
+                            variant="unstyled"
+                            size="none"
                             onClick={() => readiness.openSettings('database')}
                             aria-label={t('chat.activeDatabaseAria').replace('{name}', () => activeDatabaseLabel)}
                             title={activeDatabaseLabel}
-                            className="inline-flex h-7 max-w-[200px] shrink-0 cursor-pointer items-center gap-1.5 rounded-full border border-border bg-paper px-2.5 text-[0.76rem] font-medium text-body transition-colors hover:border-border-strong hover:bg-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand max-[480px]:max-w-[120px]"
+                            className="inline-flex h-7 max-w-[200px] shrink-0 cursor-pointer items-center gap-1.5 rounded-full border border-border bg-paper px-2.5 text-xs font-medium text-body transition-colors hover:border-border-strong hover:bg-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand max-[480px]:max-w-[120px]"
                         >
                             <Database size={13} className="shrink-0 text-muted-foreground" aria-hidden="true" />
                             <span className="min-w-0 truncate">{activeDatabaseLabel}</span>
-                        </button>
+                        </Button>
                     )}
                     {onToggleFilesDrawer && (
-                        <button
+                        <Button
                             ref={filesDrawerToggleRef}
                             type="button"
+                            variant="unstyled"
+                            size="none"
                             className={`inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium whitespace-nowrap transition-[background-color,border-color,color,transform] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand active:scale-[0.97] motion-reduce:transition-none motion-reduce:active:scale-100 ${isFilesDrawerOpen ? 'border-brand/25 bg-brand-soft text-brand' : 'border-transparent bg-transparent text-muted-foreground pointer-fine:hover:bg-hover pointer-fine:hover:text-foreground'}`}
                             onClick={onToggleFilesDrawer}
                             aria-pressed={isFilesDrawerOpen}
@@ -1551,11 +1556,13 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
                         >
                             <Folder size={15} aria-hidden="true" />
                             <span className="max-[480px]:hidden">{t('files.toggle')}</span>
-                        </button>
+                        </Button>
                     )}
-                    <button
+                    <Button
                         ref={toolPanelToggleRef}
                         type="button"
+                        variant="unstyled"
+                        size="none"
                         className={`group/details inline-flex h-[34px] shrink-0 cursor-pointer items-center gap-0 rounded-none border-0 bg-transparent px-2 whitespace-nowrap transition-[background-color,border-color,color,transform] focus-visible:rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:cursor-not-allowed disabled:opacity-45 enabled:active:scale-[0.97] motion-reduce:transition-none motion-reduce:enabled:active:scale-100 ${isToolPanelOpen ? 'text-brand' : 'text-muted-foreground pointer-fine:enabled:hover:text-foreground'}`}
                         onClick={onToggleToolPanel}
                         aria-pressed={isToolPanelOpen}
@@ -1563,8 +1570,8 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
                         aria-label={isToolPanelOpen ? t('chat.closeDetails') : t('chat.openDetails')}
                     >
                         <IdCard size={17} aria-hidden="true" />
-                        <span className="inline-block max-w-0 overflow-hidden text-[0.82rem] whitespace-nowrap opacity-0 transition-[max-width,opacity,margin] group-focus-visible/details:ml-1.5 group-focus-visible/details:max-w-[8em] group-focus-visible/details:opacity-100 group-enabled/details:group-hover/details:ml-1.5 group-enabled/details:group-hover/details:max-w-[8em] group-enabled/details:group-hover/details:opacity-100 motion-reduce:transition-none max-[720px]:hidden" aria-hidden="true">{t('chat.details')}</span>
-                    </button>
+                        <span className="inline-block max-w-0 overflow-hidden text-ui-sm whitespace-nowrap opacity-0 transition-[max-width,opacity,margin] group-focus-visible/details:ml-1.5 group-focus-visible/details:max-w-[8em] group-focus-visible/details:opacity-100 group-enabled/details:group-hover/details:ml-1.5 group-enabled/details:group-hover/details:max-w-[8em] group-enabled/details:group-hover/details:opacity-100 motion-reduce:transition-none max-[720px]:hidden" aria-hidden="true">{t('chat.details')}</span>
+                    </Button>
                 </div>
             </header>
             <div className="sr-only" role={runReason === 'error' ? 'alert' : 'status'} aria-live={runReason === 'error' ? 'assertive' : 'polite'} aria-atomic="true">
@@ -1580,12 +1587,12 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
                 {messages.length === 0 && (
                     <div className={`${setupDone ? 'mt-[clamp(40px,9vh,96px)]' : 'mt-[clamp(8px,3vh,32px)]'} flex w-[min(720px,100%)] flex-col gap-2.5 self-center`}>
                         {setupDone ? (<>
-                        <span className="animate-rise-sm font-mono text-[0.75rem] text-faint motion-reduce:animate-none" aria-hidden="true">-- {t('chat.starterCaption')}</span>
-                        <h2 className="m-0 animate-rise-sm text-[clamp(1.5rem,2.4vw,1.95rem)] leading-[1.2] font-[650] tracking-[-0.02em] text-balance text-foreground [animation-delay:40ms] [animation-duration:480ms] motion-reduce:animate-none">{t('chat.starterTitle')}</h2>
-                        <p className="m-0 animate-rise-sm text-[length:var(--font-size-body-sm)] leading-[1.65] text-pretty text-muted-foreground [animation-delay:80ms] [animation-duration:480ms] motion-reduce:animate-none">{t('chat.starterHint')}</p>
+                        <span className="animate-rise-sm font-mono text-xs text-faint motion-reduce:animate-none" aria-hidden="true">-- {t('chat.starterCaption')}</span>
+                        <h2 className="m-0 animate-rise-sm text-display-md leading-[1.2] font-[650] tracking-[-0.02em] text-balance text-foreground [animation-delay:40ms] [animation-duration:480ms] motion-reduce:animate-none">{t('chat.starterTitle')}</h2>
+                        <p className="m-0 animate-rise-sm text-sm leading-[1.65] text-pretty text-muted-foreground [animation-delay:80ms] [animation-duration:480ms] motion-reduce:animate-none">{t('chat.starterHint')}</p>
                         </>) : (<>
                         <SetupChecklist onStartSetup={onStartSetup} />
-                        <p className="m-0 mt-5 text-[0.8rem] text-faint">{t('setup.examplesLocked')}</p>
+                        <p className="m-0 mt-5 text-ui-sm text-faint">{t('setup.examplesLocked')}</p>
                         </>)}
                         {/* On the sample database its own introduction and questions replace the general starters, which are written for the user's data. */}
                         {setupDone && usingSample ? (
@@ -1593,10 +1600,12 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
                         ) : (
                         <div className={`grid grid-cols-2 gap-2.5 max-[720px]:grid-cols-1 ${setupDone ? 'mt-[22px]' : 'opacity-50'}`}>
                             {STARTER_PROMPTS.map((kind, index) => (
-                                <button
+                                <Button
                                     key={kind}
                                     type="button"
-                                    className="group/starter relative flex min-h-[92px] [font:inherit] animate-rise-sm cursor-pointer flex-col disabled:pointer-events-none items-start gap-2 rounded-xl border border-border bg-background py-4 pr-11 pl-[18px] text-left text-foreground transition-[border-color,box-shadow,transform,background-color] [animation-delay:calc(140ms+var(--i)*60ms)] [animation-duration:480ms] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand active:scale-[0.985] motion-reduce:animate-none motion-reduce:transition-none max-[720px]:min-h-0 pointer-fine:hover:-translate-y-0.5 pointer-fine:hover:border-input pointer-fine:hover:bg-paper pointer-fine:hover:shadow-[var(--shadow-starter-hover)]"
+                                    variant="unstyled"
+                                    size="none"
+                                    className="group/starter relative flex min-h-[92px] [font:inherit] animate-rise-sm cursor-pointer flex-col disabled:pointer-events-none items-start gap-2 rounded-xl border border-border bg-background py-4 pr-11 pl-[18px] text-left text-foreground transition-[border-color,box-shadow,transform,background-color] [animation-delay:calc(140ms+var(--i)*60ms)] [animation-duration:480ms] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand active:scale-[0.985] motion-reduce:animate-none motion-reduce:transition-none max-[720px]:min-h-0 pointer-fine:hover:-translate-y-0.5 pointer-fine:hover:border-input pointer-fine:hover:bg-paper pointer-fine:hover:shadow-card-hover"
                                     style={{ '--i': index } as React.CSSProperties}
                                     disabled={!setupDone}
                                     onClick={() => {
@@ -1604,13 +1613,13 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
                                         composerRef.current?.setDraft(t(`chat.starter.${kind}.prompt`), { focus: true });
                                     }}
                                 >
-                                    <span className="inline-flex items-baseline gap-2 text-[0.75rem] font-semibold text-muted-foreground">
-                                        <span className="font-mono text-[0.7rem] font-medium text-brand" aria-hidden="true">{String(index + 1).padStart(2, '0')}</span>
+                                    <span className="inline-flex items-baseline gap-2 text-xs font-semibold text-muted-foreground">
+                                        <span className="font-mono text-2xs font-medium text-brand" aria-hidden="true">{String(index + 1).padStart(2, '0')}</span>
                                         {t(`chat.starter.${kind}.label`)}
                                     </span>
-                                    <span className="text-[0.925rem] leading-[1.55] text-foreground">{t(`chat.starter.${kind}.prompt`)}</span>
+                                    <span className="text-ui-md leading-[1.55] text-foreground">{t(`chat.starter.${kind}.prompt`)}</span>
                                     <ChevronRight size={16} className="absolute right-4 bottom-4 -translate-x-1.5 text-faint opacity-0 transition-[opacity,transform,color] group-focus-visible/starter:translate-x-0 group-focus-visible/starter:opacity-100 motion-reduce:transition-none max-[720px]:top-1/2 max-[720px]:bottom-auto max-[720px]:-mt-[7px] max-[720px]:translate-x-0 max-[720px]:opacity-100 pointer-fine:group-hover/starter:translate-x-0 pointer-fine:group-hover/starter:text-brand pointer-fine:group-hover/starter:opacity-100" aria-hidden="true" />
-                                </button>
+                                </Button>
                             ))}
                         </div>
                         )}
@@ -1621,13 +1630,13 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
                     item.kind === 'user' ? (
                         <div key={item.message.id} className={USER_ROW} data-message-role="user">
                             <div className="flex min-w-0 flex-col items-end gap-1.5">
-                                <div className="rounded-[var(--bubble-radius)] border-0 bg-[var(--bubble-bg)] px-4 py-3 text-[0.95rem] leading-[1.6] wrap-anywhere whitespace-pre-wrap text-foreground shadow-none in-[:lang(zh-CN)]:leading-[1.75]">
+                                <div className="rounded-[var(--bubble-radius)] border-0 bg-[var(--bubble-bg)] px-4 py-3 text-ui-md leading-[1.6] wrap-anywhere whitespace-pre-wrap text-foreground shadow-none in-[:lang(zh-CN)]:leading-[1.75]">
                                     {item.message.content}
                                 </div>
                                 {item.message.attachments && item.message.attachments.length > 0 && (
                                     <ul className="m-0 flex list-none flex-wrap justify-end gap-1.5 p-0" aria-label={t('chat.attachedFiles')}>
                                         {item.message.attachments.map((file) => (
-                                            <li key={file} className="inline-flex max-w-[260px] items-center gap-1.5 rounded-lg border border-border bg-background py-1 pr-2 pl-2.5 text-[0.8rem] text-body [&>span]:min-w-0 [&>span]:truncate" title={file}>
+                                            <li key={file} className="inline-flex max-w-[260px] items-center gap-1.5 rounded-lg border border-border bg-background py-1 pr-2 pl-2.5 text-ui-sm text-body [&>span]:min-w-0 [&>span]:truncate" title={file}>
                                                 <FileIcon filename={file} size={14} />
                                                 <span>{file}</span>
                                             </li>
@@ -1668,8 +1677,8 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
                         </div>
                         <div className={MESSAGE_COLUMN}>
                             <div className="rounded-[var(--bubble-radius)] bg-[var(--bubble-bg)] px-3.5 py-3">
-                                <div className="mb-1 text-[length:var(--font-size-caption)] font-semibold text-brand">{t('chat.clarificationTitle')}</div>
-                                <div className="text-[0.95rem] leading-[1.6] wrap-anywhere whitespace-pre-wrap text-foreground">{pendingClarification.question}</div>
+                                <div className="mb-1 text-xs font-semibold text-brand">{t('chat.clarificationTitle')}</div>
+                                <div className="text-ui-md leading-[1.6] wrap-anywhere whitespace-pre-wrap text-foreground">{pendingClarification.question}</div>
                                 {pendingClarification.options.length > 0 && (
                                     <ToggleGroup
                                         orientation="vertical"
@@ -1688,7 +1697,7 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
                                                 <ToggleGroupItem
                                                     key={option}
                                                     value={option}
-                                                    className={`group/option flex h-auto min-w-0 w-full cursor-pointer items-start justify-start gap-2.5 whitespace-normal rounded-[var(--radius-sm)] border px-3 py-2 text-left text-[length:var(--font-size-body-sm)] font-normal leading-normal text-foreground transition-[border-color,background-color] disabled:cursor-not-allowed disabled:opacity-58 motion-reduce:transition-none ${isSelected ? 'border-brand/50 bg-brand-soft hover:bg-brand-soft aria-pressed:bg-brand-soft' : 'border-border bg-[var(--frame-surface)] hover:bg-[var(--frame-surface)] enabled:hover:border-border-strong'}`}
+                                                    className={`group/option flex h-auto min-w-0 w-full cursor-pointer items-start justify-start gap-2.5 whitespace-normal rounded-[var(--radius-sm)] border px-3 py-2 text-left text-sm font-normal leading-normal text-foreground transition-[border-color,background-color] disabled:cursor-not-allowed disabled:opacity-58 motion-reduce:transition-none ${isSelected ? 'border-brand/50 bg-brand-soft hover:bg-brand-soft aria-pressed:bg-brand-soft' : 'border-border bg-[var(--frame-surface)] hover:bg-[var(--frame-surface)] enabled:hover:border-border-strong'}`}
                                                 >
                                                     <span className={`mt-[3px] size-3.5 shrink-0 rounded-full transition-[border-color,border-width] motion-reduce:transition-none ${isSelected ? 'border-4 border-brand' : 'border-[1.5px] border-border-strong'}`} aria-hidden="true" />
                                                     <span>{option}</span>
@@ -1698,9 +1707,9 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
                                     </ToggleGroup>
                                 )}
                                 <div className="mt-2.5 flex items-end gap-2 rounded-md border border-border bg-[var(--frame-surface)] py-1.5 pr-1.5 pl-3 transition-[border-color,box-shadow] focus-within:border-brand/36 focus-within:shadow-[var(--shadow-ring)] motion-reduce:transition-none">
-                                    <textarea
+                                    <Textarea
                                         ref={clarificationInputRef}
-                                        className="max-h-40 min-h-9 flex-1 resize-none border-0 bg-transparent py-[7px] text-[length:var(--font-size-body-sm)] leading-normal text-foreground outline-none [field-sizing:content] placeholder:text-muted-foreground"
+                                        className="max-h-40 min-h-9 flex-1 resize-none rounded-none border-0 bg-transparent px-0 py-[7px] text-sm leading-normal text-foreground shadow-none outline-none [field-sizing:content] placeholder:text-muted-foreground focus-visible:border-transparent focus-visible:ring-0"
                                         rows={1}
                                         value={clarificationInput}
                                         onChange={(e) => setClarificationInput(e.target.value)}
@@ -1709,18 +1718,20 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
                                         placeholder={selectedClarificationOption !== null ? t('chat.clarificationOptionSelectedHint') : t('chat.inputAnswer')}
                                         disabled={isSubmittingClarification}
                                     />
-                                    <button
+                                    <Button
                                         type="button"
+                                        variant="unstyled"
+                                        size="none"
                                         className={sendButton(effectiveClarificationAnswer ? 'ready' : 'idle', 'size-8 rounded-lg')}
                                         onClick={() => void handleSubmitClarification()}
                                         disabled={isSubmittingClarification || !effectiveClarificationAnswer}
                                         aria-label={isSubmittingClarification ? t('chat.submitting') : t('chat.submit')}
                                     >
                                         <Send size={16} aria-hidden="true" />
-                                    </button>
+                                    </Button>
                                 </div>
                                 {clarificationError && (
-                                    <div className="mt-2 text-[0.8rem] text-destructive" role="alert">
+                                    <div className="mt-2 text-ui-sm text-destructive" role="alert">
                                         {clarificationError}
                                     </div>
                                 )}
@@ -1732,8 +1743,10 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
                 <div ref={messagesEndRef} />
             </div>
             {!shouldAutoScroll && messages.length > 0 && (
-                <button
+                <Button
                     type="button"
+                    variant="unstyled"
+                    size="none"
                     onClick={() => {
                         setShouldAutoScroll(true);
                         if (chatContainerRef.current) {
@@ -1742,11 +1755,11 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
                             messagesEndRef.current?.scrollIntoView({ behavior: 'instant' });
                         }
                     }}
-                    className="absolute bottom-3 left-1/2 z-10 inline-flex -translate-x-1/2 cursor-pointer items-center gap-1.5 rounded-full border border-border bg-background/95 px-3 py-1.5 text-[0.78rem] font-medium text-foreground shadow-[var(--shadow-floating)] backdrop-blur-xs transition-[transform,border-color,background-color] hover:border-border-strong hover:bg-paper active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand motion-reduce:transition-none"
+                    className="absolute bottom-3 left-1/2 z-10 inline-flex -translate-x-1/2 cursor-pointer items-center gap-1.5 rounded-full border border-border bg-background/95 px-3 py-1.5 text-ui-sm font-medium text-foreground shadow-float backdrop-blur-xs transition-[transform,border-color,background-color] hover:border-border-strong hover:bg-paper active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand motion-reduce:transition-none"
                 >
                     <ArrowDown size={13} aria-hidden="true" />
                     <span>{t('chat.scrollToBottom')}</span>
-                </button>
+                </Button>
             )}
             </div>
 
@@ -1754,23 +1767,25 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
                 {attachedFiles.length > 0 && (
                     <ul className="m-0 mb-2 flex list-none flex-wrap gap-1.5 p-0" aria-label={t('chat.attachedFiles')}>
                         {attachedFiles.map((file) => (
-                            <li key={file} className="inline-flex max-w-[260px] items-center gap-1.5 rounded-lg border border-border bg-background py-1 pr-2 pl-2.5 text-[0.8rem] text-body [&>span]:min-w-0 [&>span]:truncate" title={file}>
+                            <li key={file} className="inline-flex max-w-[260px] items-center gap-1.5 rounded-lg border border-border bg-background py-1 pr-2 pl-2.5 text-ui-sm text-body [&>span]:min-w-0 [&>span]:truncate" title={file}>
                                 <FileIcon filename={file} size={14} />
                                 <span>{file}</span>
-                                <button
+                                <Button
                                     type="button"
+                                    variant="unstyled"
+                                    size="none"
                                     className="grid size-[18px] shrink-0 cursor-pointer place-items-center rounded-sm border-0 bg-transparent text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
                                     onClick={() => setAttachedFiles(attachedFiles.filter((item) => item !== file))}
                                     aria-label={t('chat.removeAttachment').replace('{name}', () => file)}
                                     title={t('chat.removeAttachment').replace('{name}', () => file)}
                                 >
                                     <X size={12} />
-                                </button>
+                                </Button>
                             </li>
                         ))}
                     </ul>
                 )}
-                <div className="mb-2 flex items-center justify-between gap-4 text-[0.75rem] text-muted-foreground max-[480px]:flex-col max-[480px]:items-start max-[480px]:gap-1">
+                <div className="mb-2 flex items-center justify-between gap-4 text-xs text-muted-foreground max-[480px]:flex-col max-[480px]:items-start max-[480px]:gap-1">
                     {uploadError
                         ? <span className="text-destructive" role="alert">{uploadError}</span>
                         : actionError
@@ -1792,7 +1807,7 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
             {isDraggingOver && (
                 <div className="pointer-events-none absolute inset-3 z-30 flex flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-brand bg-brand-soft/90 text-brand backdrop-blur-[2px]">
                     <Upload size={26} aria-hidden="true" />
-                    <span className="text-[0.95rem] font-semibold">{t('chat.dropFilesHint')}</span>
+                    <span className="text-ui-md font-semibold">{t('chat.dropFilesHint')}</span>
                 </div>
             )}
         </section>
@@ -1819,7 +1834,7 @@ const ChatArea: React.FC<ChatAreaProps> = (props) => {
 
     return (
         <section className="relative flex h-full min-w-0 flex-auto flex-col overflow-hidden bg-transparent" aria-labelledby="chat-page-title">
-            <header className="flex h-14 items-center justify-between gap-3 border-b border-border bg-[var(--frame-surface)] px-6 text-[0.85rem] font-medium text-body max-[720px]:pr-3 max-[720px]:pl-11">
+            <header className="flex h-14 items-center justify-between gap-3 border-b border-border bg-[var(--frame-surface)] px-6 text-ui-base font-medium text-body max-[720px]:pr-3 max-[720px]:pl-11">
                 <h1 id="chat-page-title" className="sr-only">{t('chat.pageTitle')}</h1>
                 <div className="flex min-w-0 flex-auto items-center gap-2 overflow-hidden max-[480px]:gap-[5px]">
                     <span className="-ml-1 inline-flex items-center justify-center p-1 text-body" aria-hidden="true">

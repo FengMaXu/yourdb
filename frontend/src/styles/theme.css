@@ -25,6 +25,7 @@
   --input: #e2e0dc;
   --ring: #c2410c;
   --brand: #c2410c;
+  --brand-foreground: #fafaf9;
   --brand-soft: #fff7ed;
   /* The brand on the ink panel, where #c2410c is too dark to read. */
   --brand-bright: #fb923c;
@@ -75,7 +76,7 @@
   --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12' fill='none' stroke='%2378716c' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 4.5 6 7.5 9 4.5'/%3E%3C/svg%3E");
 }
 
-/* App tokens beyond shadcn's: surfaces, text, motion, layout sizes, the sidebar tree. */
+/* App tokens beyond shadcn's: surfaces, text, elevation, z-index layers, motion, layout sizes, the sidebar tree. */
 :root {
   --bubble-bg: #f5f5f4;
   --bubble-radius: 10px;
@@ -107,29 +108,43 @@
   --shadow-icon-tile: inset 0 0 0 1px rgba(194, 65, 12, 0.08);
   --shadow-inset-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.72);
   --shadow-brand-glow: 0 0 0 4px rgba(234, 88, 12, 0.18);
-  --shadow-control: 0 1px 1px rgba(28, 25, 23, 0.03);
-  --shadow-xs: 0 1px 2px rgba(28, 25, 23, 0.05);
-  --shadow-switch-thumb: 0 1px 2px rgba(28, 25, 23, 0.25);
-  --shadow-segmented: 0 1px 2px rgba(28, 25, 23, 0.08), 0 0 0 1px var(--border);
-  --shadow-active-item: 0 0 0 1px var(--border), 0 1px 2px rgba(28, 25, 23, 0.05), 0 4px 12px -8px rgba(28, 25, 23, 0.16);
-  --shadow-channel-active: 0 0 0 1px var(--border), 0 8px 24px -16px rgba(28, 25, 23, 0.3);
-  --shadow-card-hover: 0 8px 24px -18px rgba(28, 25, 23, 0.35);
-  --shadow-card-elevated: 0 1px 2px rgba(28, 25, 23, 0.04), 0 8px 24px -16px rgba(28, 25, 23, 0.18);
-  --shadow-starter-hover: 0 1px 2px rgba(28, 25, 23, 0.04), 0 12px 32px -20px rgba(28, 25, 23, 0.28);
-  --shadow-floating: 0 6px 20px -8px rgba(28, 25, 23, 0.35);
-  --shadow-skip-link: 0 8px 20px rgba(28, 25, 23, 0.24);
-  --shadow-table-card: 0 8px 22px -18px rgba(28, 25, 23, 0.85);
-  --shadow-composer: 0 12px 26px -16px rgba(28, 25, 23, 0.8);
-  --shadow-preview-bar: 0 12px 30px -24px rgba(28, 25, 23, 0.72);
-  --shadow-drawer-left: 18px 0 34px -28px rgba(28, 25, 23, 0.64);
-  --shadow-drawer-right: -18px 0 34px -28px rgba(28, 25, 23, 0.64);
-  --shadow-app-frame: 0 1px 2px rgba(28, 25, 23, 0.04), 0 24px 48px -32px rgba(28, 25, 23, 0.18);
-  --shadow-hero-frame: 0 30px 80px -40px rgba(28, 25, 23, 0.45);
-  --shadow-modal: 0 34px 90px -42px rgba(28, 25, 23, 0.7);
-  --shadow-modal-strong: 0 34px 90px -42px rgba(28, 25, 23, 0.78);
   --drop-shadow-orbit: 0 0 8px rgba(194, 65, 12, 0.18);
   --ink-grid-line: rgba(255, 255, 255, 0.045);
   --ink-glow: rgba(234, 88, 12, 0.32);
+
+  /* Semantic elevation scale (warm ink shadows, exposed as shadow-* utilities). */
+  --elevation-xs: 0 1px 1px rgba(28, 25, 23, 0.03);
+  --elevation-sm: 0 1px 2px rgba(28, 25, 23, 0.05);
+  --elevation-control: 0 1px 2px rgba(28, 25, 23, 0.08), 0 0 0 1px var(--border);
+  --elevation-thumb: 0 1px 2px rgba(28, 25, 23, 0.25);
+  --elevation-card: 0 1px 2px rgba(28, 25, 23, 0.04), 0 8px 24px -16px rgba(28, 25, 23, 0.18);
+  --elevation-card-hover: 0 8px 24px -18px rgba(28, 25, 23, 0.35);
+  --elevation-card-active: 0 0 0 1px var(--border), 0 1px 2px rgba(28, 25, 23, 0.05), 0 4px 12px -8px rgba(28, 25, 23, 0.16);
+  --elevation-card-selected: 0 0 0 1px var(--border), 0 8px 24px -16px rgba(28, 25, 23, 0.3);
+  --elevation-md: 0 1px 2px rgba(28, 25, 23, 0.04), 0 12px 32px -20px rgba(28, 25, 23, 0.28);
+  --elevation-float: 0 6px 20px -8px rgba(28, 25, 23, 0.35);
+  --elevation-popover: 0 8px 20px rgba(28, 25, 23, 0.24);
+  --elevation-composer: 0 12px 26px -16px rgba(28, 25, 23, 0.8);
+  --elevation-chip: 0 8px 22px -18px rgba(28, 25, 23, 0.85);
+  --elevation-preview-frame: 0 12px 30px -24px rgba(28, 25, 23, 0.72);
+  --elevation-shell: 0 1px 2px rgba(28, 25, 23, 0.04), 0 24px 48px -32px rgba(28, 25, 23, 0.18);
+  --elevation-drawer-left: 18px 0 34px -28px rgba(28, 25, 23, 0.64);
+  --elevation-drawer-right: -18px 0 34px -28px rgba(28, 25, 23, 0.64);
+  --elevation-showcase: 0 30px 80px -40px rgba(28, 25, 23, 0.45);
+  --elevation-modal: 0 34px 90px -42px rgba(28, 25, 23, 0.72);
+
+  /* Coordinated z-index layer scale (exposed via @utility z-* in utilities.css). */
+  --z-raised: 10;
+  --z-sticky: 20;
+  --z-drawer: 30;
+  --z-popover: 40;
+  --z-modal: 50;
+  --z-preview: 60;
+  --z-preview-content: 61;
+  --z-preview-controls: 62;
+  --z-drag-overlay: 70;
+  --z-skip: 100;
+
   --agent-detail-font-size: 0.86rem;
   --font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Inter', 'Helvetica Neue', 'PingFang SC', 'Hiragino Sans GB',
     'Microsoft YaHei', 'Noto Sans SC', system-ui, sans-serif;
@@ -139,6 +154,117 @@
   --tree-row-hover: var(--hover);
   --tree-row-active: #ecebe8;
   --tree-guide: #d6d3ce;
+}
+
+/* Dark theme overrides on the warm-stone palette. */
+.dark {
+  --background: #141210;
+  --foreground: #f5f5f4;
+  --card: #1c1917;
+  --card-foreground: #f5f5f4;
+  --popover: #221e1b;
+  --popover-foreground: #f5f5f4;
+  --primary: #f5f5f4;
+  --primary-foreground: #1c1917;
+  --secondary: #292524;
+  --secondary-foreground: #f5f5f4;
+  --muted: #262220;
+  --muted-foreground: #a8a29e;
+  --accent: #292524;
+  --accent-foreground: #f5f5f4;
+  --destructive: #f87171;
+  --border: #2e2a27;
+  --input: #3b3632;
+  --ring: #fb923c;
+  --brand: #ea580c;
+  --brand-foreground: #fafaf9;
+  --brand-soft: #2c1a12;
+  --brand-bright: #fb923c;
+
+  --body-strong: #e7e5e4;
+  --body: #d6d3d1;
+  --faint: #8a837d;
+  --border-strong: #44403c;
+  --paper: #181513;
+  --hover: #292524;
+  --primary-hover: #e7e5e4;
+
+  --success: #34d399;
+  --success-soft: #0d261e;
+  --success-border: #14533e;
+  --warning: #fbbf24;
+  --warning-soft: #2b1f0d;
+  --warning-border: #5c4014;
+  --destructive-soft: #2d1414;
+  --destructive-border: #632424;
+  --link: #60a5fa;
+  --link-soft: #122036;
+  --link-border: #1e3a5f;
+
+  --ink-panel: #0c0a09;
+  --ink-panel-foreground: #f5f5f4;
+  --ink-panel-muted: #a8a29e;
+  --chart-1: #fb923c;
+  --chart-2: #2dd4bf;
+  --chart-3: #60a5fa;
+  --chart-4: #facc15;
+  --chart-5: #a78bfa;
+  --sidebar: #181513;
+  --sidebar-foreground: #f5f5f4;
+  --sidebar-primary: #f5f5f4;
+  --sidebar-primary-foreground: #1c1917;
+  --sidebar-accent: #262220;
+  --sidebar-accent-foreground: #f5f5f4;
+  --sidebar-border: #2e2a27;
+  --sidebar-ring: #fb923c;
+  --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12' fill='none' stroke='%23a8a29e' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 4.5 6 7.5 9 4.5'/%3E%3C/svg%3E");
+
+  --bubble-bg: #262220;
+  --frame-backdrop: #0f0d0c;
+  --frame-surface: #1c1917;
+  --frame-rail: #181513;
+  --thread-line: rgba(251, 146, 60, 0.2);
+  --thread-muted: #8a837d;
+  --overlay: rgba(0, 0, 0, 0.62);
+  --overlay-subtle: rgba(0, 0, 0, 0.45);
+  --warm-tint: rgba(251, 146, 60, 0.12);
+  --warm-tint-subtle: rgba(251, 146, 60, 0.08);
+  --warm-tint-border: rgba(251, 146, 60, 0.22);
+  --warm-tint-border-subtle: rgba(251, 146, 60, 0.14);
+  --warm-tint-border-strong: rgba(251, 146, 60, 0.36);
+  --resize-handle: rgba(251, 146, 60, 0.24);
+  --resize-handle-active: rgba(251, 146, 60, 0.56);
+  --shadow-ring: 0 0 0 4px rgba(251, 146, 60, 0.2);
+  --shadow-btn-primary: 0 1px 2px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  --shadow-icon-tile: inset 0 0 0 1px rgba(251, 146, 60, 0.18);
+  --shadow-inset-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  --shadow-brand-glow: 0 0 0 4px rgba(251, 146, 60, 0.24);
+  --drop-shadow-orbit: 0 0 8px rgba(251, 146, 60, 0.28);
+
+  --elevation-xs: 0 1px 1px rgba(0, 0, 0, 0.28);
+  --elevation-sm: 0 1px 2px rgba(0, 0, 0, 0.36);
+  --elevation-control: 0 1px 2px rgba(0, 0, 0, 0.42), 0 0 0 1px var(--border);
+  --elevation-thumb: 0 1px 2px rgba(0, 0, 0, 0.55);
+  --elevation-card: 0 1px 2px rgba(0, 0, 0, 0.32), 0 8px 24px -16px rgba(0, 0, 0, 0.65);
+  --elevation-card-hover: 0 8px 24px -18px rgba(0, 0, 0, 0.72);
+  --elevation-card-active: 0 0 0 1px var(--border), 0 1px 2px rgba(0, 0, 0, 0.36), 0 4px 12px -8px rgba(0, 0, 0, 0.55);
+  --elevation-card-selected: 0 0 0 1px var(--border), 0 8px 24px -16px rgba(0, 0, 0, 0.68);
+  --elevation-md: 0 1px 2px rgba(0, 0, 0, 0.32), 0 12px 32px -20px rgba(0, 0, 0, 0.7);
+  --elevation-float: 0 6px 20px -8px rgba(0, 0, 0, 0.72);
+  --elevation-popover: 0 8px 20px rgba(0, 0, 0, 0.58);
+  --elevation-composer: 0 12px 26px -16px rgba(0, 0, 0, 0.85);
+  --elevation-chip: 0 8px 22px -18px rgba(0, 0, 0, 0.85);
+  --elevation-preview-frame: 0 12px 30px -24px rgba(0, 0, 0, 0.82);
+  --elevation-shell: 0 1px 2px rgba(0, 0, 0, 0.32), 0 24px 48px -32px rgba(0, 0, 0, 0.72);
+  --elevation-drawer-left: 18px 0 34px -28px rgba(0, 0, 0, 0.82);
+  --elevation-drawer-right: -18px 0 34px -28px rgba(0, 0, 0, 0.82);
+  --elevation-showcase: 0 30px 80px -40px rgba(0, 0, 0, 0.78);
+  --elevation-modal: 0 34px 90px -42px rgba(0, 0, 0, 0.85);
+
+  --tree-row-bg: var(--frame-rail);
+  --tree-row-hover: var(--hover);
+  --tree-row-active: #2e2a27;
+  --tree-guide: #3b3632;
 }
 
 @theme inline {
@@ -161,6 +287,7 @@
   --color-input: var(--input);
   --color-ring: var(--ring);
   --color-brand: var(--brand);
+  --color-brand-foreground: var(--brand-foreground);
   --color-brand-soft: var(--brand-soft);
   --color-brand-bright: var(--brand-bright);
   --color-body-strong: var(--body-strong);
@@ -210,6 +337,42 @@
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
   --radius-xl: var(--radius-card);
+
+  /* Semantic elevation utilities (shadow-*). */
+  --shadow-xs: var(--elevation-xs);
+  --shadow-sm: var(--elevation-sm);
+  --shadow-control: var(--elevation-control);
+  --shadow-thumb: var(--elevation-thumb);
+  --shadow-card: var(--elevation-card);
+  --shadow-card-hover: var(--elevation-card-hover);
+  --shadow-card-active: var(--elevation-card-active);
+  --shadow-card-selected: var(--elevation-card-selected);
+  --shadow-md: var(--elevation-md);
+  --shadow-float: var(--elevation-float);
+  --shadow-popover: var(--elevation-popover);
+  --shadow-composer: var(--elevation-composer);
+  --shadow-chip: var(--elevation-chip);
+  --shadow-preview-frame: var(--elevation-preview-frame);
+  --shadow-shell: var(--elevation-shell);
+  --shadow-drawer-left: var(--elevation-drawer-left);
+  --shadow-drawer-right: var(--elevation-drawer-right);
+  --shadow-showcase: var(--elevation-showcase);
+  --shadow-modal: var(--elevation-modal);
+
+  /* Documented typography scale (text-*). */
+  --text-2xs: 0.6875rem;
+  --text-caption: 0.72rem;
+  --text-ui-xs: 0.75rem;
+  --text-ui-sm: 0.8rem;
+  --text-ui-base: 0.85rem;
+  --text-ui-md: 0.9375rem;
+  --text-ui-lg: 1.05rem;
+  --text-code: 0.875em;
+  --text-display-sm: clamp(1.15rem, 1.9vw, 1.6rem);
+  --text-display-md: clamp(1.5rem, 2.4vw, 1.95rem);
+  --text-display-lg: clamp(1.9rem, 3.6vw, 2.75rem);
+  --text-display-xl: clamp(2.2rem, 5vw, 4rem);
+  --text-display-hero: clamp(2.4rem, 6vw, 4.5rem);
 }
 
 /* Motion tokens (animate-*), all on the --ease-out curve. */

@@ -128,11 +128,11 @@ function rewriteHtmlAssets(html: string, sourceUrl: string): string {
     document.body.appendChild(navigationGuard);
     return `<!doctype html>${document.documentElement.outerHTML}`;
 }
-/** A white page inside the preview body, for Markdown, CSV and text. */
+/** A clean sheet inside the preview body, for Markdown, CSV and text. */
 const SHEET = 'box-border min-h-full bg-background px-8 pt-7 pb-12';
 /** Bordered table cells with a tinted header row. */
 const CELLS = '[&_td]:border [&_td]:border-border [&_td]:px-[11px] [&_td]:py-[9px] [&_td]:text-left [&_td]:align-top [&_th]:border [&_th]:border-border [&_th]:bg-paper [&_th]:px-[11px] [&_th]:py-[9px] [&_th]:text-left [&_th]:align-top [&_th]:font-bold [&_th]:text-foreground';
-const STATE = 'grid min-h-full place-items-center p-7 text-center text-[0.92rem] text-body';
+const STATE = 'grid min-h-full place-items-center p-7 text-center text-ui-md text-body';
 
 type PreviewError =
     | { kind: 'http'; status: number }
@@ -207,12 +207,12 @@ const PreviewBody: React.FC<PreviewBodyProps> = ({
             <div className="grid min-h-full w-full place-items-center p-6">
                 <Alert variant="destructive" aria-live="assertive" className="w-full max-w-md border-destructive/30 bg-background p-5 shadow-sm">
                     <AlertTriangle className="size-4 shrink-0" aria-hidden="true" />
-                    <AlertTitle className="text-[15px] font-semibold">{t('preview.loadError')}</AlertTitle>
+                    <AlertTitle className="text-ui-md font-semibold">{t('preview.loadError')}</AlertTitle>
                     <AlertDescription className="mt-1.5 space-y-3 text-body">
-                        <p className="m-0 text-[13px] leading-relaxed">{message}</p>
+                        <p className="m-0 text-ui-xs leading-relaxed">{message}</p>
                         {detail && (
                             <p
-                                className="m-0 rounded-md bg-muted/60 px-2.5 py-1.5 font-mono text-[12px] break-words text-destructive"
+                                className="m-0 rounded-md bg-muted/60 px-2.5 py-1.5 font-mono text-xs break-words text-destructive"
                                 aria-label={t('errorBoundary.details')}
                             >
                                 {detail}
@@ -234,7 +234,7 @@ const PreviewBody: React.FC<PreviewBodyProps> = ({
         return (
             <img
                 key={retryCount}
-                className="block max-h-full max-w-full bg-background object-contain shadow-[var(--shadow-preview-bar)]"
+                className="block max-h-full max-w-full bg-background object-contain shadow-float"
                 src={url}
                 alt={title || t('preview.file')}
                 onError={onImageError}
@@ -255,7 +255,7 @@ const PreviewBody: React.FC<PreviewBodyProps> = ({
 
     if (isMarkdown) {
         return (
-            <article className={cn(SHEET, CELLS, 'mx-auto max-w-[1000px] leading-[1.72] text-foreground [&_img]:mx-auto [&_img]:my-[18px] [&_img]:block [&_img]:h-auto [&_img]:max-w-full [&_img]:rounded-md [&_img]:border [&_img]:border-border [&_table]:w-full [&_table]:border-collapse [&_table]:text-[13px]', MARKDOWN_DOCUMENT)}>
+            <article className={cn(SHEET, CELLS, 'mx-auto max-w-[1000px] leading-[1.72] text-foreground [&_img]:mx-auto [&_img]:my-[18px] [&_img]:block [&_img]:h-auto [&_img]:max-w-full [&_img]:rounded-md [&_img]:border [&_img]:border-border [&_table]:w-full [&_table]:border-collapse [&_table]:text-ui-xs', MARKDOWN_DOCUMENT)}>
                 <ReactMarkdown
                     remarkPlugins={[remarkGfm]}
                     components={{
@@ -279,7 +279,7 @@ const PreviewBody: React.FC<PreviewBodyProps> = ({
                 aria-label={t('preview.csvRegion')}
                 className={cn(SHEET, 'overflow-auto focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand')}
             >
-                <table className={cn(CELLS, 'w-full min-w-[640px] border-collapse bg-background text-[13px]')}>
+                <table className={cn(CELLS, 'w-full min-w-[640px] border-collapse bg-background text-ui-xs')}>
                     <thead><tr>{headers.map((header, index) => <th key={index}>{header || t('preview.csvColumn').replace('{number}', String(index + 1))}</th>)}</tr></thead>
                     <tbody>{rows.slice(1, 201).map((row, rowIndex) => <tr key={rowIndex}>{headers.map((_, columnIndex) => <td key={columnIndex}>{row[columnIndex] || ''}</td>)}</tr>)}</tbody>
                 </table>
@@ -294,7 +294,7 @@ const PreviewBody: React.FC<PreviewBodyProps> = ({
                 tabIndex={0}
                 role="region"
                 aria-label={t('preview.textRegion')}
-                className={cn(SHEET, 'm-0 overflow-auto font-mono text-[13px] leading-[1.65] break-words whitespace-pre-wrap text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand')}
+                className={cn(SHEET, 'm-0 overflow-auto font-mono text-ui-xs leading-[1.65] break-words whitespace-pre-wrap text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand')}
             >
                 {fileContent}
             </pre>
@@ -609,9 +609,9 @@ const GlobalPreviewModal: React.FC = () => {
             <DialogContent
                 aria-modal="true"
                 showCloseButton={false}
-                overlayClassName="z-[2200] bg-overlay-subtle backdrop-blur-[3px] supports-backdrop-filter:backdrop-blur-[3px] motion-reduce:animate-none"
+                overlayClassName="z-preview bg-overlay-subtle backdrop-blur-[3px] supports-backdrop-filter:backdrop-blur-[3px] motion-reduce:animate-none"
                 className={cn(
-                    'fixed z-[2201] flex max-w-none translate-x-0 translate-y-0 flex-col gap-0 overflow-hidden border border-border bg-background p-0 text-foreground shadow-[var(--shadow-modal-strong)] ring-0 outline-none motion-reduce:animate-none sm:max-w-none',
+                    'fixed z-preview-content flex max-w-none translate-x-0 translate-y-0 flex-col gap-0 overflow-hidden border border-border bg-background p-0 text-foreground shadow-modal ring-0 outline-none motion-reduce:animate-none sm:max-w-none',
                     narrow ? 'inset-0 top-0 left-0 h-screen w-screen rounded-none' : 'top-0 left-0 min-h-[420px] rounded-xl',
                 )}
                 style={narrow ? undefined : { width: rect.width, height: rect.height, left: rect.left, top: rect.top }}
@@ -621,16 +621,18 @@ const GlobalPreviewModal: React.FC = () => {
                     onPointerDown={(event) => { if (!narrow) startPointerInteraction('move', event); }}
                 >
                     <div className="flex min-w-0 flex-col gap-1">
-                        <DialogTitle className="max-w-[calc(100vw-172px)] truncate text-[0.98rem] leading-snug font-extrabold text-foreground min-[721px]:max-w-[62vw]">
+                        <DialogTitle className="max-w-[calc(100vw-172px)] truncate text-base leading-snug font-extrabold text-foreground min-[721px]:max-w-[62vw]">
                             {title || t('preview.title')}
                         </DialogTitle>
-                        <div className="text-[0.78rem] font-bold text-muted-foreground uppercase">{normalizedType || t('preview.file')}</div>
+                        <div className="text-xs font-bold text-muted-foreground uppercase">{normalizedType || t('preview.file')}</div>
                     </div>
                     <div className="flex flex-none cursor-default items-center gap-1.5" onPointerDown={(event) => event.stopPropagation()}>
                         {!narrow && (
                             <>
-                                <button
+                                <Button
                                     type="button"
+                                    variant="unstyled"
+                                    size="none"
                                     className={ICON_BUTTON}
                                     onClick={handleCenterWindow}
                                     onKeyDown={handleMoveKeyDown}
@@ -639,9 +641,11 @@ const GlobalPreviewModal: React.FC = () => {
                                     aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown Home"
                                 >
                                     <Move className="size-[17px]" aria-hidden="true" />
-                                </button>
-                                <button
+                                </Button>
+                                <Button
                                     type="button"
+                                    variant="unstyled"
+                                    size="none"
                                     className={ICON_BUTTON}
                                     onClick={handleToggleExpand}
                                     aria-label={isExpanded ? t('preview.restoreSize') : t('preview.expand')}
@@ -649,11 +653,11 @@ const GlobalPreviewModal: React.FC = () => {
                                     aria-pressed={isExpanded}
                                 >
                                     {isExpanded ? <Minimize2 className="size-[17px]" aria-hidden="true" /> : <Maximize2 className="size-[17px]" aria-hidden="true" />}
-                                </button>
+                                </Button>
                             </>
                         )}
-                        <button type="button" className={ICON_BUTTON} onClick={handleOpenExternal} aria-label={t('preview.openExternal')} title={t('preview.openExternal')}><ExternalLink className="size-[18px]" aria-hidden="true" /></button>
-                        <button type="button" className={ICON_BUTTON} onClick={closePreview} aria-label={t('preview.close')} title={t('preview.close')}><X className="size-[19px]" strokeWidth={2} aria-hidden="true" /></button>
+                        <Button type="button" variant="unstyled" size="none" className={ICON_BUTTON} onClick={handleOpenExternal} aria-label={t('preview.openExternal')} title={t('preview.openExternal')}><ExternalLink className="size-[18px]" aria-hidden="true" /></Button>
+                        <Button type="button" variant="unstyled" size="none" className={ICON_BUTTON} onClick={closePreview} aria-label={t('preview.close')} title={t('preview.close')}><X className="size-[19px]" strokeWidth={2} aria-hidden="true" /></Button>
                     </div>
                 </header>
                 <div
@@ -693,8 +697,10 @@ const GlobalPreviewModal: React.FC = () => {
                     )}
                 </div>
                 {!narrow && (
-                    <button
+                    <Button
                         type="button"
+                        variant="unstyled"
+                        size="none"
                         className="absolute right-0 bottom-0 size-6 min-h-6 min-w-6 cursor-nwse-resize touch-none border-0 bg-transparent p-0 after:absolute after:right-1.5 after:bottom-1.5 after:size-2.5 after:border-r-2 after:border-b-2 after:border-body/52 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
                         aria-label={t('preview.resize')}
                         title={t('preview.resize')}
@@ -703,7 +709,7 @@ const GlobalPreviewModal: React.FC = () => {
                         onKeyDown={handleResizeKeyDown}
                     />
                 )}
-                {interaction && <div className={cn('pointer-events-auto fixed inset-0 z-[2202] select-none', interaction === 'move' ? 'cursor-grabbing' : 'cursor-nwse-resize')} aria-hidden="true" />}
+                {interaction && <div className={cn('pointer-events-auto fixed inset-0 z-preview-controls select-none', interaction === 'move' ? 'cursor-grabbing' : 'cursor-nwse-resize')} aria-hidden="true" />}
             </DialogContent>
         </Dialog>
     );

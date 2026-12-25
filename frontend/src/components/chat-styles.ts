@@ -17,4 +17,4 @@ export const AGENT_ICON_SVG = 'origin-center scale-[1.18]';
 export const MESSAGE_COLUMN = 'min-w-0 flex-1';
 
 /** An agent's answer text; Chinese reads a little looser. */
-export const AGENT_BODY = 'mt-0.5 py-1 text-[0.95rem] leading-[1.66] text-foreground in-[:lang(zh-CN)]:leading-[1.75]';
+export const AGENT_BODY = 'mt-0.5 py-1 text-ui-md leading-[1.66] text-foreground in-[:lang(zh-CN)]:leading-[1.75]';

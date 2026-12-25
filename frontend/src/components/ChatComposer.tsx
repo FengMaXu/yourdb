@@ -1,11 +1,14 @@
 import React, { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { Loader2, Paperclip, Send, Square } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Textarea } from '@/components/ui/textarea';
 import { useLanguage } from '../context/LanguageContext';
 
 /** The send / stop button: grey while empty, ink when there is something to send, red while a run can be stopped. */
 export function sendButton(state: 'idle' | 'ready' | 'stop', size = 'size-9 rounded-xl'): string {
     const tone = state === 'ready'
-        ? 'bg-foreground text-white shadow-[var(--shadow-composer)] pointer-fine:enabled:hover:-translate-y-px pointer-fine:enabled:hover:bg-foreground'
+        ? 'bg-foreground text-primary-foreground shadow-composer pointer-fine:enabled:hover:-translate-y-px pointer-fine:enabled:hover:bg-foreground'
         : state === 'stop'
             ? 'bg-destructive-soft text-destructive pointer-fine:enabled:hover:bg-destructive-border'
             : 'bg-muted text-border-strong';
@@ -105,15 +108,17 @@ const ChatComposerInner = forwardRef<ChatComposerHandle, ChatComposerProps>(({
 
     return (
         <div className={`relative flex min-h-14 items-end gap-2 rounded-xl border border-border px-3 py-2 shadow-none transition-[border-color,box-shadow,transform] focus-within:border-brand/36 focus-within:shadow-[var(--shadow-ring)] motion-reduce:transition-none ${setupLocked ? 'cursor-not-allowed bg-muted/70' : 'bg-background'}`}>
-            <input
+            <Input
                 ref={fileInputRef}
                 type="file"
                 multiple
                 hidden
                 onChange={handleUploadChange}
             />
-            <button
+            <Button
                 type="button"
+                variant="unstyled"
+                size="none"
                 className="inline-flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-xl border-0 bg-transparent text-muted-foreground transition-[background-color,color,box-shadow,transform] disabled:cursor-not-allowed disabled:opacity-58 enabled:active:scale-[0.97] motion-reduce:transition-none motion-reduce:enabled:active:scale-100 pointer-fine:enabled:hover:bg-warm-tint-subtle pointer-fine:enabled:hover:text-foreground"
                 onClick={handleUploadClick}
                 disabled={isUploading || isStreaming || mainComposerLocked}
@@ -121,10 +126,10 @@ const ChatComposerInner = forwardRef<ChatComposerHandle, ChatComposerProps>(({
                 aria-label={t('chat.uploadTooltip')}
             >
                 {isUploading ? <Loader2 size={18} className="animate-spin" /> : <Paperclip size={18} />}
-            </button>
-            <textarea
+            </Button>
+            <Textarea
                 ref={textareaRef}
-                className="max-h-40 min-h-10 flex-1 resize-none overflow-y-auto border-0 bg-transparent px-1 py-2 text-[15px] leading-normal wrap-anywhere whitespace-pre-wrap text-foreground outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:opacity-60"
+                className="max-h-40 min-h-10 flex-1 resize-none overflow-y-auto rounded-none border-0 bg-transparent px-1 py-2 text-ui-md leading-normal wrap-anywhere whitespace-pre-wrap text-foreground shadow-none outline-none placeholder:text-muted-foreground focus-visible:border-transparent focus-visible:ring-0 disabled:cursor-not-allowed disabled:opacity-60"
                 aria-label={t('chat.composerLabel')}
                 placeholder={clarificationLocked ? t('chat.clarificationLockedPlaceholder') : setupLocked ? t('chat.setupLockedPlaceholder') : isStreaming ? t('chat.steerPlaceholder') : t('chat.placeholder')}
                 value={inputValue}
@@ -142,8 +147,10 @@ const ChatComposerInner = forwardRef<ChatComposerHandle, ChatComposerProps>(({
                 disabled={mainComposerLocked}
                 rows={1}
             />
-            <button
+            <Button
                 type="button"
+                variant="unstyled"
+                size="none"
                 className={sendButton(showStopButton ? 'stop' : !mainComposerLocked && inputValue.trim() ? 'ready' : 'idle')}
                 onClick={() => void handlePrimaryAction()}
                 disabled={isUploading || (mainComposerLocked ? !isStreaming : (!isStreaming && !inputValue.trim()))}
@@ -151,7 +158,7 @@ const ChatComposerInner = forwardRef<ChatComposerHandle, ChatComposerProps>(({
                 aria-label={showStopButton ? t('chat.stop') : t('chat.send')}
             >
                 {showStopButton ? <Square size={18} /> : <Send size={18} />}
-            </button>
+            </Button>
         </div>
     );
 });

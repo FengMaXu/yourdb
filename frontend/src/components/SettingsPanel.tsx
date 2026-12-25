@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { UI } from './workspace-ui';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { NativeSelect } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
 import { cn } from '@/lib/utils';
 import ChannelsSettings from './ChannelsSettings';
@@ -450,7 +451,7 @@ const SettingsPanel: React.FC<SettingsPanelProps> = ({ section, onOpenDatabaseSe
 
     return (
         <section className="flex min-w-0 flex-auto flex-col" aria-labelledby="settings-page-title">
-            <header className="flex h-14 flex-none items-center border-b border-border px-8 max-[720px]:pr-4 max-[720px]:pl-12 [&_h1]:m-0 [&_h1]:text-[1rem] [&_h1]:font-semibold [&_h1]:text-foreground">
+            <header className="flex h-14 flex-none items-center border-b border-border px-8 max-[720px]:pr-4 max-[720px]:pl-12 [&_h1]:m-0 [&_h1]:text-base [&_h1]:font-semibold [&_h1]:text-foreground">
                 <h1 id="settings-page-title">{t(`settings.${section}`)}</h1>
             </header>
 
@@ -460,28 +461,32 @@ const SettingsPanel: React.FC<SettingsPanelProps> = ({ section, onOpenDatabaseSe
                     <div className="flex min-h-0 flex-1 max-[720px]:flex-col">
                         {/* Internal Sidebar for Model */}
                         <nav className="flex w-[216px] flex-[0_0_216px] flex-col gap-px overflow-y-auto border-r border-border bg-paper px-3 py-4 max-[720px]:max-h-40 max-[720px]:w-full max-[720px]:flex-none max-[720px]:flex-row max-[720px]:gap-1 max-[720px]:overflow-x-auto max-[720px]:border-r-0 max-[720px]:border-b max-[720px]:p-2" aria-label={t('settings.providers')}>
-                            <button
+                            <Button
                                 type="button"
-                                className={cn('relative flex w-full cursor-pointer items-center gap-2.5 rounded-md border-0 bg-transparent px-2.5 py-2 text-left text-[0.85rem] font-medium text-body transition-[background-color,color,box-shadow] hover:bg-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand max-[720px]:inline-flex max-[720px]:w-auto max-[720px]:flex-none max-[720px]:whitespace-nowrap mb-3.5 max-[720px]:mb-0', modelProvider === MODEL_OVERVIEW_TAB && 'bg-background font-semibold text-foreground shadow-[var(--shadow-active-item)] hover:bg-background')}
+                                variant="unstyled"
+                                size="none"
+                                className={cn('relative flex w-full cursor-pointer items-center gap-2.5 rounded-md border-0 bg-transparent px-2.5 py-2 text-left text-ui-sm font-medium text-body transition-[background-color,color,box-shadow] hover:bg-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand max-[720px]:inline-flex max-[720px]:w-auto max-[720px]:flex-none max-[720px]:whitespace-nowrap mb-3.5 max-[720px]:mb-0', modelProvider === MODEL_OVERVIEW_TAB && 'bg-background font-semibold text-foreground shadow-card-active hover:bg-background')}
                                 aria-current={modelProvider === MODEL_OVERVIEW_TAB ? 'page' : undefined}
                                 onClick={() => { setModelProvider(MODEL_OVERVIEW_TAB); setLlmTestResult(null); setSaveFeedback(null); }}
                             >
                                 <SettingsIcon size={16} />
                                 <span>{t('settings.modelSettings')}</span>
-                            </button>
+                            </Button>
 
-                            <div className="px-2.5 pb-1.5 font-mono text-[0.7rem] text-faint before:content-['--_'] max-[720px]:hidden">{t('settings.providers')}</div>
+                            <div className="px-2.5 pb-1.5 font-mono text-caption text-faint before:content-['--_'] max-[720px]:hidden">{t('settings.providers')}</div>
                             {providers.map(p => (
-                                <button
+                                <Button
                                     key={p.id}
                                     type="button"
-                                    className={cn('relative flex w-full cursor-pointer items-center gap-2.5 rounded-md border-0 bg-transparent px-2.5 py-2 text-left text-[0.85rem] font-medium text-body transition-[background-color,color,box-shadow] hover:bg-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand max-[720px]:inline-flex max-[720px]:w-auto max-[720px]:flex-none max-[720px]:whitespace-nowrap', modelProvider === p.id && 'bg-background font-semibold text-foreground shadow-[var(--shadow-active-item)] hover:bg-background')}
+                                    variant="unstyled"
+                                    size="none"
+                                    className={cn('relative flex w-full cursor-pointer items-center gap-2.5 rounded-md border-0 bg-transparent px-2.5 py-2 text-left text-ui-sm font-medium text-body transition-[background-color,color,box-shadow] hover:bg-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand max-[720px]:inline-flex max-[720px]:w-auto max-[720px]:flex-none max-[720px]:whitespace-nowrap', modelProvider === p.id && 'bg-background font-semibold text-foreground shadow-card-active hover:bg-background')}
                                     aria-current={modelProvider === p.id ? 'page' : undefined}
                                     onClick={() => { setModelProvider(p.id); setLlmTestResult(null); setSaveFeedback(null); }}
                                 >
                                     <span className="size-1.5 flex-none rounded-full bg-border-strong transition-colors data-[on=true]:bg-success data-[on=true]:ring-[3px] data-[on=true]:ring-success/12" data-on={providerConfigs[p.id]?.enabled ? 'true' : undefined} aria-hidden="true" />
                                     <span>{p.label}</span>
-                                </button>
+                                </Button>
                             ))}
                         </nav>
 
@@ -512,7 +517,7 @@ const SettingsPanel: React.FC<SettingsPanelProps> = ({ section, onOpenDatabaseSe
                                         </div>
 
                                         <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-paper px-3.5 py-2.5">
-                                            <code id="settings-default-model" className="font-mono text-[0.875rem] font-semibold text-foreground">{config?.model || t('settings.notSet')}</code>
+                                            <code id="settings-default-model" className="font-mono text-sm font-semibold text-foreground">{config?.model || t('settings.notSet')}</code>
                                             <div className="flex flex-wrap items-center gap-2">
                                                 {modelActive && (
                                                     <Button type="button" variant="outline" size="sm" onClick={() => void handleTestLLM()} disabled={isTestingLLM} busy={isTestingLLM}>
@@ -555,7 +560,7 @@ const SettingsPanel: React.FC<SettingsPanelProps> = ({ section, onOpenDatabaseSe
                                                 role="status"
                                                 aria-live="polite"
                                                 className={cn(
-                                                    'block text-[0.8rem]',
+                                                    'block text-ui-xs',
                                                     saveFeedback ? 'mt-1.5' : 'sr-only',
                                                     saveFeedback?.startsWith('✗') ? 'text-destructive' : 'text-success',
                                                 )}
@@ -585,8 +590,10 @@ const SettingsPanel: React.FC<SettingsPanelProps> = ({ section, onOpenDatabaseSe
                                                 value={providerConfigs[modelProvider]?.apiKey || ''}
                                                 onChange={e => updateProviderConfig(modelProvider, { apiKey: e.target.value })}
                                             />
-                                            <button
+                                            <Button
                                                 type="button"
+                                                variant="unstyled"
+                                                size="none"
                                                 data-adorn
                                                 className={UI.inputAdorn}
                                                 onClick={() => setShowPassword(prev => !prev)}
@@ -594,7 +601,7 @@ const SettingsPanel: React.FC<SettingsPanelProps> = ({ section, onOpenDatabaseSe
                                                 aria-pressed={showPassword}
                                             >
                                                 <Eye size={16} />
-                                            </button>
+                                            </Button>
                                         </div>
                                         <a className={UI.link} href={providers.find(p => p.id === modelProvider)?.apiKeyUrl || '#'} target="_blank" rel="noreferrer">
                                             {t('settings.howToGetToken')} <ExternalLink size={13} />
@@ -700,11 +707,11 @@ const SettingsPanel: React.FC<SettingsPanelProps> = ({ section, onOpenDatabaseSe
                                     <Database size={15} aria-hidden="true" />
                                     <span>{t('settings.dbDriver')}</span>
                                 </label>
-                                <select id="settings-db-driver" className={UI.select} value={dbDriver} onChange={e => changeDbDriver(e.target.value as DatabaseDriver)}>
+                                <NativeSelect id="settings-db-driver" className={UI.select} value={dbDriver} onChange={e => changeDbDriver(e.target.value as DatabaseDriver)}>
                                     <option value="mysql">MySQL</option>
                                     <option value="postgres">PostgreSQL</option>
                                     <option value="sqlite">SQLite</option>
-                                </select>
+                                </NativeSelect>
                             </div>
 
                             {dbDriver !== 'sqlite' && (<>
@@ -790,9 +797,9 @@ const SettingsPanel: React.FC<SettingsPanelProps> = ({ section, onOpenDatabaseSe
                     <div className="mx-auto flex w-full max-w-[960px] min-h-0 flex-1 flex-col">
                         <Tabs value={advancedTab} onValueChange={(next) => setAdvancedTab(next as AdvancedTab)} className="mb-6 gap-0">
                             <TabsList aria-label={t('settings.advanced')} className="h-9 bg-paper p-1 border border-border">
-                                <TabsTrigger value="mcp" title={t('sidebar.integrationsTooltip')} className="px-3.5 text-[0.85rem]">MCP</TabsTrigger>
-                                <TabsTrigger value="environment" className="px-3.5 text-[0.85rem]">{t('settings.environment')}</TabsTrigger>
-                                <TabsTrigger value="skills" title={t('sidebar.workflowsTooltip')} className="px-3.5 text-[0.85rem]">Skills</TabsTrigger>
+                                <TabsTrigger value="mcp" title={t('sidebar.integrationsTooltip')} className="px-3.5 text-ui-sm">MCP</TabsTrigger>
+                                <TabsTrigger value="environment" className="px-3.5 text-ui-sm">{t('settings.environment')}</TabsTrigger>
+                                <TabsTrigger value="skills" title={t('sidebar.workflowsTooltip')} className="px-3.5 text-ui-sm">Skills</TabsTrigger>
                             </TabsList>
                         </Tabs>
 
@@ -824,8 +831,8 @@ const SettingsPanel: React.FC<SettingsPanelProps> = ({ section, onOpenDatabaseSe
                                         </div>
                                     </div>
                                     <div className={UI.segmented} role="group" aria-label={t('settings.python')}>
-                                        <button type="button" aria-pressed={pythonRuntime.mode === 'bundled'} onClick={() => { setPythonRuntime({ mode: 'bundled' }); setPythonTestResult(null); }}>{t('settings.bundledPython')}</button>
-                                        <button type="button" aria-pressed={pythonRuntime.mode === 'external'} onClick={() => { setPythonRuntime({ mode: 'external', executable: pythonExecutable }); setPythonTestResult(null); }}>{t('settings.externalPython')}</button>
+                                        <Button type="button" variant="unstyled" size="none" aria-pressed={pythonRuntime.mode === 'bundled'} onClick={() => { setPythonRuntime({ mode: 'bundled' }); setPythonTestResult(null); }}>{t('settings.bundledPython')}</Button>
+                                        <Button type="button" variant="unstyled" size="none" aria-pressed={pythonRuntime.mode === 'external'} onClick={() => { setPythonRuntime({ mode: 'external', executable: pythonExecutable }); setPythonTestResult(null); }}>{t('settings.externalPython')}</Button>
                                     </div>
                                     <div className={UI.field}>
                                         <label className={UI.label} htmlFor="settings-python-executable">{t('settings.pythonExecutable')}</label>

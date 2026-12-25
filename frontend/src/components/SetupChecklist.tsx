@@ -7,18 +7,18 @@ import { cn } from '@/lib/utils';
 
 function Mark({ state, index }: { state: StepState; index: number }) {
     if (state === 'ready') {
-        return <span className="inline-flex size-6 shrink-0 items-center justify-center rounded-full bg-success text-white"><Check size={14} strokeWidth={3} /></span>;
+        return <span className="inline-flex size-6 shrink-0 items-center justify-center rounded-full bg-success text-brand-foreground"><Check size={14} strokeWidth={3} /></span>;
     }
     if (state === 'checking') {
         return <span className="inline-flex size-6 shrink-0 items-center justify-center text-faint"><LoaderCircle size={16} className="animate-spin motion-reduce:animate-none" /></span>;
     }
-    return <span className="inline-flex size-6 shrink-0 items-center justify-center rounded-full border border-warm-tint-border-strong font-mono text-[0.72rem] text-brand">{index}</span>;
+    return <span className="inline-flex size-6 shrink-0 items-center justify-center rounded-full border border-warm-tint-border-strong font-mono text-caption text-brand">{index}</span>;
 }
 
 function Result({ result }: { result: ProbeResult | null }) {
     if (!result) return null;
     return (
-        <p className={cn('m-0 text-[0.8rem] leading-[1.5] break-words', result.success ? 'text-success' : 'text-destructive')} role={result.success ? 'status' : 'alert'}>
+        <p className={cn('m-0 text-ui-xs leading-[1.5] break-words', result.success ? 'text-success' : 'text-destructive')} role={result.success ? 'status' : 'alert'}>
             {result.message}
         </p>
     );
@@ -90,7 +90,7 @@ export const SetupChecklist: React.FC<SetupChecklistProps> = ({ onStartSetup }) 
                 : readiness.databaseProblem ? t('setup.database.failed') : t('setup.database.missing'),
             body: readiness.database === 'missing' && (
                 <>
-                    {readiness.databaseProblem && <p className="m-0 text-[0.8rem] leading-[1.5] break-words text-destructive">{readiness.databaseProblem}</p>}
+                    {readiness.databaseProblem && <p className="m-0 text-ui-xs leading-[1.5] break-words text-destructive">{readiness.databaseProblem}</p>}
                     <div className="flex flex-wrap gap-2">
                         <Button type="button" size="sm" onClick={() => openStep('database')}>{t('setup.database.connect')}</Button>
                         <Button type="button" variant="outline" size="sm" disabled={busy === 'sample'} busy={busy === 'sample'} onClick={() => void trySample()}>
@@ -105,17 +105,17 @@ export const SetupChecklist: React.FC<SetupChecklistProps> = ({ onStartSetup }) 
 
     return (
         <section className="flex flex-col gap-2.5" aria-labelledby="setup-checklist-title">
-            <span className="font-mono text-[0.75rem] text-faint" aria-hidden="true">-- {t('setup.caption')}</span>
-            <h2 id="setup-checklist-title" className="m-0 text-[clamp(1.5rem,2.4vw,1.95rem)] leading-[1.2] font-[650] tracking-[-0.02em] text-balance text-foreground">{t('setup.title')}</h2>
-            <p className="m-0 text-[length:var(--font-size-body-sm)] leading-[1.65] text-pretty text-muted-foreground">{t('setup.hint')}</p>
+            <span className="font-mono text-xs text-faint" aria-hidden="true">-- {t('setup.caption')}</span>
+            <h2 id="setup-checklist-title" className="m-0 text-display-md leading-[1.2] font-[650] tracking-[-0.02em] text-balance text-foreground">{t('setup.title')}</h2>
+            <p className="m-0 text-sm leading-[1.65] text-pretty text-muted-foreground">{t('setup.hint')}</p>
             <ol className="m-0 mt-3 flex list-none flex-col gap-2.5 p-0">
                 {rows.map((row, index) => (
                     <li key={row.key} className="flex items-start gap-3.5 rounded-xl border border-border bg-background px-[18px] py-4">
                         <Mark state={row.state} index={index + 1} />
                         <div className="flex min-w-0 flex-auto flex-col gap-2">
                             <div className="flex flex-col gap-0.5">
-                                <span className="text-[0.925rem] font-semibold text-foreground">{row.title}</span>
-                                <span className="text-[0.82rem] leading-[1.5] text-muted-foreground">{row.detail}</span>
+                                <span className="text-ui-md font-semibold text-foreground">{row.title}</span>
+                                <span className="text-ui-xs leading-[1.5] text-muted-foreground">{row.detail}</span>
                             </div>
                             {row.body}
                         </div>

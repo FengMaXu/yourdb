@@ -11,7 +11,7 @@ import {
 } from '../api/client';
 import { getMcpConfigViaRuntime, getMcpServersViaRuntime, listSkillsViaRuntime, restartMcpServerViaRuntime, saveMcpConfigViaRuntime, testMcpServerViaRuntime } from '../api/runtime-client';
 import { useLanguage } from '../context/LanguageContext';
-import McpSettings, { type McpFieldErrors } from './plugins/McpSettings';
+import McpSettings, { type McpFieldErrors, type McpStatusMeta } from './plugins/McpSettings';
 import { McpIconTile, McpStatus, REDUCED_MOTION } from './plugins/parts';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -56,7 +56,7 @@ function PaneTabs({
                     <TabsTrigger
                         key={item.value}
                         value={item.value}
-                        className="h-auto flex-none rounded-none border-0 px-0 pt-0 pb-3 text-[0.9rem] font-medium text-muted-foreground hover:text-foreground focus-visible:rounded-sm focus-visible:ring-0 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-brand data-active:font-semibold data-active:text-foreground group-data-horizontal/tabs:after:-bottom-px group-data-horizontal/tabs:after:rounded-t-full"
+                        className="h-auto flex-none rounded-none border-0 px-0 pt-0 pb-3 text-ui-md font-medium text-muted-foreground hover:text-foreground focus-visible:rounded-sm focus-visible:ring-0 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-brand data-active:font-semibold data-active:text-foreground group-data-horizontal/tabs:after:-bottom-px group-data-horizontal/tabs:after:rounded-t-full"
                     >
                         {item.label}
                     </TabsTrigger>
@@ -70,8 +70,10 @@ function PaneTabs({
 /** A frameless icon action whose label slides out on hover or keyboard focus. */
 function RevealButton({ label, onClick, disabled, children }: { label: string; onClick: () => void; disabled?: boolean; children: React.ReactNode }) {
     return (
-        <button
+        <Button
             type="button"
+            variant="unstyled"
+            size="none"
             className="group/reveal inline-flex h-[34px] cursor-pointer items-center border-0 bg-transparent px-2 whitespace-nowrap text-muted-foreground [font:inherit] transition-colors enabled:hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50 focus-visible:rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
             onClick={onClick}
             disabled={disabled}
@@ -79,12 +81,12 @@ function RevealButton({ label, onClick, disabled, children }: { label: string; o
         >
             {children}
             <span
-                className="inline-block max-w-0 overflow-hidden text-[0.82rem] whitespace-nowrap opacity-0 transition-[max-width,opacity,margin] group-focus-visible/reveal:ml-1.5 group-focus-visible/reveal:max-w-[8em] group-focus-visible/reveal:opacity-100 group-enabled/reveal:group-hover/reveal:ml-1.5 group-enabled/reveal:group-hover/reveal:max-w-[8em] group-enabled/reveal:group-hover/reveal:opacity-100 motion-reduce:transition-none"
+                className="inline-block max-w-0 overflow-hidden text-ui-sm whitespace-nowrap opacity-0 transition-[max-width,opacity,margin] group-focus-visible/reveal:ml-1.5 group-focus-visible/reveal:max-w-[8em] group-focus-visible/reveal:opacity-100 group-enabled/reveal:group-hover/reveal:ml-1.5 group-enabled/reveal:group-hover/reveal:max-w-[8em] group-enabled/reveal:group-hover/reveal:opacity-100 motion-reduce:transition-none"
                 aria-hidden="true"
             >
                 {label}
             </span>
-        </button>
+        </Button>
     );
 }
 
@@ -482,24 +484,24 @@ const PluginsPanel: React.FC<PluginsPanelProps> = ({ tab, onOpenDatabaseSettings
 
     const isHostManaged = (server: MCPServerStatus) => Boolean(server.host_managed);
 
-    const getServerStatusMeta = (server: MCPServerStatus) => {
+    const getServerStatusMeta = (server: MCPServerStatus): McpStatusMeta => {
         if (isHostManaged(server) && !server.enabled) {
-            return { label: t('plugins.notConfigured'), fg: 'var(--muted-foreground)', bg: 'var(--muted)' };
+            return { label: t('plugins.notConfigured'), tone: 'muted' };
         }
         const status = !server.enabled ? 'disabled' : (server.status || (server.connected ? 'connected' : 'disconnected'));
         if (status === 'connected') {
-            return { label: t('plugins.connected'), fg: 'var(--success)', bg: 'var(--success-soft)', live: true };
+            return { label: t('plugins.connected'), tone: 'ok', live: true };
         }
         if (status === 'connecting') {
-            return { label: t('plugins.connecting'), fg: 'var(--link)', bg: 'var(--link-soft)' };
+            return { label: t('plugins.connecting'), tone: 'link' };
         }
         if (status === 'error') {
-            return { label: t('plugins.error'), fg: 'var(--destructive)', bg: 'var(--destructive-soft)' };
+            return { label: t('plugins.error'), tone: 'error' };
         }
         if (status === 'disabled') {
-            return { label: t('plugins.disabled'), fg: 'var(--muted-foreground)', bg: 'var(--muted)' };
+            return { label: t('plugins.disabled'), tone: 'muted' };
         }
-        return { label: t('plugins.disconnected'), fg: 'var(--warning)', bg: 'var(--warning-soft)' };
+        return { label: t('plugins.disconnected'), tone: 'warn' };
     };
 
     const content = (
@@ -550,27 +552,27 @@ const PluginsPanel: React.FC<PluginsPanelProps> = ({ tab, onOpenDatabaseSettings
                                 {displayedMcpServers.map((server, index) => {
                                     const isToggling = pendingToggleServer === server.name;
                                     const isRestarting = pendingRestartServer === server.name;
-                                    const statusMeta = !statusesLoaded && !statusError && server.enabled
-                                        ? { label: t('plugins.connecting'), fg: 'var(--link)', bg: 'var(--link-soft)' }
+                                    const statusMeta: McpStatusMeta = !statusesLoaded && !statusError && server.enabled
+                                        ? { label: t('plugins.connecting'), tone: 'link' }
                                         : getServerStatusMeta(server);
                                     const live = statusesLoaded && server.connected;
                                     const CardIcon = isHostManaged(server) ? Database : server.preset ? PlugZap : Server;
                                     return (
                                         <li
                                             key={server.key}
-                                            className="grid animate-rise-sm grid-cols-[auto_minmax(0,1fr)] items-start gap-4 rounded-xl border border-border bg-background p-4 transition-[border-color,box-shadow] [animation-delay:calc(var(--i)*60ms)] hover:border-input hover:shadow-[var(--shadow-card-elevated)] min-[761px]:grid-cols-[auto_minmax(0,1fr)_auto] min-[761px]:items-center min-[761px]:px-5 min-[761px]:py-[18px]"
+                                            className="grid animate-rise-sm grid-cols-[auto_minmax(0,1fr)] items-start gap-4 rounded-xl border border-border bg-card p-4 transition-[border-color,box-shadow] [animation-delay:calc(var(--i)*60ms)] hover:border-input hover:shadow-card min-[761px]:grid-cols-[auto_minmax(0,1fr)_auto] min-[761px]:items-center min-[761px]:px-5 min-[761px]:py-[18px]"
                                             style={{ '--i': index } as React.CSSProperties}
                                         >
                                             <McpIconTile off={!server.enabled}><CardIcon /></McpIconTile>
                                             <div className="min-w-0">
-                                                <div className="mb-1 flex flex-wrap items-center gap-2 text-[0.95rem] font-semibold text-foreground">
+                                                <div className="mb-1 flex flex-wrap items-center gap-2 text-ui-md font-semibold text-foreground">
                                                     <span className={server.enabled ? undefined : 'text-muted-foreground'}>{server.preset?.title ?? server.name}</span>
                                                     <McpStatus {...statusMeta} live={live} />
                                                     {live && server.tool_count > 0 && (
                                                         <span className="text-xs font-medium text-muted-foreground tabular-nums">{t('plugins.toolCount').replace('{count}', String(server.tool_count))}</span>
                                                     )}
                                                 </div>
-                                                <p className="m-0 text-[0.85rem] leading-relaxed text-muted-foreground">{server.description || t('plugins.noDesc')}</p>
+                                                <p className="m-0 text-ui-base leading-relaxed text-muted-foreground">{server.description || t('plugins.noDesc')}</p>
                                                 {server.error && (
                                                     <p role="alert" className="mt-1.5 mb-0 text-xs leading-relaxed text-destructive">{server.error}</p>
                                                 )}
@@ -645,29 +647,29 @@ const PluginsPanel: React.FC<PluginsPanelProps> = ({ tab, onOpenDatabaseSettings
                             <div role="alert" aria-live="assertive" className={cn(UI.alert, 'mb-4')} data-tone="error">{skillsError}</div>
                         ) : null}
                         {isLoadingSkills ? (
-                            <div role="status" className="mt-16 text-center text-[0.875rem] text-muted-foreground">{t('plugins.loadingSkills')}</div>
+                            <div role="status" className="mt-16 text-center text-sm text-muted-foreground">{t('plugins.loadingSkills')}</div>
                         ) : skills.length === 0 ? (
-                            <div role="status" className="mt-16 text-center text-[0.875rem] text-muted-foreground">
+                            <div role="status" className="mt-16 text-center text-sm text-muted-foreground">
                                 {t('plugins.noSkills')}
                             </div>
                         ) : filteredSkills.length === 0 ? (
-                            <div role="status" className="mt-16 text-center text-[0.875rem] text-muted-foreground">
+                            <div role="status" className="mt-16 text-center text-sm text-muted-foreground">
                                 {t('plugins.noSearchResults')}
                             </div>
                         ) : (
                             <ul className="m-0 grid list-none gap-2.5 p-0">
                                 {filteredSkills.map((skill, index) => (
-                                    <li key={skill.name} className="grid animate-rise-sm grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-4 rounded-xl border border-border bg-background px-5 py-[18px] transition-[border-color,box-shadow] [animation-delay:calc(var(--i)*50ms)] hover:border-input hover:shadow-[var(--shadow-card-elevated)] motion-reduce:animate-none motion-reduce:transition-none max-[720px]:grid-cols-[auto_minmax(0,1fr)] max-[720px]:[&>:last-child]:col-start-2" style={{ '--i': index } as React.CSSProperties}>
+                                    <li key={skill.name} className="grid animate-rise-sm grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-4 rounded-xl border border-border bg-card px-5 py-[18px] transition-[border-color,box-shadow] [animation-delay:calc(var(--i)*50ms)] hover:border-input hover:shadow-card motion-reduce:animate-none motion-reduce:transition-none max-[720px]:grid-cols-[auto_minmax(0,1fr)] max-[720px]:[&>:last-child]:col-start-2" style={{ '--i': index } as React.CSSProperties}>
                                         <span className={UI.cardIcon} aria-hidden="true"><Sparkles className="size-[18px]" /></span>
                                         <div>
-                                            <div className="font-mono text-[0.9rem] font-[650] text-foreground">{skill.name}</div>
-                                            <p className="mt-1 mb-0 text-[0.85rem] leading-[1.6] text-muted-foreground">{skill.description}</p>
+                                            <div className="font-mono text-ui-md font-[650] text-foreground">{skill.name}</div>
+                                            <p className="mt-1 mb-0 text-ui-base leading-[1.6] text-muted-foreground">{skill.description}</p>
                                             {skill.when_to_use && (
-                                                <p className="mt-2.5 mb-0 text-[0.8rem] leading-[1.6] break-all text-body [&_span]:text-muted-foreground"><span>{t('plugins.whenToUse')}{t('common.colon')}</span>{skill.when_to_use}</p>
+                                                <p className="mt-2.5 mb-0 text-ui-sm leading-[1.6] break-all text-body [&_span]:text-muted-foreground"><span>{t('plugins.whenToUse')}{t('common.colon')}</span>{skill.when_to_use}</p>
                                             )}
                                             {/* The runtime's skill list carries no file location; show the row only when one is known. */}
                                             {skill.location && (
-                                                <p className={cn(UI.mono, 'mt-2.5 mb-0 text-[0.8rem] leading-[1.6] break-all text-body [&_span]:text-muted-foreground')}><span>{t('plugins.path')}{t('common.colon')}</span>{skill.location}</p>
+                                                <p className={cn(UI.mono, 'mt-2.5 mb-0 text-ui-sm leading-[1.6] break-all text-body [&_span]:text-muted-foreground')}><span>{t('plugins.path')}{t('common.colon')}</span>{skill.location}</p>
                                             )}
                                         </div>
                                         <span className={cn(UI.pill, 'w-fit self-start')}>{skill.source_scope}</span>
@@ -686,7 +688,7 @@ const PluginsPanel: React.FC<PluginsPanelProps> = ({ tab, onOpenDatabaseSettings
 
     return (
         <section className="flex min-w-0 flex-auto flex-col" aria-labelledby="plugins-page-title">
-            <header className="flex h-14 flex-none items-center border-b border-border px-8 max-[720px]:pr-4 max-[720px]:pl-12 [&_h1]:m-0 [&_h1]:text-[1rem] [&_h1]:font-semibold [&_h1]:text-foreground">
+            <header className="flex h-14 flex-none items-center border-b border-border px-8 max-[720px]:pr-4 max-[720px]:pl-12 [&_h1]:m-0 [&_h1]:text-base [&_h1]:font-semibold [&_h1]:text-foreground">
                 <h1 id="plugins-page-title">{tab === 'MCP' ? t('plugins.mcp') : t('plugins.skills')}</h1>
             </header>
 

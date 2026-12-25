@@ -1,5 +1,6 @@
 import React from 'react';
 import { ChevronDown } from 'lucide-react';
+import { Button } from '@/components/ui/button';
 import { useLanguage } from '../../context/LanguageContext';
 
 export interface BasisDisclosureNotice {
@@ -68,15 +69,15 @@ const BasisDisclosureFooter: React.FC<BasisDisclosureFooterProps> = ({
     return (
         <div
             data-slot="basis-disclosure-footer"
-            className="mt-3 rounded-xl border border-border bg-paper/85 px-3.5 py-2.5 text-[12px] leading-[1.6] text-body"
+            className="mt-3 rounded-xl border border-border bg-paper/85 px-3.5 py-2.5 text-xs leading-[1.6] text-body"
         >
             <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1.5">
                 <div className="order-1 flex shrink-0 items-center gap-2">
-                    <span className="shrink-0 text-[11.5px] font-semibold tracking-[0.01em] text-muted-foreground">
+                    <span className="shrink-0 text-caption font-semibold tracking-[0.01em] text-muted-foreground">
                         {t('audit.footer.dataBasis')}
                     </span>
                     {hasAssumptions || needsAttention ? (
-                        <span className="shrink-0 rounded-full border border-warning-border bg-warning-soft px-2 py-0.5 text-[10.5px] font-medium text-warning">
+                        <span className="shrink-0 rounded-full border border-warning-border bg-warning-soft px-2 py-0.5 text-2xs font-medium text-warning">
                             {assumedCount
                                 ? t('audit.footer.assumedCount').replace('{count}', String(assumedCount))
                                 : hasAssumptions
@@ -84,29 +85,31 @@ const BasisDisclosureFooter: React.FC<BasisDisclosureFooterProps> = ({
                                     : t('audit.footer.check')}
                         </span>
                     ) : isVerified ? (
-                        <span className="shrink-0 rounded-full border border-success-border bg-success-soft px-2 py-0.5 text-[10.5px] font-medium text-success">
+                        <span className="shrink-0 rounded-full border border-success-border bg-success-soft px-2 py-0.5 text-2xs font-medium text-success">
                             {t('audit.footer.verified')}
                         </span>
                     ) : null}
                 </div>
                 {inlineDisclosure && (
-                    <div className="order-3 min-w-0 basis-full text-[12.5px] leading-[1.6] break-words text-warning min-[721px]:order-2 min-[721px]:basis-auto min-[721px]:flex-1">
+                    <div className="order-3 min-w-0 basis-full text-xs leading-[1.6] break-words text-warning min-[721px]:order-2 min-[721px]:basis-auto min-[721px]:flex-1">
                         {inlineDisclosure}
                     </div>
                 )}
                 {basis && (
-                    <div className="order-3 min-w-0 basis-full text-[12.5px] leading-[1.6] break-words text-body min-[721px]:order-2 min-[721px]:basis-auto min-[721px]:flex-1 [&_code]:rounded [&_code]:border [&_code]:border-border [&_code]:bg-background [&_code]:px-1.5 [&_code]:py-0.5 [&_code]:font-mono [&_code]:text-[11.5px] [&_code]:break-all [&_p]:m-0 [&_p]:inline">
+                    <div className="order-3 min-w-0 basis-full text-xs leading-[1.6] break-words text-body min-[721px]:order-2 min-[721px]:basis-auto min-[721px]:flex-1 [&_code]:rounded [&_code]:border [&_code]:border-border [&_code]:bg-background [&_code]:px-1.5 [&_code]:py-0.5 [&_code]:font-mono [&_code]:text-caption [&_code]:break-all [&_p]:m-0 [&_p]:inline">
                         {basis}
                     </div>
                 )}
                 {onOpenAudit && (
-                    <button
+                    <Button
                         type="button"
+                        variant="unstyled"
+                        size="none"
                         onClick={onOpenAudit}
-                        className="order-2 ml-auto shrink-0 cursor-pointer border-0 bg-transparent p-0 text-[12px] font-medium text-brand hover:underline focus-visible:rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand min-[721px]:order-3 min-[721px]:ml-0"
+                        className="order-2 ml-auto shrink-0 cursor-pointer border-0 bg-transparent p-0 text-xs font-medium text-brand hover:underline focus-visible:rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand min-[721px]:order-3 min-[721px]:ml-0"
                     >
                         {t('audit.footer.openAudit')}
-                    </button>
+                    </Button>
                 )}
             </div>
 
@@ -115,7 +118,7 @@ const BasisDisclosureFooter: React.FC<BasisDisclosureFooterProps> = ({
                     {assumptionPills.map((item) => (
                         <span
                             key={item}
-                            className="inline-flex items-center rounded-full border border-warning-border bg-warning-soft px-2 py-0.5 text-[11px] font-medium text-warning"
+                            className="inline-flex items-center rounded-full border border-warning-border bg-warning-soft px-2 py-0.5 text-caption font-medium text-warning"
                         >
                             {item}
                         </span>
@@ -126,28 +129,28 @@ const BasisDisclosureFooter: React.FC<BasisDisclosureFooterProps> = ({
             {hasDetails && (
                 <div className={basis || assumptionPills.length > 0 ? 'mt-2 border-t border-border/80 pt-2' : 'mt-1.5'}>
                     <details open className="group/disclosure">
-                        <summary className="flex cursor-pointer list-none items-center gap-1.5 text-[11.5px] font-semibold text-muted-foreground select-none hover:text-foreground [&::-webkit-details-marker]:hidden">
+                        <summary className="flex cursor-pointer list-none items-center gap-1.5 text-caption font-semibold text-muted-foreground select-none hover:text-foreground [&::-webkit-details-marker]:hidden">
                             <ChevronDown className="size-3.5 transition-transform group-open/disclosure:rotate-0 -rotate-90" aria-hidden="true" />
                             <span>{t('audit.footer.disclosureHeading')}</span>
                         </summary>
                         <div className="mt-1.5 grid gap-1 pl-0.5">
                             {notices.map((notice) => (
-                                <div key={`${notice.code}:${notice.field ?? ''}`} className="text-[12px] text-muted-foreground">
+                                <div key={`${notice.code}:${notice.field ?? ''}`} className="text-xs text-muted-foreground">
                                     {notice.message}
                                 </div>
                             ))}
                             {checks.map((check) => (
-                                <div key={`check:${check.code}:${check.field}`} className="text-[12px] text-warning">
+                                <div key={`check:${check.code}:${check.field}`} className="text-xs text-warning">
                                     {check.message}
                                 </div>
                             ))}
                             {disclosure && (
-                                <div className="text-[12px] text-muted-foreground">
+                                <div className="text-xs text-muted-foreground">
                                     {disclosure}
                                 </div>
                             )}
                             {declaredFields.length > 0 && (
-                                <div className="text-[12px] text-muted-foreground">
+                                <div className="text-xs text-muted-foreground">
                                     {t('audit.declaredFieldsLong')}
                                 </div>
                             )}

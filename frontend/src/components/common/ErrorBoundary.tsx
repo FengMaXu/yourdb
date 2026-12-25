@@ -123,14 +123,14 @@ class ErrorBoundaryInner extends React.Component<ErrorBoundaryInnerProps, ErrorB
                 )}
             >
                 <AlertTriangle className="size-4 shrink-0" aria-hidden="true" />
-                <AlertTitle className={cn(level !== 'widget' && 'text-[15px] font-semibold')}>
+                <AlertTitle className={cn(level !== 'widget' && 'text-ui-md font-semibold')}>
                     {heading}
                 </AlertTitle>
                 <AlertDescription className="mt-1 space-y-2.5 text-body">
-                    <p className="m-0 text-[13px] leading-relaxed">{body}</p>
+                    <p className="m-0 text-ui-xs leading-relaxed">{body}</p>
                     {detail && (
                         <p
-                            className="m-0 rounded-md bg-muted/60 px-2.5 py-1.5 font-mono text-[12px] break-words text-destructive"
+                            className="m-0 rounded-md bg-muted/60 px-2.5 py-1.5 font-mono text-xs break-words text-destructive"
                             aria-label={t('errorBoundary.details')}
                         >
                             {detail}
