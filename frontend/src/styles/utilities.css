@@ -17,3 +17,35 @@
     background: var(--border-strong);
   }
 }
+
+/* Coordinated z-index layers backed by --z-* tokens in theme.css. */
+@utility z-raised {
+  z-index: var(--z-raised);
+}
+@utility z-sticky {
+  z-index: var(--z-sticky);
+}
+@utility z-drawer {
+  z-index: var(--z-drawer);
+}
+@utility z-popover {
+  z-index: var(--z-popover);
+}
+@utility z-modal {
+  z-index: var(--z-modal);
+}
+@utility z-preview {
+  z-index: var(--z-preview);
+}
+@utility z-preview-content {
+  z-index: var(--z-preview-content);
+}
+@utility z-preview-controls {
+  z-index: var(--z-preview-controls);
+}
+@utility z-drag-overlay {
+  z-index: var(--z-drag-overlay);
+}
+@utility z-skip {
+  z-index: var(--z-skip);
+}

@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Check, ChevronDown, Database, Eye, EyeOff, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { NativeSelect } from '@/components/ui/select';
 import type { AIConfig, DatabaseDriver } from '../api/client';
 import {
     getConfigViaRuntime,
@@ -339,21 +340,23 @@ export const QuickSetupDrawer: React.FC<QuickSetupDrawerProps> = ({
     return (
         <aside
             aria-label={t('setup.drawer.title')}
-            className="flex h-full w-[340px] shrink-0 flex-col border-l border-border bg-white max-[720px]:fixed max-[720px]:inset-0 max-[720px]:z-40 max-[720px]:w-full max-[720px]:border-l-0"
+            className="flex h-full w-[340px] shrink-0 flex-col border-l border-border bg-background max-[720px]:fixed max-[720px]:inset-0 max-[720px]:z-40 max-[720px]:w-full max-[720px]:border-l-0"
         >
             {/* Header */}
             <div className="flex h-14 shrink-0 items-center justify-between border-b border-border px-5">
-                <h2 className="m-0 text-[0.95rem] font-semibold tracking-[-0.01em] text-foreground">
+                <h2 className="m-0 text-ui-md font-semibold tracking-[-0.01em] text-foreground">
                     {t('setup.drawer.title')}
                 </h2>
-                <button
+                <Button
                     type="button"
+                    variant="unstyled"
+                    size="none"
                     onClick={onClose}
                     aria-label={t('setup.drawer.close')}
                     className="inline-flex size-7 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-muted-foreground transition-colors hover:bg-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
                 >
                     <X size={16} aria-hidden="true" />
-                </button>
+                </Button>
             </div>
 
             {/* Body */}
@@ -364,12 +367,14 @@ export const QuickSetupDrawer: React.FC<QuickSetupDrawerProps> = ({
                         aria-label={t('setup.drawer.title')}
                         className="mb-5 flex items-center gap-2 border-b border-border pb-4"
                     >
-                        <button
+                        <Button
                             type="button"
+                            variant="unstyled"
+                            size="none"
                             onClick={() => onStepChange('model')}
                             aria-current={step === 'model' ? 'step' : undefined}
                             className={cn(
-                                'inline-flex cursor-pointer items-center gap-1.5 border-0 bg-transparent p-0 text-[0.8rem] transition-colors focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand',
+                                'inline-flex cursor-pointer items-center gap-1.5 border-0 bg-transparent p-0 text-ui-sm transition-colors focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand',
                                 step === 'model'
                                     ? 'font-semibold text-brand'
                                     : readiness.model === 'ready'
@@ -383,14 +388,16 @@ export const QuickSetupDrawer: React.FC<QuickSetupDrawerProps> = ({
                                 <span className="size-2 rounded-full bg-brand" aria-hidden="true" />
                             ) : null}
                             <span>{t('setup.drawer.stepModel')}</span>
-                        </button>
-                        <span className="text-[0.75rem] text-border-strong" aria-hidden="true">/</span>
-                        <button
+                        </Button>
+                        <span className="text-xs text-border-strong" aria-hidden="true">/</span>
+                        <Button
                             type="button"
+                            variant="unstyled"
+                            size="none"
                             onClick={() => onStepChange('database')}
                             aria-current={step === 'database' ? 'step' : undefined}
                             className={cn(
-                                'inline-flex cursor-pointer items-center gap-1.5 border-0 bg-transparent p-0 text-[0.8rem] transition-colors focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand',
+                                'inline-flex cursor-pointer items-center gap-1.5 border-0 bg-transparent p-0 text-ui-sm transition-colors focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand',
                                 step === 'database'
                                     ? 'font-semibold text-brand'
                                     : readiness.database === 'ready'
@@ -404,19 +411,19 @@ export const QuickSetupDrawer: React.FC<QuickSetupDrawerProps> = ({
                                 <span className="size-2 rounded-full bg-brand" aria-hidden="true" />
                             ) : null}
                             <span>{t('setup.drawer.stepDatabase')}</span>
-                        </button>
+                        </Button>
                     </nav>
 
                     {/* Step 1: Model */}
                     {step === 'model' && (
                         <form className="flex flex-col gap-4" onSubmit={(e) => void handleSaveModel(e)}>
                             <div className={UI.field}>
-                                <label className="text-[0.8rem] font-medium text-foreground" htmlFor="quick-setup-provider">
+                                <label className="text-ui-sm font-medium text-foreground" htmlFor="quick-setup-provider">
                                     {t('setup.drawer.provider')}
                                 </label>
-                                <select
+                                <NativeSelect
                                     id="quick-setup-provider"
-                                    className={cn(UI.select, 'h-9 text-[0.84rem]')}
+                                    className={cn(UI.select, 'h-9 text-ui-base')}
                                     value={providerId}
                                     onChange={(e) => handleProviderChange(e.target.value)}
                                 >
@@ -425,19 +432,19 @@ export const QuickSetupDrawer: React.FC<QuickSetupDrawerProps> = ({
                                             {providerLabel(id, t)}
                                         </option>
                                     ))}
-                                </select>
+                                </NativeSelect>
                             </div>
 
                             <div className={UI.field}>
                                 <div className="flex items-center justify-between gap-2">
-                                    <label className="text-[0.8rem] font-medium text-foreground" htmlFor="quick-setup-api-key">
+                                    <label className="text-ui-sm font-medium text-foreground" htmlFor="quick-setup-api-key">
                                         {t('setup.drawer.apiKey')}
                                     </label>
                                     <a
                                         href={selectedProvider.apiKeyUrl}
                                         target="_blank"
                                         rel="noreferrer"
-                                        className="text-[0.76rem] font-medium text-brand no-underline hover:underline"
+                                        className="text-xs font-medium text-brand no-underline hover:underline"
                                     >
                                         {t('setup.drawer.getApiKey')}
                                     </a>
@@ -454,10 +461,12 @@ export const QuickSetupDrawer: React.FC<QuickSetupDrawerProps> = ({
                                             setApiKeyForCurrentScope(e.target.value);
                                             setModelFeedback(null);
                                         }}
-                                        className={cn(UI.mono, 'h-9 text-[0.82rem]')}
+                                        className={cn(UI.mono, 'h-9 text-ui-sm')}
                                     />
-                                    <button
+                                    <Button
                                         type="button"
+                                        variant="unstyled"
+                                        size="none"
                                         data-adorn
                                         className={UI.inputAdorn}
                                         onClick={() => setShowApiKey((prev) => !prev)}
@@ -465,17 +474,19 @@ export const QuickSetupDrawer: React.FC<QuickSetupDrawerProps> = ({
                                         aria-pressed={showApiKey}
                                     >
                                         {showApiKey ? <EyeOff size={15} /> : <Eye size={15} />}
-                                    </button>
+                                    </Button>
                                 </div>
                             </div>
 
                             {/* Optional Model & Base URL disclosure */}
                             <div>
-                                <button
+                                <Button
                                     type="button"
+                                    variant="unstyled"
+                                    size="none"
                                     onClick={() => setShowAdvancedModel((prev) => !prev)}
                                     aria-expanded={showAdvancedModel}
-                                    className="inline-flex cursor-pointer items-center gap-1 border-0 bg-transparent p-0 text-[0.76rem] font-medium text-muted-foreground hover:text-foreground"
+                                    className="inline-flex cursor-pointer items-center gap-1 border-0 bg-transparent p-0 text-xs font-medium text-muted-foreground hover:text-foreground"
                                 >
                                     <ChevronDown
                                         size={14}
@@ -483,11 +494,11 @@ export const QuickSetupDrawer: React.FC<QuickSetupDrawerProps> = ({
                                         aria-hidden="true"
                                     />
                                     <span>{t('setup.drawer.advanced')}</span>
-                                </button>
+                                </Button>
                                 {showAdvancedModel && (
                                     <div className="mt-2.5 flex flex-col gap-3 rounded-lg border border-border bg-paper p-3">
                                         <div className={UI.field}>
-                                            <label className="text-[0.76rem] font-medium text-foreground" htmlFor="quick-setup-model-name">
+                                            <label className="text-xs font-medium text-foreground" htmlFor="quick-setup-model-name">
                                                 {t('settings.modelName')}
                                             </label>
                                             <Input
@@ -497,7 +508,7 @@ export const QuickSetupDrawer: React.FC<QuickSetupDrawerProps> = ({
                                                 spellCheck={false}
                                                 value={modelName}
                                                 onChange={(e) => setModelName(e.target.value)}
-                                                className={cn(UI.mono, 'h-8 text-[0.8rem]')}
+                                                className={cn(UI.mono, 'h-8 text-ui-sm')}
                                             />
                                             <datalist id="quick-setup-provider-models">
                                                 {selectedProvider.models.map((m) => (
@@ -506,7 +517,7 @@ export const QuickSetupDrawer: React.FC<QuickSetupDrawerProps> = ({
                                             </datalist>
                                         </div>
                                         <div className={UI.field}>
-                                            <label className="text-[0.76rem] font-medium text-foreground" htmlFor="quick-setup-base-url">
+                                            <label className="text-xs font-medium text-foreground" htmlFor="quick-setup-base-url">
                                                 {t('settings.apiBaseUrl')}
                                             </label>
                                             <Input
@@ -515,7 +526,7 @@ export const QuickSetupDrawer: React.FC<QuickSetupDrawerProps> = ({
                                                 spellCheck={false}
                                                 value={baseUrl}
                                                 onChange={(e) => handleBaseUrlChange(e.target.value)}
-                                                className={cn(UI.mono, 'h-8 text-[0.8rem]')}
+                                                className={cn(UI.mono, 'h-8 text-ui-sm')}
                                             />
                                         </div>
                                     </div>
@@ -524,7 +535,7 @@ export const QuickSetupDrawer: React.FC<QuickSetupDrawerProps> = ({
 
                             {modelFeedback && (
                                 <div
-                                    className={cn(UI.alert, 'py-2 text-[0.8rem]')}
+                                    className={cn(UI.alert, 'py-2 text-ui-sm')}
                                     data-tone={modelFeedback.success ? 'ok' : 'error'}
                                     role={modelFeedback.success ? 'status' : 'alert'}
                                 >
@@ -539,7 +550,7 @@ export const QuickSetupDrawer: React.FC<QuickSetupDrawerProps> = ({
                                     onClick={() => void handleTestModel()}
                                     disabled={isTestingModel || isSavingModel || !apiKey.trim()}
                                     busy={isTestingModel}
-                                    className="flex-1 text-[0.82rem]"
+                                    className="flex-1 text-ui-sm"
                                 >
                                     {isTestingModel ? t('settings.testing') : t('setup.model.test')}
                                 </Button>
@@ -547,7 +558,7 @@ export const QuickSetupDrawer: React.FC<QuickSetupDrawerProps> = ({
                                     type="submit"
                                     disabled={isSavingModel || isTestingModel || !apiKey.trim()}
                                     busy={isSavingModel}
-                                    className="flex-1 text-[0.82rem]"
+                                    className="flex-1 text-ui-sm"
                                 >
                                     {t('setup.drawer.saveContinue')}
                                 </Button>
@@ -560,11 +571,11 @@ export const QuickSetupDrawer: React.FC<QuickSetupDrawerProps> = ({
                         <div className="flex flex-col gap-4">
                             {/* Prominent Sample SQLite shortcut */}
                             <div className="rounded-xl border border-border bg-paper p-4">
-                                <div className="flex items-center gap-2 text-[0.84rem] font-semibold text-foreground">
+                                <div className="flex items-center gap-2 text-ui-base font-semibold text-foreground">
                                     <Database size={15} className="text-brand" aria-hidden="true" />
                                     <span>{t('setup.drawer.sampleCardTitle')}</span>
                                 </div>
-                                <p className="mt-1 mb-3 text-[0.78rem] leading-[1.55] text-muted-foreground">
+                                <p className="mt-1 mb-3 text-ui-sm leading-[1.55] text-muted-foreground">
                                     {t('setup.drawer.sampleDesc')}
                                 </p>
                                 <Button
@@ -572,13 +583,13 @@ export const QuickSetupDrawer: React.FC<QuickSetupDrawerProps> = ({
                                     onClick={() => void handleConnectSample()}
                                     disabled={isConnectingSample || isSavingDb}
                                     busy={isConnectingSample}
-                                    className="w-full text-[0.82rem]"
+                                    className="w-full text-ui-sm"
                                 >
                                     {t('setup.database.sample')}
                                 </Button>
                                 {sampleFeedback && (
                                     <p
-                                        className={cn('mt-2 mb-0 text-[0.78rem]', sampleFeedback.success ? 'text-success' : 'text-destructive')}
+                                        className={cn('mt-2 mb-0 text-ui-sm', sampleFeedback.success ? 'text-success' : 'text-destructive')}
                                         role={sampleFeedback.success ? 'status' : 'alert'}
                                     >
                                         {sampleFeedback.message}
@@ -588,11 +599,13 @@ export const QuickSetupDrawer: React.FC<QuickSetupDrawerProps> = ({
 
                             {/* Collapsible Custom Database Form */}
                             <div className="border-t border-border pt-3">
-                                <button
+                                <Button
                                     type="button"
+                                    variant="unstyled"
+                                    size="none"
                                     onClick={() => setShowCustomDb((prev) => !prev)}
                                     aria-expanded={showCustomDb}
-                                    className="flex w-full cursor-pointer items-center justify-between border-0 bg-transparent py-1 text-left text-[0.82rem] font-medium text-foreground hover:text-brand"
+                                    className="flex w-full cursor-pointer items-center justify-between border-0 bg-transparent py-1 text-left text-ui-sm font-medium text-foreground hover:text-brand"
                                 >
                                     <span>{t('setup.drawer.customDbToggle')}</span>
                                     <ChevronDown
@@ -600,31 +613,31 @@ export const QuickSetupDrawer: React.FC<QuickSetupDrawerProps> = ({
                                         className={cn('text-muted-foreground transition-transform', showCustomDb && 'rotate-180')}
                                         aria-hidden="true"
                                     />
-                                </button>
+                                </Button>
 
                                 {showCustomDb && (
                                     <form className="mt-3 flex flex-col gap-3" onSubmit={(e) => void handleSaveDb(e)}>
                                         <div className={UI.field}>
-                                            <label className="text-[0.78rem] font-medium text-foreground" htmlFor="quick-setup-db-driver">
+                                            <label className="text-ui-sm font-medium text-foreground" htmlFor="quick-setup-db-driver">
                                                 {t('settings.dbDriver')}
                                             </label>
-                                            <select
+                                            <NativeSelect
                                                 id="quick-setup-db-driver"
-                                                className={cn(UI.select, 'h-9 text-[0.82rem]')}
+                                                className={cn(UI.select, 'h-9 text-ui-sm')}
                                                 value={dbDriver}
                                                 onChange={(e) => handleDbDriverChange(e.target.value as DatabaseDriver)}
                                             >
                                                 <option value="mysql">MySQL</option>
                                                 <option value="postgres">PostgreSQL</option>
                                                 <option value="sqlite">SQLite</option>
-                                            </select>
+                                            </NativeSelect>
                                         </div>
 
                                         {dbDriver !== 'sqlite' && (
                                             <>
                                                 <div className="grid grid-cols-3 gap-2">
                                                     <div className={cn(UI.field, 'col-span-2')}>
-                                                        <label className="text-[0.78rem] font-medium text-foreground" htmlFor="quick-setup-db-host">
+                                                        <label className="text-ui-sm font-medium text-foreground" htmlFor="quick-setup-db-host">
                                                             {t('settings.dbHost')}
                                                         </label>
                                                         <Input
@@ -634,11 +647,11 @@ export const QuickSetupDrawer: React.FC<QuickSetupDrawerProps> = ({
                                                             placeholder="localhost"
                                                             value={dbHost}
                                                             onChange={(e) => setDbHost(e.target.value)}
-                                                            className={cn(UI.mono, 'h-9 text-[0.8rem]')}
+                                                            className={cn(UI.mono, 'h-9 text-ui-sm')}
                                                         />
                                                     </div>
                                                     <div className={UI.field}>
-                                                        <label className="text-[0.78rem] font-medium text-foreground" htmlFor="quick-setup-db-port">
+                                                        <label className="text-ui-sm font-medium text-foreground" htmlFor="quick-setup-db-port">
                                                             {t('settings.dbPort')}
                                                         </label>
                                                         <Input
@@ -647,14 +660,14 @@ export const QuickSetupDrawer: React.FC<QuickSetupDrawerProps> = ({
                                                             placeholder={String(DB_DRIVER_DEFAULTS[serverDriver].port)}
                                                             value={dbPort}
                                                             onChange={(e) => setDbPort(parseInt(e.target.value, 10) || DB_DRIVER_DEFAULTS[serverDriver].port)}
-                                                            className={cn(UI.mono, 'h-9 text-[0.8rem]')}
+                                                            className={cn(UI.mono, 'h-9 text-ui-sm')}
                                                         />
                                                     </div>
                                                 </div>
 
                                                 <div className="grid grid-cols-2 gap-2">
                                                     <div className={UI.field}>
-                                                        <label className="text-[0.78rem] font-medium text-foreground" htmlFor="quick-setup-db-user">
+                                                        <label className="text-ui-sm font-medium text-foreground" htmlFor="quick-setup-db-user">
                                                             {t('settings.dbUser')}
                                                         </label>
                                                         <Input
@@ -664,11 +677,11 @@ export const QuickSetupDrawer: React.FC<QuickSetupDrawerProps> = ({
                                                             placeholder={DB_DRIVER_DEFAULTS[serverDriver].user}
                                                             value={dbUser}
                                                             onChange={(e) => setDbUser(e.target.value)}
-                                                            className={cn(UI.mono, 'h-9 text-[0.8rem]')}
+                                                            className={cn(UI.mono, 'h-9 text-ui-sm')}
                                                         />
                                                     </div>
                                                     <div className={UI.field}>
-                                                        <label className="text-[0.78rem] font-medium text-foreground" htmlFor="quick-setup-db-password">
+                                                        <label className="text-ui-sm font-medium text-foreground" htmlFor="quick-setup-db-password">
                                                             {t('settings.dbPassword')}
                                                         </label>
                                                         <Input
@@ -677,7 +690,7 @@ export const QuickSetupDrawer: React.FC<QuickSetupDrawerProps> = ({
                                                             placeholder="••••••••"
                                                             value={dbPassword}
                                                             onChange={(e) => setDbPassword(e.target.value)}
-                                                            className={cn(UI.mono, 'h-9 text-[0.8rem]')}
+                                                            className={cn(UI.mono, 'h-9 text-ui-sm')}
                                                         />
                                                     </div>
                                                 </div>
@@ -685,7 +698,7 @@ export const QuickSetupDrawer: React.FC<QuickSetupDrawerProps> = ({
                                         )}
 
                                         <div className={UI.field}>
-                                            <label className="text-[0.78rem] font-medium text-foreground" htmlFor="quick-setup-db-name">
+                                            <label className="text-ui-sm font-medium text-foreground" htmlFor="quick-setup-db-name">
                                                 {t(dbDriver === 'sqlite' ? 'settings.dbFile' : 'settings.dbDatabase')}
                                             </label>
                                             <Input
@@ -695,13 +708,13 @@ export const QuickSetupDrawer: React.FC<QuickSetupDrawerProps> = ({
                                                 placeholder={dbDriver === 'sqlite' ? '/path/to/sales.sqlite' : t('settings.dbDatabasePlaceholder')}
                                                 value={dbDriver === 'sqlite' ? dbFile : dbName}
                                                 onChange={(e) => (dbDriver === 'sqlite' ? setDbFile : setDbName)(e.target.value)}
-                                                className={cn(UI.mono, 'h-9 text-[0.8rem]')}
+                                                className={cn(UI.mono, 'h-9 text-ui-sm')}
                                             />
                                         </div>
 
                                         {dbFeedback && (
                                             <div
-                                                className={cn(UI.alert, 'py-2 text-[0.8rem]')}
+                                                className={cn(UI.alert, 'py-2 text-ui-sm')}
                                                 data-tone={dbFeedback.success ? 'ok' : 'error'}
                                                 role={dbFeedback.success ? 'status' : 'alert'}
                                             >
@@ -716,7 +729,7 @@ export const QuickSetupDrawer: React.FC<QuickSetupDrawerProps> = ({
                                                 onClick={() => void handleTestDb()}
                                                 disabled={isTestingDb || isSavingDb}
                                                 busy={isTestingDb}
-                                                className="flex-1 text-[0.82rem]"
+                                                className="flex-1 text-ui-sm"
                                             >
                                                 {isTestingDb ? t('settings.testing') : t('setup.model.test')}
                                             </Button>
@@ -724,7 +737,7 @@ export const QuickSetupDrawer: React.FC<QuickSetupDrawerProps> = ({
                                                 type="submit"
                                                 disabled={isSavingDb || isTestingDb}
                                                 busy={isSavingDb}
-                                                className="flex-1 text-[0.82rem]"
+                                                className="flex-1 text-ui-sm"
                                             >
                                                 {t('setup.drawer.saveConnect')}
                                             </Button>
@@ -740,10 +753,10 @@ export const QuickSetupDrawer: React.FC<QuickSetupDrawerProps> = ({
                 {step === 'model' && readiness.database !== 'ready' && (
                     <div className="mt-6 border-t border-border pt-5">
                         <div className="rounded-xl border border-border bg-paper p-4">
-                            <p className="m-0 text-[0.82rem] font-medium text-foreground">
+                            <p className="m-0 text-ui-sm font-medium text-foreground">
                                 {t('setup.drawer.sampleHeading')}
                             </p>
-                            <p className="mt-1 mb-3 text-[0.76rem] leading-[1.55] text-muted-foreground">
+                            <p className="mt-1 mb-3 text-xs leading-[1.55] text-muted-foreground">
                                 {t('setup.drawer.sampleDesc')}
                             </p>
                             <Button
@@ -752,13 +765,13 @@ export const QuickSetupDrawer: React.FC<QuickSetupDrawerProps> = ({
                                 onClick={() => void handleConnectSample()}
                                 disabled={isConnectingSample}
                                 busy={isConnectingSample}
-                                className="w-full text-[0.8rem]"
+                                className="w-full text-ui-sm"
                             >
                                 {t('setup.database.sample')}
                             </Button>
                             {sampleFeedback && (
                                 <p
-                                    className={cn('mt-2 mb-0 text-[0.76rem]', sampleFeedback.success ? 'text-success' : 'text-destructive')}
+                                    className={cn('mt-2 mb-0 text-xs', sampleFeedback.success ? 'text-success' : 'text-destructive')}
                                     role={sampleFeedback.success ? 'status' : 'alert'}
                                 >
                                     {sampleFeedback.message}

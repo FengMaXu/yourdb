@@ -22,3 +22,5 @@
 @import "./shadcn.css";
 /* Our own utilities (directives only). */
 @import "./utilities.css";
+/* Class-based dark variant matching .dark on any ancestor. */
+@custom-variant dark (&:where(.dark, .dark *));
