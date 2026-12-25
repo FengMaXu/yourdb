@@ -7,14 +7,19 @@ import AppRoot from '../../App';
 import { CHAT_VIEW } from '../workspace-view';
 import type { ToolData, ToolPanelFocusTarget } from '../ToolPanel';
 
-const mockMediaMatches = vi.hoisted(() => ({ narrow: false }));
+const mockMediaMatches = vi.hoisted(() => ({ narrow: false, compactDesktop: false }));
 const mockChatState = vi.hoisted(() => ({
   unmountTriggerOnOpen: false,
 }));
 
 vi.mock('../../hooks/useMediaQuery', () => ({
   NARROW_QUERY: '(max-width: 720px)',
-  useMediaQuery: (query: string) => (query === '(max-width: 720px)' ? mockMediaMatches.narrow : false),
+  COMPACT_DESKTOP_QUERY: '(max-width: 1119px)',
+  useMediaQuery: (query: string) => {
+    if (query === '(max-width: 720px)') return mockMediaMatches.narrow;
+    if (query === '(max-width: 1119px)') return mockMediaMatches.narrow || mockMediaMatches.compactDesktop;
+    return false;
+  },
 }));
 
 vi.mock('../../hooks/useAuth', () => ({
@@ -150,6 +155,7 @@ const nextFrame = () => new Promise<void>((resolve) => {
 describe('Sidebar and drawer keyboard accessibility', () => {
   beforeEach(() => {
     mockMediaMatches.narrow = false;
+    mockMediaMatches.compactDesktop = false;
     mockChatState.unmountTriggerOnOpen = false;
     localStorage.setItem('app_language', 'en');
   });
@@ -216,6 +222,76 @@ describe('Sidebar and drawer keyboard accessibility', () => {
 
     // Only explicit activation of the toggle button restores the expanded sidebar.
     fireEvent.click(expandButton);
+    expect(nav).not.toHaveAttribute('data-rail');
+    expect(sidebarShell.className).toContain('w-[var(--sidebar-width)]');
+  });
+
+  it('renders an edge-to-edge three-column desktop shell and keeps the sidebar open when right panels open', async () => {
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1280 });
+
+    render(
+      <LanguageProvider>
+        <AppRoot />
+      </LanguageProvider>,
+    );
+
+    const nav = await screen.findByRole('navigation');
+    const sidebarShell = nav.parentElement as HTMLElement;
+    const workspaceShell = sidebarShell.parentElement as HTMLElement;
+
+    // Outer shell fills edge to edge without inset margin, rounded card frame, or outer border/shadow.
+    expect(workspaceShell.className).not.toContain('m-3.5');
+    expect(workspaceShell.className).not.toContain('rounded-xl');
+    expect(workspaceShell.className).not.toContain('shadow-');
+    expect(sidebarShell.className).toContain('border-r');
+    expect(sidebarShell.className).toContain('border-border');
+    expect(sidebarShell.className).toContain('w-[var(--sidebar-width)]');
+
+    // Opening ToolPanel keeps the left sidebar open and renders the vertical resize separator.
+    fireEvent.click(screen.getByRole('button', { name: 'Toggle tool details' }));
+    expect(await screen.findByRole('button', { name: 'Close' })).toBeInTheDocument();
+    expect(nav).not.toHaveAttribute('data-rail');
+    expect(sidebarShell.className).toContain('w-[var(--sidebar-width)]');
+    const separator = screen.getByRole('separator');
+    expect(separator).toHaveAttribute('aria-orientation', 'vertical');
+    // At 1280px with 248px fallback sidebar and zero outer chrome allowance: max chat width = 1280 - 248 - 300 = 732.
+    expect(separator).toHaveAttribute('aria-valuemax', '732');
+
+    // Switching to WorkspaceFilesDrawer also keeps the left sidebar open.
+    fireEvent.click(screen.getByRole('button', { name: 'Toggle session files' }));
+    expect(await screen.findByRole('tablist')).toBeInTheDocument();
+    expect(nav).not.toHaveAttribute('data-rail');
+    expect(sidebarShell.className).toContain('w-[var(--sidebar-width)]');
+
+    // Closing the right panel does not override a manually collapsed desktop sidebar.
+    fireEvent.click(screen.getByRole('button', { name: 'Close sidebar' }));
+    expect(nav).toHaveAttribute('data-rail', 'true');
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(nav).toHaveAttribute('data-rail', 'true');
+  });
+
+  it('auto-collapses the sidebar on compact desktop (< 1120px) when a right panel opens and restores it on close', async () => {
+    mockMediaMatches.compactDesktop = true;
+
+    render(
+      <LanguageProvider>
+        <AppRoot />
+      </LanguageProvider>,
+    );
+
+    const nav = await screen.findByRole('navigation');
+    const sidebarShell = nav.parentElement as HTMLElement;
+    expect(nav).not.toHaveAttribute('data-rail');
+    expect(sidebarShell.className).toContain('w-[var(--sidebar-width)]');
+
+    // Opening WorkspaceFilesDrawer below 1120px collapses the left sidebar to the 64px rail.
+    fireEvent.click(screen.getByRole('button', { name: 'Toggle session files' }));
+    expect(await screen.findByRole('tablist')).toBeInTheDocument();
+    expect(nav).toHaveAttribute('data-rail', 'true');
+    expect(sidebarShell.className).toContain('w-[var(--sidebar-rail-width)]');
+
+    // Closing the right drawer restores the expanded sidebar.
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
     expect(nav).not.toHaveAttribute('data-rail');
     expect(sidebarShell.className).toContain('w-[var(--sidebar-width)]');
   });
@@ -348,11 +424,7 @@ describe('Sidebar and drawer keyboard accessibility', () => {
     fireEvent.click(trigger);
     expect(await screen.findByRole('button', { name: 'Close' })).toBeInTheDocument();
 
-    // Expand the collapsed sidebar via the Global rail button, then navigate to Model while ToolPanel is open.
-    const globalRailButton = screen.getByRole('button', { name: 'Global' });
-    globalRailButton.focus();
-    fireEvent.click(globalRailButton);
-
+    // Navigate directly to Model from the expanded desktop sidebar while ToolPanel is open.
     const modelSectionButton = await screen.findByRole('button', { name: 'Model' });
     modelSectionButton.focus();
     fireEvent.click(modelSectionButton);

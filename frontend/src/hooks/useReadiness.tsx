@@ -12,6 +12,8 @@ export interface ProbeResult {
 
 export interface Readiness {
     readonly model: StepState;
+    /** Active LLM model name from runtime config, when ready. */
+    readonly modelLabel?: string;
     readonly database: StepState;
     /** Why the saved database did not connect; absent when none is configured yet. */
     readonly databaseProblem?: string;
@@ -57,6 +59,18 @@ export async function readModelConfigured(config: Record<string, unknown>): Prom
         storedSecrets?.anthropic_api_key,
     ].some((value) => typeof value === 'string' && value.trim().length > 0);
 }
+
+/** Extracts the configured default LLM model name from runtime config. */
+export function formatModelLabel(config: Record<string, unknown>): string | undefined {
+    if (config.llm_enabled === false) return undefined;
+    if (typeof config.model === 'string') {
+        const trimmed = config.model.trim();
+        if (trimmed) return trimmed;
+    }
+    return undefined;
+}
+
+type ModelCheck = { state: StepState; label?: string };
 
 /** The sample's file name, as the runtime creates it (packages/runtime/src/sample-database.ts). */
 const SAMPLE_DATABASE_FILE = 'sample-sales.sqlite';
@@ -112,7 +126,7 @@ export function ReadinessProvider({ children, onOpenSettings, modelMissingSignal
     /** Bumped when a chat is refused for lack of a model, so the step un-ticks at once. */
     modelMissingSignal?: number;
 }) {
-    const [model, setModel] = useState<StepState>('checking');
+    const [model, setModel] = useState<ModelCheck>({ state: 'checking' });
     const [database, setDatabase] = useState<DatabaseCheck>({ state: 'checking' });
     const generation = useRef(0);
 
@@ -122,13 +136,16 @@ export function ReadinessProvider({ children, onOpenSettings, modelMissingSignal
             try {
                 const config = await getConfigViaRuntime();
                 const configured = await readModelConfigured(config);
-                if (current === generation.current) setModel(configured ? 'ready' : 'missing');
+                const modelLabel = formatModelLabel(config);
+                if (current === generation.current) {
+                    setModel({ state: configured ? 'ready' : 'missing', label: modelLabel });
+                }
                 const db = await readDatabase(config);
                 if (current === generation.current) setDatabase(db);
             } catch (error) {
                 console.error('Setup check failed:', error);
                 if (current === generation.current) {
-                    setModel((state) => state === 'checking' ? 'missing' : state);
+                    setModel((state) => state.state === 'checking' ? { state: 'missing' } : state);
                     setDatabase((state) => state.state === 'checking' ? { state: 'missing' } : state);
                 }
             }
@@ -137,7 +154,7 @@ export function ReadinessProvider({ children, onOpenSettings, modelMissingSignal
 
     useEffect(() => { recheck(); }, [recheck]);
     useEffect(() => {
-        if (modelMissingSignal) setModel('missing');
+        if (modelMissingSignal) setModel((state) => ({ ...state, state: 'missing' }));
     }, [modelMissingSignal]);
 
     const testModel = useCallback(async (): Promise<ProbeResult> => {
@@ -160,15 +177,16 @@ export function ReadinessProvider({ children, onOpenSettings, modelMissingSignal
     }, [recheck]);
 
     const value = useMemo<Readiness>(() => {
-        const remaining = [model, database.state].filter((state) => state === 'missing').length;
+        const remaining = [model.state, database.state].filter((state) => state === 'missing').length;
         return {
-            model,
+            model: model.state,
+            ...(model.state === 'ready' && model.label ? { modelLabel: model.label } : {}),
             database: database.state,
             ...(database.problem ? { databaseProblem: database.problem } : {}),
             ...(database.state === 'ready' && database.label ? { databaseLabel: database.label } : {}),
             usingSample: database.state === 'ready' && database.sample === true,
             remaining,
-            ready: model === 'ready' && database.state === 'ready',
+            ready: model.state === 'ready' && database.state === 'ready',
             recheck,
             testModel,
             connectSampleDatabase,
