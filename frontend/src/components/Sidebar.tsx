@@ -51,7 +51,7 @@ interface SidebarProps {
     onNavigate: (view: WorkspaceView) => void;
     /** Collapsed to an icon rail: labels and section contents hide, icons stay. */
     collapsed?: boolean;
-    /** Pinned open (true) or collapsed to the rail (false), independent of hover peeking. */
+    /** Expanded (true) or collapsed to the icon rail (false). */
     pinned?: boolean;
     onExpand?: () => void;
     onTogglePinned?: () => void;
