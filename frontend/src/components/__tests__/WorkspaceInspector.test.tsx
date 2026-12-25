@@ -8,6 +8,7 @@ import WorkspaceInspector, {
     type WorkspaceInspectorTab,
 } from '../WorkspaceInspector';
 import type { SetupDrawerStep } from '../QuickSetupDrawer';
+import type { RunActivity } from '../../hooks/useSession';
 
 const mockMedia = vi.hoisted(() => ({
     narrow: false,
@@ -17,7 +18,7 @@ const mockMedia = vi.hoisted(() => ({
 const mockSession = vi.hoisted(() => ({
     toggleAttachedFile: vi.fn(),
     attachedFiles: ['reports/q4-revenue.csv'] as string[],
-    runActivity: new Map<string, { running: boolean; unread: boolean }>(),
+    runActivity: null as RunActivity | null,
 }));
 
 const mockReadiness = vi.hoisted(() => ({
@@ -249,7 +250,7 @@ describe('WorkspaceInspector', () => {
         mockMedia.overlay = false;
         mockSession.toggleAttachedFile.mockReset();
         mockSession.attachedFiles = ['reports/q4-revenue.csv'];
-        mockSession.runActivity = new Map();
+        mockSession.runActivity = null;
         mockReadiness.ready = true;
         mockReadiness.remaining = 0;
         mockReadiness.model = 'ready';
@@ -311,6 +312,41 @@ describe('WorkspaceInspector', () => {
             expect(screen.getByText('1 files')).toBeInTheDocument();
         });
         expect(screen.getByText('1 attached')).toBeInTheDocument();
+    });
+
+    it('displays Running status in Overview tab only when runActivity is started for the active session', () => {
+        mockSession.runActivity = {
+            sessionId: 'sess-8f3a-92b1',
+            phase: 'started',
+            seq: 1,
+        };
+
+        const { unmount } = render(<ControlledInspector initialTab="overview" />);
+        const runningStatus = screen.getByText('Running');
+        expect(runningStatus).toBeInTheDocument();
+        expect(runningStatus.className).toContain('text-brand');
+        unmount();
+
+        // Finished run for the same session returns to Idle
+        mockSession.runActivity = {
+            sessionId: 'sess-8f3a-92b1',
+            phase: 'finished',
+            seq: 2,
+        };
+        const { unmount: unmountFinished } = render(<ControlledInspector initialTab="overview" />);
+        expect(screen.getByText('Idle')).toBeInTheDocument();
+        expect(screen.queryByText('Running')).not.toBeInTheDocument();
+        unmountFinished();
+
+        // Started run for a different session keeps current session Idle
+        mockSession.runActivity = {
+            sessionId: 'sess-other-0000',
+            phase: 'started',
+            seq: 3,
+        };
+        render(<ControlledInspector initialTab="overview" />);
+        expect(screen.getByText('Idle')).toBeInTheDocument();
+        expect(screen.queryByText('Running')).not.toBeInTheDocument();
     });
 
     it('shows attached files, enforces read-only guard, and saves editable knowledge in Context tab', async () => {

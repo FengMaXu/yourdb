@@ -108,10 +108,7 @@ const OverviewTab: React.FC<OverviewTabProps> = ({ fileCount, onNavigateTab }) =
 
     const isSessionRunning = Boolean(
         currentSession?.id
-        && runActivity
-        && typeof runActivity === 'object'
-        && 'sessionId' in runActivity
-        && runActivity.sessionId === currentSession.id
+        && runActivity?.sessionId === currentSession.id
         && runActivity.phase === 'started',
     );
 
@@ -133,10 +130,10 @@ const OverviewTab: React.FC<OverviewTabProps> = ({ fileCount, onNavigateTab }) =
         <div className="scrollable-area flex-1 bg-[var(--frame-surface)] px-[22px] py-5">
             <div className="space-y-5">
                 <section aria-label={t('inspector.section.session')}>
-                    <h3 className="m-0 mb-3 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+                    <h3 className="m-0 mb-3 text-2xs font-semibold tracking-wider text-muted-foreground uppercase">
                         {t('inspector.section.session')}
                     </h3>
-                    <dl className="m-0 space-y-2.5 text-[13px]">
+                    <dl className="m-0 space-y-2.5 text-ui-sm">
                         <div className="flex items-center justify-between gap-3">
                             <dt className="shrink-0 text-muted-foreground">{t('inspector.field.task')}</dt>
                             <dd className="m-0 truncate font-medium text-foreground" title={currentTask?.name}>
@@ -151,7 +148,7 @@ const OverviewTab: React.FC<OverviewTabProps> = ({ fileCount, onNavigateTab }) =
                         </div>
                         <div className="flex items-center justify-between gap-3">
                             <dt className="shrink-0 text-muted-foreground">{t('inspector.field.sessionId')}</dt>
-                            <dd className="m-0 truncate font-mono text-[12px] text-body" title={currentSession?.id}>
+                            <dd className="m-0 truncate font-mono text-xs text-body" title={currentSession?.id}>
                                 {currentSession?.id || '—'}
                             </dd>
                         </div>
@@ -177,10 +174,10 @@ const OverviewTab: React.FC<OverviewTabProps> = ({ fileCount, onNavigateTab }) =
                 <hr aria-hidden="true" className="border-0 border-t border-border" />
 
                 <section aria-label={t('inspector.section.environment')}>
-                    <h3 className="m-0 mb-3 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+                    <h3 className="m-0 mb-3 text-2xs font-semibold tracking-wider text-muted-foreground uppercase">
                         {t('inspector.section.environment')}
                     </h3>
-                    <dl className="m-0 space-y-2.5 text-[13px]">
+                    <dl className="m-0 space-y-2.5 text-ui-sm">
                         <div className="flex items-center justify-between gap-3">
                             <dt className="shrink-0 text-muted-foreground">{t('inspector.field.model')}</dt>
                             <dd className="m-0 truncate text-foreground">
@@ -190,7 +187,7 @@ const OverviewTab: React.FC<OverviewTabProps> = ({ fileCount, onNavigateTab }) =
                                         variant="unstyled"
                                         size="none"
                                         onClick={() => onNavigateTab('setup')}
-                                        className="border-0 bg-transparent p-0 text-[13px] font-medium text-brand hover:underline"
+                                        className="border-0 bg-transparent p-0 text-ui-sm font-medium text-brand hover:underline"
                                     >
                                         {modelStatusLabel}
                                     </Button>
@@ -208,7 +205,7 @@ const OverviewTab: React.FC<OverviewTabProps> = ({ fileCount, onNavigateTab }) =
                                         variant="unstyled"
                                         size="none"
                                         onClick={() => onNavigateTab('setup')}
-                                        className="border-0 bg-transparent p-0 text-[13px] font-medium text-brand hover:underline"
+                                        className="border-0 bg-transparent p-0 text-ui-sm font-medium text-brand hover:underline"
                                     >
                                         {databaseStatusLabel}
                                     </Button>
@@ -223,10 +220,10 @@ const OverviewTab: React.FC<OverviewTabProps> = ({ fileCount, onNavigateTab }) =
                 <hr aria-hidden="true" className="border-0 border-t border-border" />
 
                 <section aria-label={t('inspector.section.workspace')}>
-                    <h3 className="m-0 mb-3 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+                    <h3 className="m-0 mb-3 text-2xs font-semibold tracking-wider text-muted-foreground uppercase">
                         {t('inspector.section.workspace')}
                     </h3>
-                    <dl className="m-0 space-y-2.5 text-[13px]">
+                    <dl className="m-0 space-y-2.5 text-ui-sm">
                         <div className="flex items-center justify-between gap-3">
                             <dt className="shrink-0 text-muted-foreground">{t('inspector.field.outputFiles')}</dt>
                             <dd className="m-0 text-foreground tabular-nums">
@@ -235,7 +232,7 @@ const OverviewTab: React.FC<OverviewTabProps> = ({ fileCount, onNavigateTab }) =
                                     variant="unstyled"
                                     size="none"
                                     onClick={() => onNavigateTab('files')}
-                                    className="border-0 bg-transparent p-0 text-[13px] text-foreground hover:text-brand hover:underline"
+                                    className="border-0 bg-transparent p-0 text-ui-sm text-foreground hover:text-brand hover:underline"
                                 >
                                     {fileCount === null
                                         ? '—'
@@ -251,7 +248,7 @@ const OverviewTab: React.FC<OverviewTabProps> = ({ fileCount, onNavigateTab }) =
                                     variant="unstyled"
                                     size="none"
                                     onClick={() => onNavigateTab('context')}
-                                    className="border-0 bg-transparent p-0 text-[13px] text-foreground hover:text-brand hover:underline"
+                                    className="border-0 bg-transparent p-0 text-ui-sm text-foreground hover:text-brand hover:underline"
                                 >
                                     {t('inspector.attachedCount').replace('{count}', String(attachedFiles.length))}
                                 </Button>
@@ -426,25 +423,25 @@ const ContextTab: React.FC<ContextTabProps> = ({
                             variant="unstyled"
                             size="none"
                             onClick={handleBackToList}
-                            className="mb-1.5 inline-flex items-center gap-1 rounded-sm border-0 bg-transparent p-0 text-[11.5px] font-medium text-muted-foreground transition-colors hover:text-foreground"
+                            className="mb-1.5 inline-flex items-center gap-1 rounded-sm border-0 bg-transparent p-0 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
                         >
                             <ArrowLeft className="size-3" aria-hidden="true" />
                             <span>{t('inspector.context.backToList')}</span>
                         </Button>
                         <div className="flex items-center gap-1.5">
                             <FileText size={14} className="shrink-0 text-muted-foreground" aria-hidden="true" />
-                            <h3 className="m-0 truncate text-[13px] font-semibold text-foreground" title={selectedLabel}>
+                            <h3 className="m-0 truncate text-ui-sm font-semibold text-foreground" title={selectedLabel}>
                                 {selectedLabel}
                             </h3>
                             {selectedFile.readOnly && (
-                                <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-border bg-paper px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+                                <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-border bg-paper px-1.5 py-0.5 text-2xs font-medium text-muted-foreground">
                                     <Lock className="size-2.5" aria-hidden="true" />
                                     {t('inspector.context.readOnlyBadge')}
                                 </span>
                             )}
                         </div>
                         {knowledgeDescription && (
-                            <p className="m-0 mt-1 text-[11.5px] leading-snug text-muted-foreground">
+                            <p className="m-0 mt-1 text-xs leading-snug text-muted-foreground">
                                 {knowledgeDescription}
                             </p>
                         )}
@@ -494,14 +491,14 @@ const ContextTab: React.FC<ContextTabProps> = ({
                         </div>
                     ) : !isEditing ? (
                         <div className="scrollable-area min-h-0 flex-1 px-[22px] py-4">
-                            <pre className="m-0 font-mono text-[0.82rem] leading-relaxed break-words whitespace-pre-wrap text-foreground">
+                            <pre className="m-0 font-mono text-code leading-relaxed break-words whitespace-pre-wrap text-foreground">
                                 {draftContent}
                             </pre>
                         </div>
                     ) : (
                         <Textarea
                             aria-label={selectedLabel}
-                            className="min-h-0 w-full flex-1 resize-none overflow-auto rounded-none border-0 bg-[var(--frame-surface)] px-[22px] py-4 font-mono text-[0.83rem] leading-relaxed text-foreground shadow-none focus-visible:border-transparent focus-visible:shadow-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand"
+                            className="min-h-0 w-full flex-1 resize-none overflow-auto rounded-none border-0 bg-[var(--frame-surface)] px-[22px] py-4 font-mono text-code leading-relaxed text-foreground shadow-none focus-visible:border-transparent focus-visible:shadow-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand"
                             value={draftContent}
                             onChange={(event) => setDraftContent(event.target.value)}
                         />
@@ -516,15 +513,15 @@ const ContextTab: React.FC<ContextTabProps> = ({
             <div className="space-y-5">
                 <section aria-label={t('inspector.context.attachedFiles')}>
                     <div className="mb-2.5 flex items-center justify-between gap-2">
-                        <h3 className="m-0 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+                        <h3 className="m-0 text-2xs font-semibold tracking-wider text-muted-foreground uppercase">
                             {t('inspector.context.attachedFiles')}
                         </h3>
-                        <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
+                        <span className="font-mono text-2xs text-muted-foreground tabular-nums">
                             {attachedFiles.length}
                         </span>
                     </div>
                     {attachedFiles.length === 0 ? (
-                        <p className="m-0 text-[12.5px] text-muted-foreground">
+                        <p className="m-0 text-ui-sm text-muted-foreground">
                             {t('inspector.context.noAttachedFiles')}
                         </p>
                     ) : (
@@ -538,7 +535,7 @@ const ContextTab: React.FC<ContextTabProps> = ({
                                     >
                                         <div className="flex min-w-0 items-center gap-2">
                                             <FileIcon filename={fileName} size={14} />
-                                            <span className="truncate text-[12.5px] font-medium text-foreground" title={filePath}>
+                                            <span className="truncate text-ui-sm font-medium text-foreground" title={filePath}>
                                                 {fileName}
                                             </span>
                                         </div>
@@ -547,7 +544,7 @@ const ContextTab: React.FC<ContextTabProps> = ({
                                             variant="unstyled"
                                             size="none"
                                             onClick={() => toggleAttachedFile(filePath)}
-                                            className="inline-flex shrink-0 items-center gap-1 rounded-md border-0 bg-transparent px-1.5 py-0.5 text-[11px] font-medium text-brand transition-colors hover:bg-brand-soft"
+                                            className="inline-flex shrink-0 items-center gap-1 rounded-md border-0 bg-transparent px-1.5 py-0.5 text-2xs font-medium text-brand transition-colors hover:bg-brand-soft"
                                         >
                                             <Paperclip className="size-3" aria-hidden="true" />
                                             <span>{t('files.detach')}</span>
@@ -563,10 +560,10 @@ const ContextTab: React.FC<ContextTabProps> = ({
 
                 <section aria-label={t('inspector.context.knowledgeDocs')}>
                     <div className="mb-2.5 flex items-center justify-between gap-2">
-                        <h3 className="m-0 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+                        <h3 className="m-0 text-2xs font-semibold tracking-wider text-muted-foreground uppercase">
                             {t('inspector.context.knowledgeDocs')}
                         </h3>
-                        <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
+                        <span className="font-mono text-2xs text-muted-foreground tabular-nums">
                             {knowledgeFiles.length}
                         </span>
                     </div>
@@ -576,7 +573,7 @@ const ContextTab: React.FC<ContextTabProps> = ({
                             <span>{t('common.loading')}</span>
                         </div>
                     ) : knowledgeFiles.length === 0 ? (
-                        <p className="m-0 text-[12.5px] text-muted-foreground">
+                        <p className="m-0 text-ui-sm text-muted-foreground">
                             {t('inspector.context.noKnowledgeDocs')}
                         </p>
                     ) : (
@@ -595,16 +592,16 @@ const ContextTab: React.FC<ContextTabProps> = ({
                                             <div className="flex min-w-0 items-start gap-2">
                                                 <FileText size={14} className="mt-0.5 shrink-0 text-muted-foreground" aria-hidden="true" />
                                                 <div className="min-w-0">
-                                                    <div className="truncate text-[12.5px] font-medium text-foreground">{label}</div>
+                                                    <div className="truncate text-ui-sm font-medium text-foreground">{label}</div>
                                                     {file.description && (
-                                                        <div className="mt-0.5 truncate text-[11px] text-muted-foreground">
+                                                        <div className="mt-0.5 truncate text-2xs text-muted-foreground">
                                                             {file.description}
                                                         </div>
                                                     )}
                                                 </div>
                                             </div>
                                             {file.readOnly && (
-                                                <span className="shrink-0 rounded-full border border-border bg-paper px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+                                                <span className="shrink-0 rounded-full border border-border bg-paper px-1.5 py-0.5 text-2xs font-medium text-muted-foreground">
                                                     {t('inspector.context.readOnlyBadge')}
                                                 </span>
                                             )}
@@ -738,11 +735,11 @@ const WorkspaceInspector: React.FC<WorkspaceInspectorProps> = ({
             {/* Unified h-14 Header */}
             <header className="box-border flex h-14 min-h-14 shrink-0 items-center justify-between border-b border-border bg-[var(--frame-surface)] pr-3.5 pl-[22px]">
                 <div className="flex min-w-0 items-center gap-2.5">
-                    <h2 className="m-0 truncate text-[0.94rem] font-bold tracking-[-0.01em] text-foreground">
+                    <h2 className="m-0 truncate text-ui-md font-bold tracking-[-0.01em] text-foreground">
                         {t('inspector.title')}
                     </h2>
                     {headerBadgeCount !== null && (
-                        <span className="inline-flex h-6 min-w-6 shrink-0 items-center justify-center rounded-full bg-warm-tint px-2 font-[family-name:var(--font-code)] text-[0.76rem] font-medium text-muted-foreground tabular-nums">
+                        <span className="inline-flex h-6 min-w-6 shrink-0 items-center justify-center rounded-full bg-warm-tint px-2 font-[family-name:var(--font-code)] text-ui-xs font-medium text-muted-foreground tabular-nums">
                             {headerBadgeCount}
                         </span>
                     )}
@@ -776,7 +773,7 @@ const WorkspaceInspector: React.FC<WorkspaceInspectorProps> = ({
                             <TabsTrigger
                                 key={tab.id}
                                 value={tab.id}
-                                className="h-auto flex-none rounded-none border-0 px-0 py-2.5 text-[12.5px] font-medium text-muted-foreground hover:text-foreground data-active:font-semibold data-active:text-foreground group-data-horizontal/tabs:after:bottom-0 group-data-horizontal/tabs:after:h-0.5"
+                                className="h-auto flex-none rounded-none border-0 px-0 py-2.5 text-ui-sm font-medium text-muted-foreground hover:text-foreground data-active:font-semibold data-active:text-foreground group-data-horizontal/tabs:after:bottom-0 group-data-horizontal/tabs:after:h-0.5"
                             >
                                 {t(tab.labelKey)}
                             </TabsTrigger>
