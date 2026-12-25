@@ -52,13 +52,27 @@ describe('frontend ESLint design-system guardrails', () => {
 
   it.each([
     ['bg-white', 'export const C = () => <div className="bg-white" />;'],
+    ['bg-white/85', 'export const C = () => <div className="bg-white/85" />;'],
     ['text-white', 'export const C = () => <span className="text-white" />;'],
+    ['text-black', 'export const C = () => <span className="text-black">hi</span>;'],
     ['bg-black/20', 'export const C = () => <div className="bg-black/20" />;'],
     ['border-white/15', 'export const C = () => <div className="border-white/15" />;'],
     ['fill-white', 'export const C = () => <svg className="fill-white" />;'],
+    ['template literal bg-white', 'export const C = (x: string) => <div className={`bg-white ${x}`} />;'],
   ])('rejects hardcoded white/black utility %s', async (_label, code) => {
     const errors = await lintSource(code)
     expect(errors.map((e) => e.ruleId)).toContain('design/no-hardcoded-white-black')
+  })
+
+  it.each([
+    ['cool gray-* utility', 'export const C = () => <span className="text-gray-500">hi</span>;'],
+    ['cool slate-* utility', 'export const C = () => <div className="bg-slate-100" />;'],
+    ['raw rgb() function', 'export const C = () => <div style={{ color: "rgb(0, 0, 0)" }} />;'],
+    ['raw hsl() function', 'export const C = () => <div style={{ color: "hsl(0, 0%, 50%)" }} />;'],
+    ['raw oklch() function', 'export const C = () => <div style={{ color: "oklch(0.5 0.1 20)" }} />;'],
+  ])('rejects off-token color in %s', async (_label, code) => {
+    const errors = await lintSource(code)
+    expect(errors.map((e) => e.ruleId)).toContain('no-restricted-syntax')
   })
 
   it('rejects arbitrary z-[…] classes and allows coordinated z-index tokens', async () => {

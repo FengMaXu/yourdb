@@ -9,8 +9,10 @@ import { CodeBlock, CodeBlockContent, CodeBlockCopyButton, CodeBlockHeader, Code
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { FormField } from '@/components/ui/form-field';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from '@/components/ui/sheet';
 import { Toaster } from '@/components/ui/sonner';
@@ -18,6 +20,7 @@ import { Switch } from '@/components/ui/switch';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
+import { Toggle } from '@/components/ui/toggle';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { Trace, TraceCollapsible, TraceCollapsibleContent, TraceCollapsibleTrigger, TraceDescription, TraceIcon, TraceLine, TraceTitle } from '@/components/ui/trace';
@@ -80,6 +83,21 @@ export default function KitPage() {
                         <Label htmlFor="kit-note">Note</Label>
                         <Textarea id="kit-note" placeholder="Write something" />
                     </div>
+                    <FormField
+                        id="kit-form-database"
+                        label="Database"
+                        required
+                        help="Default schema used for queries."
+                        placeholder="sales_demo"
+                        className="w-64"
+                    />
+                    <FormField
+                        id="kit-form-port"
+                        label="Port"
+                        defaultValue="99999"
+                        error="Must be between 1 and 65535."
+                        className="w-56"
+                    />
                     <div className="flex w-48 flex-col gap-2">
                         <Label>Driver</Label>
                         <Select defaultValue="mysql">
@@ -97,6 +115,20 @@ export default function KitPage() {
                     <div className="flex items-center gap-2">
                         <Checkbox id="kit-check" defaultChecked />
                         <Label htmlFor="kit-check">Remember</Label>
+                    </div>
+                    <RadioGroup defaultValue="mysql" className="flex flex-row items-center gap-4">
+                        <div className="flex items-center gap-2">
+                            <RadioGroupItem value="mysql" id="kit-radio-mysql" />
+                            <Label htmlFor="kit-radio-mysql">MySQL</Label>
+                        </div>
+                        <div className="flex items-center gap-2">
+                            <RadioGroupItem value="postgres" id="kit-radio-postgres" />
+                            <Label htmlFor="kit-radio-postgres">PostgreSQL</Label>
+                        </div>
+                    </RadioGroup>
+                    <div className="flex items-center gap-2">
+                        <Toggle aria-label="Pin panel">Pin</Toggle>
+                        <Toggle variant="outline" defaultPressed aria-label="Show SQL">SQL</Toggle>
                     </div>
                     <ToggleGroup defaultValue={['stdio']} variant="outline">
                         <ToggleGroupItem value="stdio">stdio</ToggleGroupItem>

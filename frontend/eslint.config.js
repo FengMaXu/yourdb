@@ -123,6 +123,22 @@ export default defineConfig([
           selector: 'TemplateElement[value.raw=/\\brounded(?:-[trblse]{1,2})?-(?:(?:2xl|3xl|4xl)\\b|\\[\\d+(?:\\.\\d+)?px\\])/]',
           message: 'Use a documented radius scale utility (rounded-sm through rounded-xl, rounded-full, or var(--bubble-radius)). See DESIGN.md.',
         },
+        {
+          selector: 'Literal[value=/\\b(?:bg|text|border(?:-[trblxyse])?|ring|outline|divide|fill|stroke|from|via|to|accent|caret|decoration|placeholder|shadow)-(?:gray|slate)-\\d+(?:\\/\\d+)?\\b/]',
+          message: 'Use warm stone theme tokens (text-body, text-muted-foreground, bg-paper, border-border, …) instead of cool gray-* or slate-* utilities. See DESIGN.md.',
+        },
+        {
+          selector: 'TemplateElement[value.raw=/\\b(?:bg|text|border(?:-[trblxyse])?|ring|outline|divide|fill|stroke|from|via|to|accent|caret|decoration|placeholder|shadow)-(?:gray|slate)-\\d+(?:\\/\\d+)?\\b/]',
+          message: 'Use warm stone theme tokens (text-body, text-muted-foreground, bg-paper, border-border, …) instead of cool gray-* or slate-* utilities. See DESIGN.md.',
+        },
+        {
+          selector: 'Literal[value=/(?:^|[^a-zA-Z0-9-])(?:rgb|hsl|hsla|oklch)\\s*\\(/i]',
+          message: 'Use a theme token (var(--…)) instead of raw rgb(), hsl(), or oklch() color functions. See DESIGN.md.',
+        },
+        {
+          selector: 'TemplateElement[value.raw=/(?:^|[^a-zA-Z0-9-])(?:rgb|hsl|hsla|oklch)\\s*\\(/i]',
+          message: 'Use a theme token (var(--…)) instead of raw rgb(), hsl(), or oklch() color functions. See DESIGN.md.',
+        },
       ],
     },
   })),

@@ -4,16 +4,16 @@
  *
  * Builds the fixed data of scripts/visual-fixture.mjs, starts the Web Host on it, and drives a
  * headless Edge or Chrome over the DevTools protocol through a fixed matrix of pages, each at
- * 1440×900 and 390×844. Every screenshot is compared with its baseline by pixelmatch.
+ * 1440×900, 1024×768 and 390×844. Every screenshot is compared with its baseline by pixelmatch.
  *
  *   node scripts/visual-snapshot.mjs --update          write the baselines (run on develop)
  *   node scripts/visual-snapshot.mjs                   compare against them (run on the branch)
  *   node scripts/visual-snapshot.mjs --only chat,mcp   only pages whose name contains "chat" or "mcp"
  *
- * Options: --baseline <dir> (default .artifacts/visual/baseline), --out <dir> (default
+ * Options: --baseline <dir> (default tests/visual-baselines), --out <dir> (default
  * .artifacts/visual/current; diffs go to <out>/diff), --max-diff-ratio <n> (share of pixels
  * allowed to differ per screenshot, default 0.001).
- * Needs the built packages (npm run build) and frontend/dist (npm run build --workspace=frontend).
+ * Needs the built packages (npm run build) and frontend/dist (VITE_ENABLE_KIT=1 npm run build --workspace=frontend).
  * The browser is VISUAL_BROWSER, or Edge/Chrome at their usual paths. Pages run one after another
  * in one browser, to stay inside a small machine's memory.
  *
@@ -36,17 +36,18 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const option = (name, fallback) => { const index = process.argv.indexOf(name); return index >= 0 ? process.argv[index + 1] : fallback; };
 const update = process.argv.includes("--update");
 const only = option("--only")?.split(",").map((name) => name.trim()).filter(Boolean);
-const baselineDir = path.resolve(root, option("--baseline", ".artifacts/visual/baseline"));
+const baselineDir = path.resolve(root, option("--baseline", "tests/visual-baselines"));
 const outDir = path.resolve(root, option("--out", ".artifacts/visual/current"));
 const maxDiffRatio = Number(option("--max-diff-ratio", "0.001"));
 
 const VIEWPORTS = [
   { name: "desktop", width: 1440, height: 900, mobile: false },
+  { name: "tablet", width: 1024, height: 768, mobile: false },
   { name: "mobile", width: 390, height: 844, mobile: true },
 ];
 
 // Applied only while snapshotting: the one place this project allows !important.
-const FREEZE_CSS = "*, *::before, *::after { animation: none !important; transition: none !important; caret-color: transparent !important; }";
+const FREEZE_CSS = "*, *::before, *::after { animation: none !important; transition: none !important; caret-color: transparent !important; scroll-behavior: auto !important; }";
 
 // ─── Page matrix ──────────────────────────────────────────────────────────────
 // `auth` signs in first; `session` opens that fixture session; `steps` run in the page, in order.
@@ -55,8 +56,11 @@ const PAGES = [
   { name: "login", path: "/app" },
   { name: "chat-empty", path: "/app", auth: true, session: "新会话" },
   { name: "chat-table", path: "/app", auth: true, session: "三大行业累计销售额" },
+  { name: "chat-chart", path: "/app", auth: true, session: "行业销售额图表" },
   { name: "chat-trace-open", path: "/app", auth: true, session: "三大行业累计销售额", steps: [["expandTrace"], ["scrollTop"]] },
-  { name: "tool-panel", path: "/app", auth: true, session: "三大行业累计销售额", steps: [["click", "打开详细信息"]] },
+  { name: "tool-panel", path: "/app", auth: true, session: "三大行业累计销售额", steps: [["click", "打开详细信息"], ["scrollTop"]] },
+  { name: "workspace-files-drawer", path: "/app", auth: true, session: "销售摘要报告", steps: [["click", "打开会话文件"]] },
+  { name: "quick-setup-drawer", path: "/app", auth: true, session: "新会话", steps: [["click", "连接数据库"]] },
   { name: "settings-model", path: "/app", auth: true, steps: [["sidebar", "设置"], ["sidebar", "模型"]] },
   { name: "settings-database", path: "/app", auth: true, steps: [["sidebar", "设置"], ["sidebar", "数据库"]] },
   { name: "settings-environment", path: "/app", auth: true, steps: [["sidebar", "设置"], ["sidebar", "高级"], ["tab", 1]] },
@@ -66,12 +70,23 @@ const PAGES = [
   { name: "skills", path: "/app", auth: true, steps: [["sidebar", "设置"], ["sidebar", "高级"], ["tab", 2]] },
   { name: "knowledge", path: "/app", auth: true, steps: [["sidebar", "知识库"], ["sidebar", "business.md"]] },
   { name: "preview", path: "/app", auth: true, session: "销售摘要报告", steps: [["click", "查看"]] },
+  { name: "kit", path: "/app/__kit" },
+  { name: "landing-hover", path: "/", steps: [["hover", "开始使用"]] },
+  { name: "login-focus", path: "/app", steps: [["focus", "#auth-username"]] },
+  { name: "landing-en", path: "/", locale: "en" },
+  { name: "login-en", path: "/app", locale: "en" },
+  { name: "chat-empty-en", path: "/app", auth: true, session: "新会话", locale: "en" },
+  { name: "settings-model-en", path: "/app", auth: true, locale: "en", steps: [["sidebar", "Settings"], ["sidebar", "Model"]] },
 ];
 
 /** Runs inside the page: find a control by its accessible name or text, and click it. */
 const PAGE_HELPERS = `window.__visual = {
   find(label) {
-    const candidates = [...document.querySelectorAll('button, a, [role="button"], [role="tab"], [role="treeitem"], [role="menuitem"], summary')];
+    if (typeof label === 'string' && /^[#.[\\[]/.test(label)) {
+      const node = document.querySelector(label);
+      if (node && node.offsetParent !== null) return node;
+    }
+    const candidates = [...document.querySelectorAll('button, a, [role="button"], [role="tab"], [role="treeitem"], [role="menuitem"], summary, input, textarea, select')];
     const name = (el) => (el.getAttribute('aria-label') || el.getAttribute('title') || el.textContent || '').trim();
     // A disabled control is not ready yet (a toggle waiting for data): keep waiting for it.
     const usable = (el) => el.offsetParent !== null && !el.disabled && el.getAttribute('aria-disabled') !== 'true';
@@ -80,6 +95,26 @@ const PAGE_HELPERS = `window.__visual = {
   },
   async click(label) {
     for (let waited = 0; waited < 5000; waited += 100) { const el = this.find(label); if (el) { el.click(); return true; } await new Promise((r) => setTimeout(r, 100)); }
+    return false;
+  },
+  async rect(label) {
+    for (let waited = 0; waited < 5000; waited += 100) {
+      const el = this.find(label);
+      if (el) {
+        el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
+        const box = el.getBoundingClientRect();
+        if (box.width > 0 && box.height > 0) return { x: Math.round(box.left + box.width / 2), y: Math.round(box.top + box.height / 2) };
+      }
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    return null;
+  },
+  async focus(label) {
+    for (let waited = 0; waited < 5000; waited += 100) {
+      const el = this.find(label);
+      if (el) { el.focus(); return document.activeElement === el; }
+      await new Promise((r) => setTimeout(r, 100));
+    }
     return false;
   },
   tab(index) { const tabs = [...document.querySelectorAll('[role="tab"]')].filter((el) => el.offsetParent !== null); if (!tabs[index]) return false; tabs[index].click(); return true; },
@@ -109,7 +144,19 @@ function browserPath() {
 async function launch(userDataDir) {
   const executable = browserPath();
   if (!executable) throw new Error("No Edge or Chrome found; set VISUAL_BROWSER");
-  const child = spawn(executable, ["--headless=new", "--disable-gpu", "--no-first-run", "--hide-scrollbars", "--font-render-hinting=none", "--force-color-profile=srgb", "--remote-debugging-port=0", `--user-data-dir=${userDataDir}`, "about:blank"], { stdio: "ignore" });
+  const args = [
+    "--headless=new",
+    "--disable-gpu",
+    "--no-first-run",
+    "--hide-scrollbars",
+    "--font-render-hinting=none",
+    "--force-color-profile=srgb",
+    "--remote-debugging-port=0",
+    `--user-data-dir=${userDataDir}`,
+    ...(process.platform === "linux" ? ["--no-sandbox"] : []),
+    "about:blank",
+  ];
+  const child = spawn(executable, args, { stdio: "ignore" });
   const portFile = path.join(userDataDir, "DevToolsActivePort");
   for (let attempt = 0; attempt < 300 && !existsSync(portFile); attempt++) await sleep(100);
   if (!existsSync(portFile)) { child.kill(); throw new Error(`${executable} did not open a debugging port within 30 s`); }
@@ -147,7 +194,7 @@ async function launch(userDataDir) {
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** One tab per screenshot, so no state leaks between pages. */
-async function snapshot(browser, { url, viewport, clock, storage, browserContextId }) {
+async function snapshot(browser, { url, viewport, clock, storage, browserContextId, locale = "zh-CN" }) {
   const { targetId } = await browser.send("Target.createTarget", {
     url: "about:blank",
     ...(browserContextId ? { browserContextId } : {}),
@@ -166,7 +213,12 @@ async function snapshot(browser, { url, viewport, clock, storage, browserContext
       // The browser's own built-in extensions (Edge's translate helper, say) can throw in the page; only the app's errors count.
       if (!/chrome-extension:\/\//.test(`${details.url ?? ""} ${text}`)) errors.push(text);
     }
-    if (message.method === "Network.requestWillBeSent") { inflight.add(message.params.requestId); lastActivity = Date.now(); }
+    if (message.method === "Network.requestWillBeSent") {
+      if (message.params.type !== "EventSource") { inflight.add(message.params.requestId); lastActivity = Date.now(); }
+    }
+    if (message.method === "Network.responseReceived" && message.params.response?.mimeType === "text/event-stream") {
+      inflight.delete(message.params.requestId);
+    }
     if (message.method === "Network.loadingFinished" || message.method === "Network.loadingFailed") { inflight.delete(message.params.requestId); lastActivity = Date.now(); }
   };
   browser.listeners.add(listener);
@@ -177,7 +229,7 @@ async function snapshot(browser, { url, viewport, clock, storage, browserContext
     await send("Emulation.setDeviceMetricsOverride", { width: viewport.width, height: viewport.height, deviceScaleFactor: 1, mobile: viewport.mobile });
     await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }, { name: "prefers-color-scheme", value: "light" }] });
     await send("Emulation.setTimezoneOverride", { timezoneId: "Asia/Shanghai" });
-    await send("Emulation.setLocaleOverride", { locale: "zh-CN" }).catch(() => undefined);
+    await send("Emulation.setLocaleOverride", { locale }).catch(() => undefined);
     const fixed = Date.parse(clock);
     await send("Page.addScriptToEvaluateOnNewDocument", { source: `(() => {
       const fixed = ${fixed}; const RealDate = Date;
@@ -192,6 +244,20 @@ async function snapshot(browser, { url, viewport, clock, storage, browserContext
       FrozenDate.UTC = RealDate.UTC;
       globalThis.Date = FrozenDate;
       try { localStorage.clear(); ${Object.entries(storage).map(([key, value]) => value === null ? `localStorage.removeItem(${JSON.stringify(key)});` : `localStorage.setItem(${JSON.stringify(key)}, ${JSON.stringify(value)});`).join(" ")} } catch {}
+      const origScrollTo = Element.prototype.scrollTo;
+      Element.prototype.scrollTo = function(...args) {
+        if (args.length === 1 && args[0] && typeof args[0] === 'object' && args[0].behavior === 'smooth') {
+          return origScrollTo.call(this, { ...args[0], behavior: 'instant' });
+        }
+        return origScrollTo.apply(this, args);
+      };
+      const origScrollIntoView = Element.prototype.scrollIntoView;
+      Element.prototype.scrollIntoView = function(arg) {
+        if (arg && typeof arg === 'object' && arg.behavior === 'smooth') {
+          return origScrollIntoView.call(this, { ...arg, behavior: 'instant' });
+        }
+        return origScrollIntoView.call(this, arg);
+      };
       const style = () => { const node = document.createElement('style'); node.textContent = ${JSON.stringify(FREEZE_CSS)}; document.documentElement.appendChild(node); };
       if (document.documentElement) style(); else document.addEventListener('DOMContentLoaded', style);
     })();` });
@@ -216,6 +282,7 @@ async function snapshot(browser, { url, viewport, clock, storage, browserContext
       errors,
       evaluate,
       close,
+      hover: (x, y) => send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y }),
       settle: () => settle(send, inflight, () => lastActivity),
       /** Late scrolls and font swaps move the page after the network is idle: shoot until two frames agree. */
       capture: async () => {
@@ -321,8 +388,9 @@ async function assertPageAuthState(tab, page, expectedUsername) {
     const res = await fetch('/auth/status', { credentials: 'same-origin' });
     const status = res.ok ? await res.json() : null;
     const hasLoginForm = Boolean(document.querySelector('#auth-username') && document.querySelector('#auth-password'));
+    const hasKitHeading = Boolean(document.querySelector('h1')?.textContent?.includes('yourdb UI kit'));
     const hasLegacyToken = (() => { try { return Boolean(localStorage.getItem('data-agent:auth-token')); } catch { return false; } })();
-    return { ok: res.ok, status, hasLoginForm, hasLegacyToken };
+    return { ok: res.ok, status, hasLoginForm, hasKitHeading, hasLegacyToken };
   })()`);
   if (!state?.ok || !state.status) throw new Error("failed to query /auth/status before snapshot");
   if (state.hasLegacyToken) throw new Error("unexpected legacy data-agent:auth-token found in localStorage");
@@ -335,8 +403,11 @@ async function assertPageAuthState(tab, page, expectedUsername) {
     if (state.status.authenticated) {
       throw new Error(`anonymous page unexpectedly authenticated as ${JSON.stringify(state.status.user)}`);
     }
-    if (page.name === "login" && !state.hasLoginForm) {
+    if ((page.name === "login" || page.name === "login-en" || page.name === "login-focus") && !state.hasLoginForm) {
       throw new Error("anonymous login page did not render the login form");
+    }
+    if (page.name === "kit" && !state.hasKitHeading) {
+      throw new Error("kit page did not render KitPage; build frontend with VITE_ENABLE_KIT=1");
     }
   }
 }
@@ -364,8 +435,10 @@ try {
       const session = page.session ? sessions.find((item) => item.name === page.session) : undefined;
       // A missing fixture session fails this page, not the whole run.
       if (page.session && !session) { failures.push(`${name}: fixture session not found: ${page.session}`); continue; }
+      const locale = page.locale ?? "zh";
+      const cdpLocale = locale === "en" ? "en-US" : "zh-CN";
       const storage = {
-        app_language: "zh",
+        app_language: locale,
         "data-agent:current-task": session ? session.taskId : null,
         "data-agent:current-session": session ? session.id : null,
       };
@@ -378,11 +451,17 @@ try {
           clock: fixture.clock,
           storage,
           browserContextId: page.auth ? authenticatedContextId : anonymousContextId,
+          locale: cdpLocale,
         });
         await assertPageAuthState(tab, page, fixture.username);
         for (const [action, argument] of page.steps ?? []) {
           let done;
           if (action === "click") done = await tab.evaluate(`window.__visual.click(${JSON.stringify(argument)})`);
+          else if (action === "hover") {
+            const pos = await tab.evaluate(`window.__visual.rect(${JSON.stringify(argument)})`);
+            if (pos) { await tab.hover(pos.x, pos.y); done = true; }
+          }
+          else if (action === "focus") done = await tab.evaluate(`window.__visual.focus(${JSON.stringify(argument)})`);
           else if (action === "tab") done = await tab.evaluate(`window.__visual.tab(${argument})`);
           else if (action === "expandTrace") done = await tab.evaluate("window.__visual.expandTrace()");
           // The chat follows the newest message; scroll back so the expanded process is in the shot.
@@ -390,7 +469,8 @@ try {
           else if (action === "sidebar") {
             // On a narrow screen the sidebar is closed until opened.
             done = await tab.evaluate(`window.__visual.click(${JSON.stringify(argument)})`);
-            if (!done && (await tab.evaluate(`window.__visual.find("打开侧边栏") ? window.__visual.click("打开侧边栏") : false`))) { await tab.settle(); done = await tab.evaluate(`window.__visual.click(${JSON.stringify(argument)})`); }
+            const openSidebarLabel = locale === "en" ? "Open sidebar" : "打开侧边栏";
+            if (!done && (await tab.evaluate(`window.__visual.find(${JSON.stringify(openSidebarLabel)}) ? window.__visual.click(${JSON.stringify(openSidebarLabel)}) : false`))) { await tab.settle(); done = await tab.evaluate(`window.__visual.click(${JSON.stringify(argument)})`); }
           }
           if (!done) throw new Error(`step ${action} ${argument ?? ""} found nothing to act on`);
           await tab.settle();
