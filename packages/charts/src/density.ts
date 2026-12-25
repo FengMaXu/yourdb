@@ -12,21 +12,31 @@ type Record_ = Record<string, unknown>;
 
 const asRecord = (value: unknown): Record_ => (value && typeof value === "object" ? (value as Record_) : {});
 
-function restyleAxis(axis: unknown, theme: ChartTheme): unknown {
+function themeAxis(axis: unknown, theme: ChartTheme): unknown {
   const current = asRecord(axis);
   // A value axis is read through its gridlines; its own line only adds ink.
   const valueAxis = current.type === "value";
   return {
     ...current,
-    axisLabel: { fontSize: 11, color: theme.muted, ...asRecord(current.axisLabel) },
-    nameTextStyle: { fontSize: 11, color: theme.muted, ...asRecord(current.nameTextStyle) },
+    axisLabel: { color: theme.muted, ...asRecord(current.axisLabel) },
+    nameTextStyle: { color: theme.muted, ...asRecord(current.nameTextStyle) },
     axisLine: { ...(valueAxis ? { show: false } : {}), ...asRecord(current.axisLine), lineStyle: { color: theme.rule, ...asRecord(asRecord(current.axisLine).lineStyle) } },
     axisTick: { show: false, ...asRecord(current.axisTick) },
     splitLine: { ...asRecord(current.splitLine), lineStyle: { color: theme.grid, ...asRecord(asRecord(current.splitLine).lineStyle) } },
   };
 }
 
-const eachAxis = (axes: unknown, theme: ChartTheme): unknown => (Array.isArray(axes) ? axes.map((axis) => restyleAxis(axis, theme)) : axes === undefined ? undefined : restyleAxis(axes, theme));
+function compactAxis(axis: unknown, theme: ChartTheme): unknown {
+  const current = asRecord(axis);
+  return {
+    ...current,
+    axisLabel: { fontSize: 11, color: theme.muted, ...asRecord(current.axisLabel) },
+    nameTextStyle: { fontSize: 11, color: theme.muted, ...asRecord(current.nameTextStyle) },
+  };
+}
+
+const mapAxes = (axes: unknown, transform: (axis: unknown) => unknown): unknown =>
+  Array.isArray(axes) ? axes.map(transform) : axes === undefined ? undefined : transform(axes);
 
 const isCategoryAxis = (axes: unknown): boolean => (Array.isArray(axes) ? axes : [axes]).some((axis) => asRecord(axis).type === "category");
 
@@ -88,12 +98,20 @@ function tooltipStyle(theme: ChartTheme): Record_ {
   };
 }
 
-export function applyCompactDensity(option: ChartOption, theme: ChartTheme = THEME): ChartOption {
+function themeSeriesLabel(series: unknown, theme: ChartTheme): unknown {
+  const current = asRecord(series);
+  if (!current.label) return series;
+  return { ...current, label: { color: theme.inkSoft, ...asRecord(current.label) } };
+}
+
+/**
+ * Shared warm-stone / runtime-token theme styling applied to every compiled
+ * chart (both standard and compact densities): textStyle, axes, gridlines,
+ * legend, series labels, and tooltip chrome.
+ */
+export function applyChartTheme(option: ChartOption, theme: ChartTheme = THEME): ChartOption {
   const current = option as Record_;
-  const grid = asRecord(current.grid);
-  const horizontal = isCategoryAxis(current.yAxis);
   const series = Array.isArray(current.series) ? current.series.map(asRecord) : [];
-  const lone = series.length === 1;
   const tooltip = asRecord(current.tooltip);
   // Bars are read as a band, so the pointer shades the hovered category; lines get a quiet guide line.
   const onlyBars = series.length > 0 && series.every((entry) => entry.type === "bar");
@@ -102,13 +120,29 @@ export function applyCompactDensity(option: ChartOption, theme: ChartTheme = THE
     : {};
   return {
     ...current,
-    textStyle: { fontSize: 11, fontFamily: theme.font, color: theme.inkSoft, ...asRecord(current.textStyle) },
+    textStyle: { fontFamily: theme.font, color: theme.inkSoft, ...asRecord(current.textStyle) },
     tooltip: { ...tooltipStyle(theme), ...pointer, ...tooltip },
+    ...(current.legend ? { legend: { ...asRecord(current.legend), textStyle: { color: theme.inkSoft, ...asRecord(asRecord(current.legend).textStyle) } } } : {}),
+    ...(current.xAxis !== undefined ? { xAxis: mapAxes(current.xAxis, (axis) => themeAxis(axis, theme)) } : {}),
+    ...(current.yAxis !== undefined ? { yAxis: mapAxes(current.yAxis, (axis) => themeAxis(axis, theme)) } : {}),
+    ...(Array.isArray(current.series) ? { series: current.series.map((entry) => themeSeriesLabel(entry, theme)) } : {}),
+  } as ChartOption;
+}
+
+export function applyCompactDensity(option: ChartOption, theme: ChartTheme = THEME): ChartOption {
+  const current = applyChartTheme(option, theme) as Record_;
+  const grid = asRecord(current.grid);
+  const horizontal = isCategoryAxis(current.yAxis);
+  const series = Array.isArray(current.series) ? current.series.map(asRecord) : [];
+  const lone = series.length === 1;
+  return {
+    ...current,
+    textStyle: { fontSize: 11, fontFamily: theme.font, color: theme.inkSoft, ...asRecord(current.textStyle) },
     // Right-aligned so a narrow tile's legend stays clear of the value-axis name at the top left.
     ...(current.legend ? { legend: { type: "scroll", icon: "roundRect", itemWidth: 12, itemHeight: 6, itemGap: 14, ...asRecord(current.legend), ...(asRecord(current.legend).top !== undefined ? { right: 0, left: "auto" } : {}), textStyle: { fontSize: 11, color: theme.inkSoft, ...asRecord(asRecord(current.legend).textStyle) } } } : {}),
     ...(current.grid ? { grid: { ...grid, ...(typeof grid.top === "number" ? { top: Math.max(28, grid.top - 6) } : {}) } } : {}),
-    ...(current.xAxis !== undefined ? { xAxis: eachAxis(current.xAxis, theme) } : {}),
-    ...(current.yAxis !== undefined ? { yAxis: eachAxis(current.yAxis, theme) } : {}),
+    ...(current.xAxis !== undefined ? { xAxis: mapAxes(current.xAxis, (axis) => compactAxis(axis, theme)) } : {}),
+    ...(current.yAxis !== undefined ? { yAxis: mapAxes(current.yAxis, (axis) => compactAxis(axis, theme)) } : {}),
     ...(Array.isArray(current.series) ? { series: current.series.map((entry) => restyleSeries(entry, horizontal, lone, theme)) } : {}),
   } as ChartOption;
 }

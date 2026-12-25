@@ -107,4 +107,89 @@ describe("Warm-stone defaults and runtime theme/palette overrides", () => {
     const visualMap = heat.option.visualMap as { inRange: { color: string[] } };
     expect(visualMap.inRange.color).toEqual([PALETTE[1], THEME.page, PALETTE[0]]);
   });
+
+  it("applies warm-stone and runtime theme tokens to axes, gridlines, legend, textStyle, and tooltip in standard density", () => {
+    const spec: ChartSpec = {
+      version: 1,
+      data,
+      fields: { sales, growth },
+      chart: {
+        mark: "cartesian",
+        x: { field: "region" },
+        layers: [
+          { type: "bar", y: { field: "sales" } },
+          { type: "line", y: { field: "growth", axis: "right" } },
+        ],
+      },
+    };
+
+    const defaultStandard = compileChart(spec, regions, { target: "interactive" });
+    if (!defaultStandard.ok) throw new Error(JSON.stringify(defaultStandard.errors));
+    expect(defaultStandard.option.textStyle).toMatchObject({ fontFamily: THEME.font, color: THEME.inkSoft });
+    const defaultX = defaultStandard.option.xAxis as {
+      axisLabel: { color: string };
+      axisLine: { lineStyle: { color: string } };
+      splitLine: { lineStyle: { color: string } };
+    };
+    expect(defaultX.axisLabel.color).toBe(THEME.muted);
+    expect(defaultX.axisLine.lineStyle.color).toBe(THEME.rule);
+    expect(defaultX.splitLine.lineStyle.color).toBe(THEME.grid);
+    const [defaultY] = defaultStandard.option.yAxis as {
+      axisLabel: { color: string };
+      nameTextStyle: { color: string };
+      axisLine: { show: boolean; lineStyle: { color: string } };
+      splitLine: { lineStyle: { color: string } };
+    }[];
+    expect(defaultY!.axisLabel.color).toBe(THEME.muted);
+    expect(defaultY!.nameTextStyle.color).toBe(THEME.muted);
+    expect(defaultY!.axisLine.show).toBe(false);
+    expect(defaultY!.axisLine.lineStyle.color).toBe(THEME.rule);
+    expect(defaultY!.splitLine.lineStyle.color).toBe(THEME.grid);
+    const defaultLegend = defaultStandard.option.legend as { textStyle: { color: string } };
+    expect(defaultLegend.textStyle.color).toBe(THEME.inkSoft);
+    const defaultTooltip = defaultStandard.option.tooltip as {
+      backgroundColor: string;
+      textStyle: { color: string };
+      extraCssText: string;
+    };
+    expect(defaultTooltip.backgroundColor).toBe(THEME.tooltip);
+    expect(defaultTooltip.textStyle.color).toBe(THEME.surface);
+    expect(defaultTooltip.extraCssText).toContain("rgba(28, 25, 23, 0.35)");
+
+    const overriddenStandard = compileChart(spec, regions, {
+      target: "interactive",
+      theme: {
+        inkSoft: "#292524",
+        muted: "#57534e",
+        rule: "#e7e5e4",
+        grid: "#f0efed",
+        surface: "#fffbeb",
+        tooltip: "#292524",
+      },
+    });
+    if (!overriddenStandard.ok) throw new Error(JSON.stringify(overriddenStandard.errors));
+    expect(overriddenStandard.option.textStyle).toMatchObject({ color: "#292524" });
+    const overriddenX = overriddenStandard.option.xAxis as {
+      axisLabel: { color: string };
+      axisLine: { lineStyle: { color: string } };
+    };
+    expect(overriddenX.axisLabel.color).toBe("#57534e");
+    expect(overriddenX.axisLine.lineStyle.color).toBe("#e7e5e4");
+    const [overriddenY] = overriddenStandard.option.yAxis as {
+      axisLabel: { color: string };
+      splitLine: { lineStyle: { color: string } };
+    }[];
+    expect(overriddenY!.axisLabel.color).toBe("#57534e");
+    expect(overriddenY!.splitLine.lineStyle.color).toBe("#f0efed");
+    const overriddenLegend = overriddenStandard.option.legend as { textStyle: { color: string } };
+    expect(overriddenLegend.textStyle.color).toBe("#292524");
+    const overriddenTooltip = overriddenStandard.option.tooltip as {
+      backgroundColor: string;
+      textStyle: { color: string };
+      extraCssText: string;
+    };
+    expect(overriddenTooltip.backgroundColor).toBe("#292524");
+    expect(overriddenTooltip.textStyle.color).toBe("#fffbeb");
+    expect(overriddenTooltip.extraCssText).toContain("rgba(41, 37, 36, 0.35)");
+  });
 });

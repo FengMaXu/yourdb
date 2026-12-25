@@ -172,9 +172,22 @@ const ChartSpecWidget: React.FC<{ widget: ChartSpecWidgetData }> = ({ widget }) 
     const chartRef = useRef<echarts.ECharts | null>(null);
     const echartsSummaryRef = useRef<string | null>(null);
     const [retryCount, setRetryCount] = useState(0);
+    const [themeRevision, setThemeRevision] = useState(0);
     const [renderError, setRenderError] = useState<string | null>(null);
     const [showDataTable, setShowDataTable] = useState(false);
     const [showAllTableRows, setShowAllTableRows] = useState(false);
+
+    useEffect(() => {
+        if (typeof document === 'undefined' || typeof MutationObserver === 'undefined') return;
+        const observer = new MutationObserver(() => {
+            setThemeRevision((revision) => revision + 1);
+        });
+        observer.observe(document.documentElement, {
+            attributes: true,
+            attributeFilter: ['class', 'style', 'data-theme'],
+        });
+        return () => observer.disconnect();
+    }, []);
 
     const trimmedTitle = widget.title?.trim() ?? '';
     const fallbackChartLabel = trimmedTitle
@@ -183,6 +196,7 @@ const ChartSpecWidget: React.FC<{ widget: ChartSpecWidgetData }> = ({ widget }) 
 
     const compiled = useMemo<SafeCompileResult>(() => {
         void retryCount;
+        void themeRevision;
         try {
             return compileChart(widget.chartSpec, widget.dataset, { target: 'interactive', ...readChartCssTokens() });
         } catch (error) {
@@ -190,7 +204,7 @@ const ChartSpecWidget: React.FC<{ widget: ChartSpecWidgetData }> = ({ widget }) 
             const message = error instanceof Error ? error.message : String(error ?? '');
             return { ok: false, thrown: message.trim() || t('widgets.chartRenderErrorHint') };
         }
-    }, [widget.chartSpec, widget.dataset, retryCount, t]);
+    }, [widget.chartSpec, widget.dataset, retryCount, themeRevision, t]);
 
     useEffect(() => {
         setRenderError(null);

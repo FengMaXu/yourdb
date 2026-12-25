@@ -2,7 +2,7 @@ import { checkChartSpec } from "@data-agent/contracts";
 import type { ChartCompileOptions, ChartCompileResult, ChartDataset, ChartError, PresentationNotice } from "./types.js";
 import { markOf } from "./marks/index.js";
 import { CompileContext } from "./marks/shared.js";
-import { applyCompactDensity } from "./density.js";
+import { applyChartTheme, applyCompactDensity } from "./density.js";
 
 /**
  * Compile a ChartSpec against its resolved dataset. The compiler never
@@ -16,7 +16,7 @@ export function compileChart(input: unknown, dataset: ChartDataset, options: Cha
   const chart = checked.spec.chart;
   const option = markOf(chart).compile(context, chart);
   if (context.errors.length > 0 || !option) return { ok: false, errors: context.errors };
-  const styled = options.density === "compact" ? applyCompactDensity(option, context.theme) : option;
+  const styled = options.density === "compact" ? applyCompactDensity(option, context.theme) : applyChartTheme(option, context.theme);
   const existingAria = styled.aria && typeof styled.aria === "object" && !Array.isArray(styled.aria)
     ? (styled.aria as Record<string, unknown>)
     : {};
