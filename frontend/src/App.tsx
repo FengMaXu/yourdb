@@ -407,14 +407,14 @@ const AppShell: React.FC<AppShellProps> = ({ startupState, startupError, onRetry
     return (
       <div className={APP_LOADING}>
         <div className="w-full max-w-md px-4 font-normal tracking-normal">
-          <Alert variant="destructive" className="border-destructive/30 bg-white p-5 shadow-sm">
+          <Alert variant="destructive" className="border-destructive/30 bg-background p-5 shadow-sm">
             <AlertTriangle className="size-4 shrink-0" aria-hidden="true" />
-            <AlertTitle className="text-[15px] font-semibold">{t('app.startupErrorTitle')}</AlertTitle>
+            <AlertTitle className="text-ui-md font-semibold">{t('app.startupErrorTitle')}</AlertTitle>
             <AlertDescription className="mt-1.5 space-y-3 text-body">
-              <p className="m-0 text-[13px] leading-relaxed">{t('app.startupError')}</p>
+              <p className="m-0 text-ui-sm leading-relaxed">{t('app.startupError')}</p>
               {startupError && (
                 <p
-                  className="m-0 rounded-md bg-muted/60 px-2.5 py-1.5 font-mono text-[12px] break-words text-destructive"
+                  className="m-0 rounded-md bg-muted/60 px-2.5 py-1.5 font-mono text-xs break-words text-destructive"
                   aria-label={t('errorBoundary.details')}
                 >
                   {startupError}
@@ -444,15 +444,17 @@ const AppShell: React.FC<AppShellProps> = ({ startupState, startupError, onRetry
         <div className="relative flex min-h-0 w-full flex-1 overflow-hidden bg-[var(--frame-surface)] p-0">
           {isNarrow && isSidebarOpen && (
             <div
-              className="fixed inset-0 z-20 bg-black/20"
+              className="fixed inset-0 z-20 bg-overlay"
               aria-hidden="true"
               onClick={closeMobileSidebar}
             />
           )}
           {isNarrow && !isSidebarOpen && (
-            <button
+            <Button
               ref={mobileSidebarOpenerRef}
               type="button"
+              variant="unstyled"
+              size="none"
               className="absolute top-3 left-3 z-10 inline-flex size-8 cursor-pointer items-center justify-center rounded-lg border-0 bg-transparent p-0 text-muted-foreground transition-colors hover:bg-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
               onClick={() => setSidebarOverride(true)}
               aria-expanded={false}
@@ -461,7 +463,7 @@ const AppShell: React.FC<AppShellProps> = ({ startupState, startupError, onRetry
               aria-label={t('sidebar.open')}
             >
               <PanelLeft size={18} aria-hidden="true" />
-            </button>
+            </Button>
           )}
           <div
             hidden={isNarrow && !isSidebarOpen}
@@ -469,7 +471,7 @@ const AppShell: React.FC<AppShellProps> = ({ startupState, startupError, onRetry
               'relative z-20 flex min-w-0 flex-none self-stretch border-r border-border bg-[var(--frame-rail)] transition-[width] motion-reduce:transition-none',
               isSidebarOpen ? 'w-[var(--sidebar-width)]' : 'w-[var(--sidebar-rail-width)]',
               isSidebarOpen
-                ? 'max-[720px]:absolute max-[720px]:inset-y-0 max-[720px]:left-0 max-[720px]:z-30 max-[720px]:w-[220px] max-[720px]:shadow-[18px_0_34px_-28px_rgba(28,25,23,0.64)]'
+                ? 'max-[720px]:absolute max-[720px]:inset-y-0 max-[720px]:left-0 max-[720px]:z-30 max-[720px]:w-[220px] max-[720px]:shadow-drawer-left'
                 : 'max-[720px]:hidden',
             )}
           >
@@ -504,7 +506,7 @@ const AppShell: React.FC<AppShellProps> = ({ startupState, startupError, onRetry
                 {isRightPanelOpen && !isCompactDesktop && (
                   <div
                     className={cn(
-                      'group/resize absolute top-[18px] right-0 z-[12] flex h-[calc(100%-36px)] w-4 cursor-ew-resize items-center justify-center focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand',
+                      'group/resize absolute top-[18px] right-0 z-raised flex h-[calc(100%-36px)] w-4 cursor-ew-resize items-center justify-center focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand',
                       'after:h-14 after:w-[3px] after:rounded-full after:bg-resize-handle after:opacity-0 after:transition-[opacity,background-color,transform] motion-reduce:after:transition-none',
                       'hover:after:scale-y-[1.08] hover:after:bg-resize-handle-active hover:after:opacity-100',
                       isResizingChat && 'after:scale-y-[1.08] after:bg-resize-handle-active after:opacity-100',
@@ -541,7 +543,7 @@ const AppShell: React.FC<AppShellProps> = ({ startupState, startupError, onRetry
 
               {isNarrow && isRightPanelOpen && (
                 <div
-                  className="absolute inset-0 z-[15] bg-black/20"
+                  className="absolute inset-0 z-drawer bg-overlay"
                   aria-hidden="true"
                   onClick={closeRightPanel}
                 />
@@ -568,7 +570,7 @@ const AppShell: React.FC<AppShellProps> = ({ startupState, startupError, onRetry
                 </ErrorBoundary>
               )}
             </div>
-            {isResizingChat && <div className="fixed inset-0 z-[3000] cursor-ew-resize select-none" aria-hidden="true" />}
+            {isResizingChat && <div className="fixed inset-0 z-drag-overlay cursor-ew-resize select-none" aria-hidden="true" />}
 
             {activeView.kind === 'settings' && (
               <div className="flex min-w-0 flex-auto overflow-hidden bg-[var(--frame-surface)]">
@@ -637,16 +639,17 @@ const App: React.FC = () => {
   if (status === 'error') {
     return (
       <div className={APP_LOADING} role="alert">
-        <div className="flex max-w-[440px] flex-col items-center gap-3 rounded-xl border border-border bg-white px-6 py-5 text-center shadow-sm">
+        <div className="flex max-w-[440px] flex-col items-center gap-3 rounded-xl border border-border bg-background px-6 py-5 text-center shadow-sm">
           <p className="m-0 text-sm font-semibold text-foreground">{t('app.connectionError')}</p>
           {authError && <p className="m-0 text-xs font-normal text-muted-foreground">{authError}</p>}
-          <button
+          <Button
             type="button"
-            className="inline-flex cursor-pointer items-center rounded-md border border-border bg-background px-3.5 py-1.5 text-sm font-medium text-foreground hover:bg-muted"
+            variant="outline"
+            size="sm"
             onClick={retryAuth}
           >
             {t('app.retry')}
-          </button>
+          </Button>
         </div>
       </div>
     );

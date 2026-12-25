@@ -2,20 +2,20 @@ import React, { useId, useState } from 'react';
 import { Check, ChevronRight, Code, ExternalLink, Plus, PlugZap, Server, Terminal, Trash2 } from 'lucide-react';
 import type { MCPPreset, MCPPresetField, MCPServerConfig } from '../../api/client';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { FormField } from '@/components/ui/form-field';
 import { Input } from '@/components/ui/input';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { Switch } from '@/components/ui/switch';
 import { cn } from '@/lib/utils';
-import { MCP_CODE, McpBadge, McpDot, McpIconTile, McpStatus, REDUCED_MOTION } from './parts';
+import { MCP_CODE, McpBadge, McpDot, McpIconTile, McpStatus, REDUCED_MOTION, type McpStatusTone } from './parts';
 
 export type McpFieldErrors = Partial<Record<'args_input' | 'env_input' | 'headers_input', string>>;
 
 export interface McpStatusMeta {
     label: string;
-    fg: string;
-    bg: string;
+    tone: McpStatusTone;
     /** Connected and serving tools; drawn with a soft pulse. */
     live?: boolean;
 }
@@ -48,8 +48,8 @@ const TRANSPORTS: Array<{ value: MCPServerConfig['transport']; labelKey: string;
 
 const BRAND_FOCUS = 'focus-visible:outline-2 focus-visible:outline-brand';
 const FIELD = 'm-0 flex min-w-0 flex-col gap-2 border-0 p-0';
-const FIELD_HEAD = 'flex w-full flex-wrap items-center gap-x-2 gap-y-1 p-0 text-[0.85rem] font-semibold text-foreground';
-const HELP = 'm-0 text-[0.78rem] leading-relaxed text-muted-foreground';
+const FIELD_HEAD = 'flex w-full flex-wrap items-center gap-x-2 gap-y-1 p-0 text-ui-base font-semibold text-foreground';
+const HELP = 'm-0 text-ui-sm leading-relaxed text-muted-foreground';
 const GROUP = 'flex flex-col gap-[18px]';
 const ROW = 'grid grid-cols-1 gap-3.5 min-[761px]:grid-cols-2';
 
@@ -64,7 +64,7 @@ function Required() {
 
 function Configured({ children }: { children: React.ReactNode }) {
     return (
-        <span className="inline-flex h-5 items-center gap-[3px] rounded-full bg-success-soft pr-[7px] pl-[5px] text-[0.72rem] font-[550] whitespace-nowrap text-success">
+        <span className="inline-flex h-5 items-center gap-[3px] rounded-full bg-success-soft pr-[7px] pl-[5px] text-caption font-[550] whitespace-nowrap text-success">
             <Check className="size-3" aria-hidden="true" />{children}
         </span>
     );
@@ -76,42 +76,46 @@ const McpSettings: React.FC<McpSettingsProps> = (props) => {
     const server = selected === null ? undefined : servers[selected];
     return (
         // overflow-clip, not hidden: the footer below must stick to the page's scroller.
-        <div className={cn('grid min-h-0 flex-1 grid-cols-1 overflow-clip rounded-xl border border-border bg-white min-[761px]:grid-cols-[232px_minmax(0,1fr)]', REDUCED_MOTION)}>
+        <div className={cn('grid min-h-0 flex-1 grid-cols-1 overflow-clip rounded-xl border border-border bg-card min-[761px]:grid-cols-[232px_minmax(0,1fr)]', REDUCED_MOTION)}>
             <aside className="flex min-h-0 flex-col gap-0.5 overflow-y-auto border-b border-border bg-paper px-2.5 py-3 min-[761px]:border-r min-[761px]:border-b-0" aria-label={t('plugins.listTitle')}>
                 <div className="flex items-center justify-between pt-0.5 pr-1 pb-2 pl-2 text-xs font-semibold text-muted-foreground">
                     <span>{t('plugins.listTitle')}</span>
-                    <button
+                    <Button
                         type="button"
+                        variant="unstyled"
+                        size="none"
                         className={cn('inline-grid size-[26px] place-items-center rounded-md text-muted-foreground transition-[background-color,color,transform] hover:bg-muted hover:text-foreground active:scale-[0.92] focus-visible:outline-offset-1', BRAND_FOCUS)}
                         onClick={onAdd}
                         aria-label={t('plugins.add')}
                         title={t('plugins.add')}
                     >
                         <Plus className="size-[15px]" aria-hidden="true" />
-                    </button>
+                    </Button>
                 </div>
-                {servers.length === 0 && <p className="m-2 text-[0.8rem] leading-[1.55] text-muted-foreground">{t('plugins.noSrvHint')}</p>}
+                {servers.length === 0 && <p className="m-2 text-ui-sm leading-[1.55] text-muted-foreground">{t('plugins.noSrvHint')}</p>}
                 <ul className="m-0 grid list-none auto-cols-[minmax(160px,max-content)] grid-flow-col gap-0.5 overflow-x-auto p-0 pb-0.5 min-[761px]:auto-cols-auto min-[761px]:grid-flow-row min-[761px]:grid-cols-1 min-[761px]:overflow-x-visible min-[761px]:pb-0">
                     {servers.map((item, index) => {
                         const status = statusOf(item);
                         return (
                             <li key={`${item.name || 'new'}-${index}`}>
-                                <button
+                                <Button
                                     type="button"
+                                    variant="unstyled"
+                                    size="none"
                                     className={cn(
                                         'relative flex w-full items-center gap-2.5 rounded-md px-2.5 py-[9px] text-left transition-[background-color,box-shadow] hover:bg-hover focus-visible:outline-offset-1',
-                                        'aria-[current=true]:bg-white aria-[current=true]:shadow-[0_0_0_1px_var(--border),0_1px_2px_rgba(28,25,23,0.05),0_4px_12px_-8px_rgba(28,25,23,0.16)]',
+                                        'aria-[current=true]:bg-card aria-[current=true]:shadow-card-active',
                                         BRAND_FOCUS,
                                     )}
                                     aria-current={selected === index ? 'true' : undefined}
                                     onClick={() => onSelect(index)}
                                 >
-                                    <McpDot color={item.enabled ? (status?.fg ?? 'var(--faint)') : 'var(--border-strong)'} live={item.enabled && status?.live} />
+                                    <McpDot tone={item.enabled ? (status?.tone ?? 'muted') : 'disabled'} live={item.enabled && status?.live} />
                                     <span className="grid min-w-0 gap-px">
                                         <span className="truncate text-sm font-semibold text-foreground">{item.preset?.title ?? (item.name || t('plugins.unnamedSrv'))}</span>
                                         <span className="text-xs text-muted-foreground">{subtitle(item, t)}</span>
                                     </span>
-                                </button>
+                                </Button>
                             </li>
                         );
                     })}
@@ -138,7 +142,7 @@ const Editor: React.FC<McpSettingsProps & { server: MCPServerConfig; index: numb
             <header className="flex animate-fade flex-wrap items-center gap-3.5 border-b border-border px-4 py-5 min-[761px]:flex-nowrap min-[761px]:px-7">
                 <McpIconTile><Icon /></McpIconTile>
                 <div className="min-w-0 flex-1">
-                    <h4 className="mb-1.5 text-[1.1rem] leading-tight font-[650] tracking-[-0.005em] text-foreground">{server.preset?.title ?? (server.name || t('plugins.unnamedSrv'))}</h4>
+                    <h4 className="mb-1.5 text-lg leading-tight font-[650] tracking-[-0.005em] text-foreground">{server.preset?.title ?? (server.name || t('plugins.unnamedSrv'))}</h4>
                     <div className="flex flex-wrap gap-1.5">
                         {server.preset && <McpBadge>{t('plugins.preset')}</McpBadge>}
                         {status && <McpStatus {...status} />}
@@ -150,7 +154,7 @@ const Editor: React.FC<McpSettingsProps & { server: MCPServerConfig; index: numb
                         checked={server.enabled}
                         onCheckedChange={(checked) => onField(index, 'enabled', checked)}
                     />
-                    <label htmlFor={switchId} className="cursor-pointer text-[0.85rem] text-foreground select-none">{t('plugins.enableServer')}</label>
+                    <label htmlFor={switchId} className="cursor-pointer text-ui-base text-foreground select-none">{t('plugins.enableServer')}</label>
                 </div>
             </header>
 
@@ -161,7 +165,7 @@ const Editor: React.FC<McpSettingsProps & { server: MCPServerConfig; index: numb
             </div>
 
             <footer className="mt-auto flex flex-wrap items-center gap-2.5 border-t border-border bg-paper px-4 py-3.5 min-[761px]:flex-nowrap min-[761px]:px-7">
-                <div className="min-w-0 flex-1 basis-full text-[0.82rem] min-[761px]:basis-auto" role={testResult ? (testResult.success ? 'status' : 'alert') : undefined} aria-live="polite">
+                <div className="min-w-0 flex-1 basis-full text-ui-sm min-[761px]:basis-auto" role={testResult ? (testResult.success ? 'status' : 'alert') : undefined} aria-live="polite">
                     {testResult && (
                         <span className={cn('inline-flex animate-rise-sm items-center gap-[5px] break-words [animation-duration:260ms]', testResult.success ? 'text-success' : 'text-destructive')}>
                             {testResult.success ? <Check className="size-3.5" aria-hidden="true" /> : null}
@@ -194,7 +198,7 @@ const TextField: React.FC<{ presetId: string; field: MCPPresetField; server: MCP
             {secret && field.configured && <Configured>{t('plugins.secretConfigured')}</Configured>}
             {field.link && (
                 <a
-                    className={cn('group/link ml-auto inline-flex items-center gap-1 rounded-sm text-[0.8rem] font-medium whitespace-nowrap text-brand no-underline hover:underline hover:underline-offset-[3px] focus-visible:outline-offset-2', BRAND_FOCUS)}
+                    className={cn('group/link ml-auto inline-flex items-center gap-1 rounded-sm text-ui-sm font-medium whitespace-nowrap text-brand no-underline hover:underline hover:underline-offset-[3px] focus-visible:outline-offset-2', BRAND_FOCUS)}
                     href={field.link.url}
                     target="_blank"
                     rel="noreferrer"
@@ -239,32 +243,27 @@ const ChoiceField: React.FC<{ field: MCPPresetField; server: MCPServerConfig; in
             <div className="grid auto-rows-fr grid-cols-[repeat(auto-fill,minmax(196px,1fr))] gap-2">
                 {(field.choices || []).map((choice) => {
                     const on = chosen.includes(choice.value);
+                    const labelId = `${generatedId}-${choice.value}-label`;
                     return (
-                        <label
+                        <div
                             key={choice.value}
                             data-checked={on ? 'true' : undefined}
                             className={cn(
-                                'group/choice relative flex cursor-pointer items-start gap-2.5 rounded-lg border border-input bg-white p-3 transition-[border-color,background-color,box-shadow,transform] hover:border-border-strong hover:bg-paper active:scale-[0.985]',
+                                'group/choice relative flex cursor-pointer items-start gap-2.5 rounded-lg border border-input bg-card p-3 transition-[border-color,background-color,box-shadow,transform] hover:border-border-strong hover:bg-paper active:scale-[0.985]',
                                 'data-[checked=true]:border-brand/50 data-[checked=true]:bg-brand-soft data-[checked=true]:ring-1 data-[checked=true]:ring-brand/50',
                             )}
                         >
-                            <input
-                                type="checkbox"
-                                className="peer absolute size-px opacity-0"
+                            <Checkbox
                                 checked={on}
-                                onChange={(e) => onPresetValue(index, field.key, e.target.checked ? [...chosen, choice.value] : chosen.filter((value) => value !== choice.value), false)}
+                                aria-labelledby={labelId}
+                                onCheckedChange={(checked) => onPresetValue(index, field.key, checked ? [...chosen, choice.value] : chosen.filter((value) => value !== choice.value), false)}
+                                className="mt-px border-[1.5px] border-border-strong bg-card after:inset-0 data-checked:animate-pop data-checked:border-brand data-checked:bg-brand data-checked:text-brand-foreground"
                             />
-                            <span
-                                className="mt-px grid size-4 flex-none place-items-center rounded-sm border-[1.5px] border-border-strong bg-white text-transparent transition-colors peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-brand group-data-[checked=true]/choice:animate-pop group-data-[checked=true]/choice:border-brand group-data-[checked=true]/choice:bg-brand group-data-[checked=true]/choice:text-white"
-                                aria-hidden="true"
-                            >
-                                <Check className="size-[11px]" />
-                            </span>
-                            <span className="grid min-w-0 content-start gap-[3px]">
-                                <span className="text-[0.85rem] font-semibold text-foreground">{choice.label}</span>
+                            <span id={labelId} className="grid min-w-0 flex-1 content-start gap-[3px]">
+                                <span className="text-ui-base font-semibold text-foreground">{choice.label}</span>
                                 {choice.detail && <span className="text-xs leading-normal text-muted-foreground">{choice.detail}</span>}
                             </span>
-                        </label>
+                        </div>
                     );
                 })}
             </div>
@@ -454,25 +453,29 @@ const CustomForm: React.FC<{ server: MCPServerConfig; index: number; onField: Mc
                                     placeholder={t('plugins.valuePlaceholder')}
                                     spellCheck={false}
                                 />
-                                <button
+                                <Button
                                     type="button"
+                                    variant="unstyled"
+                                    size="none"
                                     aria-label={t('plugins.removeRow')}
                                     onClick={() => syncKeyValues(field, rows.filter((_, i) => i !== rowIndex))}
                                     className={cn('inline-grid size-9 place-items-center rounded-md border border-border bg-paper text-muted-foreground transition-colors hover:border-border-strong hover:bg-hover hover:text-destructive', BRAND_FOCUS)}
                                 >
                                     <Trash2 className="size-3.5" aria-hidden="true" />
-                                </button>
+                                </Button>
                             </div>
                         ))
                     )}
-                    <button
+                    <Button
                         type="button"
+                        variant="unstyled"
+                        size="none"
                         onClick={() => syncKeyValues(field, [...rows, { key: '', value: '' }])}
-                        className={cn('inline-flex w-fit cursor-pointer items-center gap-1.5 rounded-lg border border-border bg-paper px-2.5 py-1.5 text-[0.78rem] font-medium text-body transition-colors hover:border-border-strong hover:bg-hover hover:text-foreground', BRAND_FOCUS)}
+                        className={cn('inline-flex w-fit cursor-pointer items-center gap-1.5 rounded-lg border border-border bg-paper px-2.5 py-1.5 text-ui-sm font-medium text-body transition-colors hover:border-border-strong hover:bg-hover hover:text-foreground', BRAND_FOCUS)}
                     >
                         <Plus className="size-3.5" aria-hidden="true" />
                         <span>{addLabel}</span>
-                    </button>
+                    </Button>
                 </div>
             </div>
         )
@@ -503,19 +506,19 @@ const CustomForm: React.FC<{ server: MCPServerConfig; index: number; onField: Mc
                                     disabled={disabled}
                                     className={cn(
                                         'grid gap-0.5 rounded-md p-2 text-center transition-[background-color,box-shadow] focus-visible:ring-0 focus-visible:outline-offset-1',
-                                        'not-aria-checked:enabled:hover:bg-white/55 aria-checked:bg-white aria-checked:shadow-[0_1px_2px_rgba(28,25,23,0.08),0_0_0_1px_var(--border)]',
+                                        'not-aria-checked:enabled:hover:bg-card/55 aria-checked:bg-card aria-checked:shadow-control',
                                         'disabled:cursor-not-allowed disabled:opacity-50',
                                         BRAND_FOCUS,
                                     )}
                                 >
-                                    <span className="text-[0.85rem] font-semibold text-foreground">{option.labelKey}</span>
-                                    <small className="text-[0.72rem] text-muted-foreground">{t(option.captionKey)}</small>
+                                    <span className="text-ui-base font-semibold text-foreground">{option.labelKey}</span>
+                                    <small className="text-caption text-muted-foreground">{t(option.captionKey)}</small>
                                 </RadioGroupItem>
                             );
                         })}
                     </RadioGroup>
                     {stdioBlocked && (
-                        <div role="alert" className="rounded-lg border border-destructive/30 bg-destructive-soft px-3 py-2 text-[0.8rem] leading-relaxed text-destructive">
+                        <div role="alert" className="rounded-lg border border-destructive/30 bg-destructive-soft px-3 py-2 text-ui-sm leading-relaxed text-destructive">
                             {t('plugins.stdioDisabledByPolicy')}
                         </div>
                     )}
@@ -526,25 +529,28 @@ const CustomForm: React.FC<{ server: MCPServerConfig; index: number; onField: Mc
             <div className={GROUP}>
                 <div className="flex items-center justify-between gap-2">
                     <h5 className="m-0 text-xs font-semibold text-muted-foreground">{t('plugins.sectionConnection')}</h5>
-                    <button
-                        type="button"
-                        role="switch"
-                        aria-checked={rawJsonMode}
-                        onClick={handleToggleRawJson}
-                        className={cn(
-                            'inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[0.74rem] font-medium transition-colors',
-                            rawJsonMode
-                                ? 'border-brand/40 bg-brand-soft text-brand'
-                                : 'border-border bg-paper text-muted-foreground hover:border-border-strong hover:text-foreground',
-                            BRAND_FOCUS,
-                        )}
-                    >
-                        <Code className="size-3" aria-hidden="true" />
-                        <span>{t('plugins.rawJson')}</span>
-                    </button>
+                    <div className="inline-flex items-center gap-1.5">
+                        <Switch
+                            id="mcp-raw-json-switch"
+                            size="sm"
+                            checked={rawJsonMode}
+                            aria-label={t('plugins.rawJson')}
+                            onCheckedChange={() => handleToggleRawJson()}
+                        />
+                        <label
+                            htmlFor="mcp-raw-json-switch"
+                            className={cn(
+                                'inline-flex cursor-pointer items-center gap-1 text-caption font-medium transition-colors select-none',
+                                rawJsonMode ? 'text-brand' : 'text-muted-foreground hover:text-foreground',
+                            )}
+                        >
+                            <Code className="size-3" aria-hidden="true" />
+                            <span>{t('plugins.rawJson')}</span>
+                        </label>
+                    </div>
                 </div>
                 {rawJsonError && (
-                    <p role="alert" className="m-0 text-[0.78rem] text-destructive">{rawJsonError}</p>
+                    <p role="alert" className="m-0 text-ui-sm text-destructive">{rawJsonError}</p>
                 )}
                 {stdio ? (
                     <>
@@ -590,25 +596,29 @@ const CustomForm: React.FC<{ server: MCPServerConfig; index: number; onField: Mc
                                                     placeholder={t('plugins.argumentPlaceholder')}
                                                     spellCheck={false}
                                                 />
-                                                <button
+                                                <Button
                                                     type="button"
+                                                    variant="unstyled"
+                                                    size="none"
                                                     aria-label={t('plugins.removeRow')}
                                                     onClick={() => syncArgs(argRows.filter((_, i) => i !== rowIndex))}
                                                     className={cn('inline-grid size-9 place-items-center rounded-md border border-border bg-paper text-muted-foreground transition-colors hover:border-border-strong hover:bg-hover hover:text-destructive', BRAND_FOCUS)}
                                                 >
                                                     <Trash2 className="size-3.5" aria-hidden="true" />
-                                                </button>
+                                                </Button>
                                             </div>
                                         ))
                                     )}
-                                    <button
+                                    <Button
                                         type="button"
+                                        variant="unstyled"
+                                        size="none"
                                         onClick={() => syncArgs([...argRows, { value: '', isPlaceholder: true }])}
-                                        className={cn('inline-flex w-fit cursor-pointer items-center gap-1.5 rounded-lg border border-border bg-paper px-2.5 py-1.5 text-[0.78rem] font-medium text-body transition-colors hover:border-border-strong hover:bg-hover hover:text-foreground', BRAND_FOCUS)}
+                                        className={cn('inline-flex w-fit cursor-pointer items-center gap-1.5 rounded-lg border border-border bg-paper px-2.5 py-1.5 text-ui-sm font-medium text-body transition-colors hover:border-border-strong hover:bg-hover hover:text-foreground', BRAND_FOCUS)}
                                     >
                                         <Plus className="size-3.5" aria-hidden="true" />
                                         <span>{t('plugins.addArgument')}</span>
-                                    </button>
+                                    </Button>
                                 </div>
                             </div>
                         )}
@@ -624,7 +634,7 @@ const CustomForm: React.FC<{ server: MCPServerConfig; index: number; onField: Mc
 
             <Collapsible open={advancedOpen} onOpenChange={setAdvancedOpen} className="border-t border-border pt-[18px]">
                 <CollapsibleTrigger
-                    className={cn('group/adv inline-flex w-fit items-center gap-1.5 rounded-sm text-[0.85rem] font-semibold text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-offset-[3px]', BRAND_FOCUS)}
+                    className={cn('group/adv inline-flex w-fit items-center gap-1.5 rounded-sm text-ui-base font-semibold text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-offset-[3px]', BRAND_FOCUS)}
                 >
                     <ChevronRight className="size-3.5 transition-transform group-data-panel-open/adv:rotate-90" aria-hidden="true" />
                     {t('plugins.sectionAdvanced')}
@@ -636,13 +646,15 @@ const CustomForm: React.FC<{ server: MCPServerConfig; index: number; onField: Mc
                             {text('mcp-server-tool-prefix', t('plugins.toolPrefix'), 'tool_prefix', 'db', false, t('plugins.toolPrefixHelp'))}
                             {text('mcp-server-type', t('plugins.serverType'), 'server_type', 'service', false, t('plugins.serverTypeHelp'))}
                         </div>
-                        <button
+                        <Button
                             type="button"
-                            className="self-start rounded-sm border-0 bg-transparent p-0 text-[0.82rem] font-medium text-destructive hover:underline hover:underline-offset-[3px] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-destructive"
+                            variant="unstyled"
+                            size="none"
+                            className="self-start rounded-sm border-0 bg-transparent p-0 text-ui-sm font-medium text-destructive hover:underline hover:underline-offset-[3px] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-destructive"
                             onClick={() => onRemove(index)}
                         >
                             {t('plugins.deleteConfig')}
-                        </button>
+                        </Button>
                     </div>
                 </CollapsibleContent>
             </Collapsible>

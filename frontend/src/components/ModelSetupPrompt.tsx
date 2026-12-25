@@ -24,7 +24,7 @@ export interface SetupPromptProps {
 export const SetupPrompt: React.FC<SetupPromptProps> = ({ remaining, next, onConfigure }) => {
     const { t } = useLanguage();
     return (
-        <div className="flex min-h-[38px] flex-none items-center justify-between gap-3.5 border-b border-warning/15 bg-warning-soft/90 px-[18px] py-[7px] text-[0.8rem] text-warning max-[720px]:gap-2.5 max-[720px]:px-3" role="status">
+        <div className="flex min-h-[38px] flex-none items-center justify-between gap-3.5 border-b border-warning/15 bg-warning-soft/90 px-[18px] py-[7px] text-ui-xs text-warning max-[720px]:gap-2.5 max-[720px]:px-3" role="status">
             <div className="inline-flex min-w-0 flex-1 items-center gap-2 overflow-hidden max-[720px]:flex-wrap max-[720px]:gap-y-0.5 [&>span]:whitespace-nowrap">
                 <KeyRound size={17} aria-hidden="true" />
                 <strong>{t(remaining === 1 ? 'setup.remainingOne' : 'setup.remainingOther').replace('{count}', String(remaining))}</strong>
