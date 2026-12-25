@@ -5,6 +5,7 @@ import { Loader2, Plus, QrCode, Trash2 } from 'lucide-react';
 import QRCode from 'qrcode';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
+import { NativeSelect } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
 import { useLanguage, type Language } from '../context/LanguageContext';
 import {
@@ -26,23 +27,23 @@ const POLL_MS = 2000;
 
 interface PlatformDescriptor {
     name: string;
-    color: string;
+    bgClass: string;
     glyph: string;
     pitch: string;
     running: string;
     scan: string;
 }
 
-const PLATFORM_BRAND: Record<string, { key: 'weixin' | 'feishu'; color: string }> = {
+const PLATFORM_BRAND: Record<string, { key: 'weixin' | 'feishu'; bgClass: string }> = {
     weixin: {
         key: 'weixin',
         // eslint-disable-next-line no-restricted-syntax -- WeChat's own brand colour, not ours.
-        color: '#07C160',
+        bgClass: 'bg-[#07C160]',
     },
     feishu: {
         key: 'feishu',
         // eslint-disable-next-line no-restricted-syntax -- Feishu's own brand colour, not ours.
-        color: '#3370FF',
+        bgClass: 'bg-[#3370FF]',
     },
 };
 
@@ -51,7 +52,7 @@ const platformOf = (channel: Pick<ChannelStatusView, 'id' | 'label'>, t: (key: s
     if (brand) {
         return {
             name: t(`channels.platform.${brand.key}.name`),
-            color: brand.color,
+            bgClass: brand.bgClass,
             glyph: t(`channels.platform.${brand.key}.glyph`),
             pitch: t(`channels.platform.${brand.key}.pitch`),
             running: t(`channels.platform.${brand.key}.running`),
@@ -60,7 +61,7 @@ const platformOf = (channel: Pick<ChannelStatusView, 'id' | 'label'>, t: (key: s
     }
     return {
         name: channel.label,
-        color: 'var(--muted-foreground)',
+        bgClass: 'bg-muted-foreground',
         glyph: channel.label.slice(0, 1),
         pitch: t('channels.platform.fallback.pitch').replace('{label}', channel.label),
         running: t('channels.platform.fallback.running'),
@@ -81,11 +82,17 @@ const REPLY_DETAIL_VALUES: ReplyDetailView[] = ['summary', 'standard', 'full'];
 /** A set-up bot shows in the list; a platform that was never connected is only offered under New bot. */
 const isBot = (channel: ChannelStatusView) => channel.state !== 'unconfigured';
 
-const Mark: React.FC<{ channel: Pick<ChannelStatusView, 'id' | 'label'>; size?: number }> = ({ channel, size = 36 }) => {
+const MARK_SIZE: Record<'sm' | 'md' | 'lg', string> = {
+    sm: 'size-8 text-sm',
+    md: 'size-10 text-base',
+    lg: 'size-11 text-lg',
+};
+
+const Mark: React.FC<{ channel: Pick<ChannelStatusView, 'id' | 'label'>; size?: 'sm' | 'md' | 'lg' }> = ({ channel, size = 'md' }) => {
     const { t } = useLanguage();
     const platform = platformOf(channel, t);
     return (
-        <span aria-hidden="true" className="grid flex-none place-items-center rounded-lg font-semibold text-white" style={{ width: size, height: size, background: platform.color, fontSize: size * 0.42 }}>
+        <span aria-hidden="true" className={cn('grid flex-none place-items-center rounded-lg font-semibold text-brand-foreground', MARK_SIZE[size], platform.bgClass)}>
             {platform.glyph}
         </span>
     );
@@ -109,14 +116,14 @@ const QrLink: React.FC<{ channel: ChannelStatusView; url: string; expiresAt: num
     const minutes = Math.floor(seconds / 60);
     const remainingSeconds = seconds % 60;
     return (
-        <div className="flex items-center gap-6 rounded-xl bg-paper p-4 max-[720px]:flex-col max-[720px]:items-start [&_img]:flex-none [&_img]:rounded-lg [&_img]:bg-white [&_img]:shadow-[0_0_0_1px_var(--border),0_8px_24px_-16px_rgba(28,25,23,0.3)]">
+        <div className="flex items-center gap-6 rounded-xl bg-paper p-4 max-[720px]:flex-col max-[720px]:items-start [&_img]:flex-none [&_img]:rounded-lg [&_img]:bg-card [&_img]:shadow-card-selected">
             {image ? <img src={image} width={168} height={168} alt={t('channels.qr.alt').replace('{name}', platform.name)} /> : (
                 <span role="status" aria-live="polite" className="inline-flex items-center text-muted-foreground">
                     <Loader2 size={24} className="animate-spin" aria-hidden="true" />
                     <span className="sr-only">{t('channels.qr.loading').replace('{name}', platform.name)}</span>
                 </span>
             )}
-            <div className="grid gap-1 text-[0.875rem] leading-[1.7] text-body-strong [&_a]:text-brand">
+            <div className="grid gap-1 text-sm leading-[1.7] text-body-strong [&_a]:text-brand">
                 <div>{platform.scan}</div>
                 {channel.id === 'feishu' && (
                     <div>
@@ -125,7 +132,7 @@ const QrLink: React.FC<{ channel: ChannelStatusView; url: string; expiresAt: num
                         {t('channels.qr.openFeishuSuffix')}
                     </div>
                 )}
-                <div className="text-[0.8rem] text-muted-foreground">
+                <div className="text-ui-sm text-muted-foreground">
                     {seconds > 0
                         ? t('channels.qr.expiresIn').replace('{minutes}', String(minutes)).replace('{seconds}', String(remainingSeconds))
                         : t('channels.qr.expired')}
@@ -139,15 +146,15 @@ const QrLink: React.FC<{ channel: ChannelStatusView; url: string; expiresAt: num
 const Row: React.FC<{ title: string; desc: React.ReactNode; children?: React.ReactNode }> = ({ title, desc, children }) => (
     <div className="flex items-center gap-4 px-5 py-4 max-[720px]:flex-col max-[720px]:items-stretch [&+&]:border-t [&+&]:border-border">
         <div className="min-w-0 flex-1">
-            <div className="text-[0.9rem] font-semibold text-foreground">{title}</div>
-            <div className="mt-1 text-[0.82rem] leading-[1.6] text-muted-foreground">{desc}</div>
+            <div className="text-ui-md font-semibold text-foreground">{title}</div>
+            <div className="mt-1 text-ui-sm leading-[1.6] text-muted-foreground">{desc}</div>
         </div>
         {children}
     </div>
 );
 
 const Panel: React.FC<{ label: string; children: React.ReactNode; className?: string }> = ({ label, children, className }) => (
-    <section aria-label={label} className={cn('overflow-hidden rounded-xl border border-border bg-white', className)}>{children}</section>
+    <section aria-label={label} className={cn('overflow-hidden rounded-xl border border-border bg-card', className)}>{children}</section>
 );
 
 /**
@@ -182,14 +189,14 @@ const LinkAccount: React.FC = () => {
             {(link || failed) && (
                 <div className="basis-full max-[720px]:basis-auto">
                     {link && seconds > 0 && (
-                        <div className="grid gap-1.5 rounded-xl bg-paper px-4 py-3.5 text-[0.9rem] leading-[1.7] text-body-strong">
+                        <div className="grid gap-1.5 rounded-xl bg-paper px-4 py-3.5 text-ui-md leading-[1.7] text-body-strong">
                             <div>
                                 {t('channels.link.sendPrefix')}
                                 <strong>{t('channels.link.privateChat')}</strong>
                                 {t('channels.link.sendSuffix')}
-                                <code className={cn(UI.code, 'text-[1.05rem] font-semibold tracking-[0.02em]')}>/bind {link.code}</code>
+                                <code className={cn(UI.code, 'text-ui-lg font-semibold tracking-[0.02em]')}>/bind {link.code}</code>
                             </div>
-                            <div className="text-[0.8rem] text-muted-foreground">
+                            <div className="text-ui-sm text-muted-foreground">
                                 {t('channels.link.expiresIn').replace('{minutes}', String(minutes)).replace('{seconds}', String(remainingSeconds))}
                             </div>
                         </div>
@@ -242,7 +249,7 @@ const AccessList: React.FC<{ channelId: string; access: ChannelAccessView | unde
                                 <div className="grid gap-2">
                                     {requests.map((request) => (
                                         <div key={request.id} role="group" aria-label={t('channels.access.requestAria').replace('{id}', shortId(request.requester.externalUserId))} className="flex items-center gap-2.5 rounded-xl border border-warning-border bg-warning-soft px-3.5 py-3 max-[720px]:flex-wrap">
-                                            <div className="min-w-0 flex-1 text-[0.85rem] text-body-strong">
+                                            <div className="min-w-0 flex-1 text-ui-base text-body-strong">
                                                 <div>{shortId(request.requester.externalUserId)} · {request.audience === 'group' ? t('channels.access.audienceGroup') : t('channels.access.audienceDirect')} · {when(request.at, language)}</div>
                                                 {request.text && <div className="mt-1 break-all text-muted-foreground">{t('channels.access.quote').replace('{text}', request.text)}</div>}
                                             </div>
@@ -303,7 +310,7 @@ const AccessList: React.FC<{ channelId: string; access: ChannelAccessView | unde
                 )}
             </div>
             <Dialog open={pendingAction !== null} onOpenChange={(open) => { if (!open) setPendingAction(null); }}>
-                <DialogContent overlayClassName="z-[2000] bg-overlay backdrop-blur-[4px] motion-reduce:animate-none" className="z-[2000] sm:max-w-md">
+                <DialogContent overlayClassName="z-modal bg-overlay backdrop-blur-[4px] motion-reduce:animate-none" className="z-modal sm:max-w-md">
                     {pendingAction && (
                         <>
                             <DialogHeader>
@@ -338,7 +345,7 @@ const Picker: React.FC<{ channels: ChannelStatusView[]; busy: string | undefined
     return (
         <div className={UI.stack}>
             <div>
-                <h3 className="m-0 text-[1.05rem] font-[650] text-foreground">{t('channels.picker.title')}</h3>
+                <h3 className="m-0 text-ui-lg font-[650] text-foreground">{t('channels.picker.title')}</h3>
                 <p className={cn(UI.cardDesc, 'mt-1')}>{t('channels.picker.desc')}</p>
             </div>
             <div className="grid gap-3">
@@ -346,19 +353,21 @@ const Picker: React.FC<{ channels: ChannelStatusView[]; busy: string | undefined
                     const platform = platformOf(channel, t);
                     const exists = isBot(channel);
                     return (
-                        <button
+                        <Button
                             key={channel.id}
                             type="button"
+                            variant="unstyled"
+                            size="none"
                             disabled={exists || busy === channel.id}
                             onClick={() => onPick(channel.id)}
-                            className="flex cursor-pointer items-center gap-4 rounded-xl border border-border bg-white px-5 py-4 text-left [font:inherit] transition-[border-color,box-shadow] enabled:hover:border-border-strong enabled:hover:shadow-[0_8px_24px_-18px_rgba(28,25,23,0.35)] disabled:cursor-default disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+                            className="flex cursor-pointer items-center gap-4 rounded-xl border border-border bg-card px-5 py-4 text-left [font:inherit] transition-[border-color,box-shadow] enabled:hover:border-border-strong enabled:hover:shadow-card-hover disabled:cursor-default disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
                         >
-                            <Mark channel={channel} size={40} />
+                            <Mark channel={channel} size="md" />
                             <span className="min-w-0 flex-1">
-                                <span className="block text-[0.95rem] font-semibold text-foreground">{platform.name}</span>
-                                <span className="mt-0.5 block text-[0.82rem] leading-[1.6] text-muted-foreground">{platform.pitch}</span>
+                                <span className="block text-ui-md font-semibold text-foreground">{platform.name}</span>
+                                <span className="mt-0.5 block text-ui-sm leading-[1.6] text-muted-foreground">{platform.pitch}</span>
                             </span>
-                            <span className="flex-none text-[0.82rem] font-semibold text-brand">
+                            <span className="flex-none text-ui-sm font-semibold text-brand">
                                 {busy === channel.id ? (
                                     <span role="status" aria-live="polite" className="inline-flex items-center">
                                         <Loader2 size={16} className="animate-spin" aria-hidden="true" />
@@ -366,7 +375,7 @@ const Picker: React.FC<{ channels: ChannelStatusView[]; busy: string | undefined
                                     </span>
                                 ) : exists ? <span className="text-muted-foreground">{t('channels.picker.added')}</span> : t('channels.picker.scanToConnect')}
                             </span>
-                        </button>
+                        </Button>
                     );
                 })}
             </div>
@@ -406,10 +415,10 @@ const BotDetail: React.FC<{
     return (
         <div className={cn(UI.stack, UI.enter)}>
             <div className="flex items-center gap-4 px-1">
-                <Mark channel={channel} size={44} />
+                <Mark channel={channel} size="lg" />
                 <div className="min-w-0 flex-1">
-                    <h3 className="m-0 text-[1.05rem] font-[650] text-foreground">{t('channels.botTitle').replace('{name}', platform.name)}</h3>
-                    <p className="m-0 mt-1 flex items-center gap-2 text-[0.84rem] text-muted-foreground">
+                    <h3 className="m-0 text-ui-lg font-[650] text-foreground">{t('channels.botTitle').replace('{name}', platform.name)}</h3>
+                    <p className="m-0 mt-1 flex items-center gap-2 text-ui-base text-muted-foreground">
                         <span className={cn('size-[7px] flex-none rounded-full', DOT[channel.state])} aria-hidden="true" />
                         {statusLine}
                     </p>
@@ -447,7 +456,7 @@ const BotDetail: React.FC<{
                 <div className="grid gap-2.5 border-t border-border px-5 py-4">
                     {channel.provisioning && channel.state === 'provisioning' && <QrLink channel={channel} url={channel.provisioning.url} expiresAt={channel.provisioning.expiresAt} />}
                     {channel.state !== 'provisioning' && (
-                        <div className="rounded-xl bg-paper px-4 py-3 text-[0.85rem] leading-[1.7] text-body-strong">
+                        <div className="rounded-xl bg-paper px-4 py-3 text-ui-base leading-[1.7] text-body-strong">
                             {t('channels.detail.firstMessageHint').replace('{name}', platform.name)}
                         </div>
                     )}
@@ -461,15 +470,15 @@ const BotDetail: React.FC<{
             {settings && (
                 <Panel label={t('channels.detail.replySettings')}>
                     <Row title={t('channels.detail.replyDetail')} desc={detail.hint}>
-                        <select
+                        <NativeSelect
                             aria-label={t('channels.detail.replyDetail')}
-                            className={cn(UI.select, 'w-[180px] max-[720px]:w-full')}
+                            className="w-[180px] max-[720px]:w-full"
                             value={settings.replyDetail}
                             disabled={busy}
                             onChange={(event) => onConfigure({ replyDetail: event.target.value as ReplyDetailView })}
                         >
                             {replyDetails.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
-                        </select>
+                        </NativeSelect>
                     </Row>
                     <Row title={t('channels.detail.commands')} desc={(
                         <span className="mt-1.5 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
@@ -576,34 +585,36 @@ const ChannelsSettings: React.FC = () => {
                     <Button
                         type="button"
                         variant="outline"
-                        className={cn('w-full justify-start', !current && 'border-border-strong bg-white')}
+                        className={cn('w-full justify-start', !current && 'border-border-strong bg-card')}
                         aria-current={!current ? 'page' : undefined}
                         onClick={() => setSelected('new')}
                     >
                         <Plus size={15} aria-hidden="true" />
                         {t('channels.newBot')}
                     </Button>
-                    {bots.length === 0 && <p className="m-0 px-2.5 py-3 text-[0.8rem] leading-[1.6] text-muted-foreground">{t('channels.noBots')}</p>}
+                    {bots.length === 0 && <p className="m-0 px-2.5 py-3 text-ui-sm leading-[1.6] text-muted-foreground">{t('channels.noBots')}</p>}
                     {bots.map((bot) => {
                         const active = current?.id === bot.id;
                         return (
-                            <button
+                            <Button
                                 key={bot.id}
                                 type="button"
+                                variant="unstyled"
+                                size="none"
                                 aria-current={active ? 'page' : undefined}
                                 onClick={() => setSelected(bot.id)}
                                 className={cn(
-                                    'flex w-full cursor-pointer items-center gap-3 rounded-lg border border-transparent bg-transparent px-2.5 py-2.5 text-left [font:inherit] transition-colors hover:bg-white focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand',
-                                    active && 'border-border bg-white shadow-[0_1px_2px_rgba(28,25,23,0.05)]',
+                                    'flex w-full cursor-pointer items-center gap-3 rounded-lg border border-transparent bg-transparent px-2.5 py-2.5 text-left [font:inherit] transition-colors hover:bg-card focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand',
+                                    active && 'border-border bg-card shadow-sm',
                                 )}
                             >
-                                <Mark channel={bot} size={32} />
+                                <Mark channel={bot} size="sm" />
                                 <span className="min-w-0 flex-1">
-                                    <span className="block truncate text-[0.875rem] font-semibold text-foreground">{t('channels.botTitle').replace('{name}', platformOf(bot, t).name)}</span>
-                                    <span className="block text-[0.76rem] text-muted-foreground">{t(`channels.state.${bot.state}`)}</span>
+                                    <span className="block truncate text-sm font-semibold text-foreground">{t('channels.botTitle').replace('{name}', platformOf(bot, t).name)}</span>
+                                    <span className="block text-ui-xs text-muted-foreground">{t(`channels.state.${bot.state}`)}</span>
                                 </span>
                                 <span className={cn('size-2 flex-none rounded-full', DOT[bot.state])} aria-hidden="true" />
-                            </button>
+                            </Button>
                         );
                     })}
                 </nav>
@@ -635,7 +646,7 @@ const ChannelsSettings: React.FC = () => {
                 </div>
             </div>
             <Dialog open={pendingDeleteChannel !== null} onOpenChange={(open) => { if (!open) setPendingDeleteChannel(null); }}>
-                <DialogContent overlayClassName="z-[2000] bg-overlay backdrop-blur-[4px] motion-reduce:animate-none" className="z-[2000] sm:max-w-md">
+                <DialogContent overlayClassName="z-modal bg-overlay backdrop-blur-[4px] motion-reduce:animate-none" className="z-modal sm:max-w-md">
                     {pendingDeleteChannel && (
                         <>
                             <DialogHeader>
