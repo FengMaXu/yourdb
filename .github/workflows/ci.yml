@@ -60,16 +60,20 @@ jobs:
       - name: Test
         run: npm run test --workspaces --if-present
 
+      # Visual regression snapshots activate automatically once Windows baselines are committed
+      # under tests/visual-baselines/ (generate on Windows via `npm run visual:snapshot -- --update`).
       - name: Build frontend for visual snapshots
+        if: hashFiles('tests/visual-baselines/*.png') != ''
         env:
           VITE_ENABLE_KIT: "1"
         run: npm run build --workspace=frontend
 
       - name: Visual regression snapshots
+        if: hashFiles('tests/visual-baselines/*.png') != ''
         run: npm run visual:snapshot
 
       - name: Upload visual diff artifacts
-        if: failure()
+        if: failure() && hashFiles('tests/visual-baselines/*.png') != ''
         uses: actions/upload-artifact@v4
         with:
           name: visual-snapshot-diffs
