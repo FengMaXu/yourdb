@@ -23,11 +23,11 @@ const SubagentProgressLines: React.FC<{ progress: SubagentChildProgress[] }> = (
                 return (
                     <div
                         key={child.key}
-                        className={`flex min-w-0 items-center gap-2 border-0 bg-transparent p-0 pl-[21px] text-left text-[length:var(--agent-detail-font-size)] leading-[1.58] [font-family:inherit] ${child.output === 'none' ? 'text-destructive' : 'text-muted-foreground'}`}
+                        className={`flex min-w-0 items-center gap-2 border-0 bg-transparent p-0 pl-[21px] text-left text-ui-xs leading-[1.58] [font-family:inherit] ${child.output === 'none' ? 'text-destructive' : 'text-muted-foreground'}`}
                         title={line}
                     >
                         <span className={`size-[5px] shrink-0 rounded-full bg-current ${child.output === 'none' ? 'opacity-100' : 'opacity-60'}`} aria-hidden="true" />
-                        <span className="min-w-0 truncate whitespace-pre">{line}</span>
+                        <span className="min-w-0 truncate">{line}</span>
                     </div>
                 );
             })}

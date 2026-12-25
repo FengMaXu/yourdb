@@ -1,5 +1,6 @@
 import React from 'react';
 import { ChevronRight } from 'lucide-react';
+import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 
 type DepthStyle = React.CSSProperties & { '--depth': number };
@@ -8,9 +9,9 @@ const depthStyle = (depth: number): DepthStyle => ({ '--depth': depth });
 
 /** A sidebar entry: icon and label on the rail's ground; collapses to an icon tile on the rail. */
 export const NAV_ITEM = cn(
-    'relative flex w-full cursor-pointer items-center gap-2.5 overflow-hidden rounded-xl border-0 bg-transparent px-2.5 py-2 text-left text-[0.86rem] font-medium whitespace-nowrap text-body',
+    'relative flex w-full cursor-pointer items-center gap-2.5 overflow-hidden rounded-xl border-0 bg-transparent px-2.5 py-2 text-left text-ui-base font-medium whitespace-nowrap text-body',
     'transition-[background-color,color,transform,box-shadow] active:scale-[0.97] motion-reduce:transition-none motion-reduce:active:scale-100',
-    'pointer-fine:hover:translate-x-0.5 pointer-fine:hover:bg-white/70 pointer-fine:hover:text-foreground motion-reduce:pointer-fine:hover:translate-x-0',
+    'pointer-fine:hover:translate-x-0.5 pointer-fine:hover:bg-background/70 pointer-fine:hover:text-foreground motion-reduce:pointer-fine:hover:translate-x-0',
     'group-data-[rail=true]/sidebar:h-10 group-data-[rail=true]/sidebar:w-10 group-data-[rail=true]/sidebar:justify-center group-data-[rail=true]/sidebar:gap-0 group-data-[rail=true]/sidebar:p-0 pointer-fine:group-data-[rail=true]/sidebar:hover:translate-x-0',
 );
 /** The text beside a nav item's icon; hidden on the rail. */
@@ -22,17 +23,21 @@ interface SectionHeaderProps {
     icon: React.ReactNode;
     label: string;
     expanded: boolean;
+    /** Highlights the header in brand color when its workspace view is active. */
+    active?: boolean;
     onToggle: () => void;
     /** Section-level actions, shown on the header while the section is open. */
     actions?: React.ReactNode;
 }
 
 /** A top-level sidebar entry that opens a tree, with its actions on the same row. */
-export const SectionHeader: React.FC<SectionHeaderProps> = ({ icon, label, expanded, onToggle, actions }) => (
+export const SectionHeader: React.FC<SectionHeaderProps> = ({ icon, label, expanded, active = false, onToggle, actions }) => (
     <div className="relative">
-        <button
+        <Button
             type="button"
-            className={cn(NAV_ITEM, expanded && NAV_EXPANDED, expanded && actions && 'pr-16')}
+            variant="unstyled"
+            size="none"
+            className={cn(NAV_ITEM, active && NAV_EXPANDED, expanded && actions && 'pr-16')}
             title={label}
             aria-label={label}
             aria-expanded={expanded}
@@ -40,7 +45,7 @@ export const SectionHeader: React.FC<SectionHeaderProps> = ({ icon, label, expan
         >
             {icon}
             <span className={NAV_TEXT}>{label}</span>
-        </button>
+        </Button>
         {expanded && actions && <div className="absolute top-1/2 right-1.5 flex -translate-y-1/2">{actions}</div>}
     </div>
 );
@@ -55,8 +60,10 @@ interface TreeActionProps {
 
 /** A small icon button used on section headers and tree rows. */
 export const TreeAction: React.FC<TreeActionProps> = ({ label, onClick, children, tone, preventBlur }) => (
-    <button
+    <Button
         type="button"
+        variant="unstyled"
+        size="none"
         className={cn(
             'inline-flex size-6 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent p-0 text-muted-foreground transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand',
             tone === 'danger' ? 'hover:text-destructive' : 'hover:text-foreground',
@@ -67,7 +74,7 @@ export const TreeAction: React.FC<TreeActionProps> = ({ label, onClick, children
         onClick={onClick}
     >
         {children}
-    </button>
+    </Button>
 );
 
 interface TreeRowProps {
@@ -90,7 +97,7 @@ interface TreeRowProps {
 }
 
 /** A row's content, indented by its --depth: the tree's inset plus one indent per level. */
-const ROW_MAIN = 'flex h-full min-w-0 flex-auto items-center gap-1.5 rounded-lg border-0 bg-transparent py-0 pr-2 pl-[calc(var(--tree-inset)+var(--depth)*var(--tree-indent))] text-left text-[0.82rem]';
+const ROW_MAIN = 'flex h-full min-w-0 flex-auto items-center gap-1.5 rounded-lg border-0 bg-transparent py-0 pr-2 pl-[calc(var(--tree-inset)+var(--depth)*var(--tree-indent))] text-left text-ui-sm';
 
 export const TreeRow: React.FC<TreeRowProps> = ({
     depth,
@@ -106,12 +113,14 @@ export const TreeRow: React.FC<TreeRowProps> = ({
     editor,
 }) => {
     const expandable = expanded !== undefined;
-    const chevron = (
+    const showChevronSlot = expandable || depth > 0;
+    const chevron = showChevronSlot ? (
         <span className={cn('inline-flex flex-[0_0_14px] text-[var(--thread-muted)] transition-transform motion-reduce:transition-none', expanded && 'rotate-90')} aria-hidden="true">
             {expandable && <ChevronRight className="size-3.5" />}
         </span>
-    );
+    ) : null;
     const iconSpan = <span className={cn('inline-flex flex-none', active ? 'text-brand' : 'text-muted-foreground')} aria-hidden="true">{icon}</span>;
+    void secondary;
 
     return (
         // --row-bg is the row's current ground, so the actions' fade matches it.
@@ -131,8 +140,10 @@ export const TreeRow: React.FC<TreeRowProps> = ({
                     {editor}
                 </div>
             ) : (
-                <button
+                <Button
                     type="button"
+                    variant="unstyled"
+                    size="none"
                     className={cn(
                         ROW_MAIN,
                         'cursor-pointer focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand',
@@ -147,10 +158,9 @@ export const TreeRow: React.FC<TreeRowProps> = ({
                     {iconSpan}
                     <span className="min-w-0 flex-auto truncate">
                         {label}
-                        {secondary && <span className="ml-1.5 font-[family-name:var(--font-code)] text-[0.7rem] font-normal text-[var(--thread-muted)]">{secondary}</span>}
                     </span>
-                    {meta !== undefined && meta !== null && <span className="max-w-[5em] flex-none truncate font-[family-name:var(--font-code)] text-[0.68rem] text-[var(--thread-muted)]">{meta}</span>}
-                </button>
+                    {meta !== undefined && meta !== null && <span className="max-w-[5em] flex-none truncate font-[family-name:var(--font-code)] text-2xs text-[var(--thread-muted)]">{meta}</span>}
+                </Button>
             )}
             {actions && (
                 <span
@@ -179,7 +189,7 @@ export const TreeGroup: React.FC<{ depth: number; children: React.ReactNode }> =
 
 /** A muted line inside a tree for loading and empty states. */
 export const TreeNote: React.FC<{ depth: number; children: React.ReactNode; role?: string }> = ({ depth, children, role }) => (
-    <div className="py-1.5 pr-2 pl-[calc(var(--tree-inset)+var(--depth)*var(--tree-indent)+20px)] text-[0.76rem] text-[var(--thread-muted)]" role={role} style={depthStyle(depth)}>
+    <div className="py-1.5 pr-2 pl-[calc(var(--tree-inset)+var(--depth)*var(--tree-indent)+20px)] text-xs text-[var(--thread-muted)]" role={role} style={depthStyle(depth)}>
         {children}
     </div>
 );

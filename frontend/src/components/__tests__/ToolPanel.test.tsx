@@ -1,5 +1,5 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
 import ToolPanel, { type ToolData } from '../ToolPanel';
 import { LanguageProvider } from '../../context/LanguageContext';
 
@@ -133,14 +133,27 @@ describe('ToolPanel Basis & Audit Drawer', () => {
             </LanguageProvider>,
         );
 
-        // Default tab shows structured Answer Spec Tree clauses across set_answer_spec revisions.
-        expect(screen.getByText('Answer Spec 口径树')).toBeInTheDocument();
-        expect(screen.getByText('population.entity')).toBeInTheDocument();
-        expect(screen.getByText('population.conditions')).toBeInTheDocument();
-        expect(screen.getByText('measure.formula')).toBeInTheDocument();
+        // Default tab shows plain-language metric definitions with dot-paths hidden until Technical details is enabled.
+        expect(screen.getByText('指标口径')).toBeInTheDocument();
+        expect(screen.queryByText('Answer Spec 口径树')).not.toBeInTheDocument();
+        expect(screen.queryByText('population.entity')).not.toBeInTheDocument();
+        expect(screen.queryByText('population.conditions')).not.toBeInTheDocument();
+        expect(screen.queryByText('measure.formula')).not.toBeInTheDocument();
+        expect(screen.getByText('统计对象')).toBeInTheDocument();
+        expect(screen.getByText('筛选条件')).toBeInTheDocument();
+        expect(screen.getByText('度量公式')).toBeInTheDocument();
         expect(screen.getByText('已核实 · 文档')).toBeInTheDocument();
         expect(screen.getByText('模型假设')).toBeInTheDocument();
         expect(screen.getByText(/business-definitions：仅「已完成」订单计入销售统计/)).toBeInTheDocument();
+
+        // Toggling Technical details reveals monospace item.path dot-paths alongside readable labels.
+        const techToggle = screen.getByRole('switch', { name: '技术细节' });
+        expect(techToggle).toHaveAttribute('aria-checked', 'false');
+        fireEvent.click(techToggle);
+        expect(techToggle).toHaveAttribute('aria-checked', 'true');
+        expect(screen.getByText('population.entity')).toBeInTheDocument();
+        expect(screen.getByText('population.conditions')).toBeInTheDocument();
+        expect(screen.getByText('measure.formula')).toBeInTheDocument();
 
         // Disclosure items sit on the clause they concern, in business language; the model-facing
         // summary and check wording are not shown here.
@@ -163,5 +176,58 @@ describe('ToolPanel Basis & Audit Drawer', () => {
         fireEvent.click(screen.getByRole('tab', { name: /调用链路/ }));
         expect(screen.getByRole('button', { name: /subagent/ })).toBeInTheDocument();
         expect(screen.getByRole('button', { name: /publish_query_result/ })).toBeInTheDocument();
+    });
+
+    it('updates copy button aria-label and announces copy confirmation via role=status', async () => {
+        const writeText = vi.fn().mockResolvedValue(undefined);
+        Object.defineProperty(navigator, 'clipboard', {
+            value: { writeText },
+            configurable: true,
+        });
+
+        render(
+            <LanguageProvider>
+                <ToolPanel tools={realSessionTools} />
+            </LanguageProvider>,
+        );
+
+        fireEvent.click(screen.getByRole('tab', { name: /调用链路/ }));
+        const copyButtons = screen.getAllByRole('button', { name: '复制' });
+        expect(copyButtons.length).toBeGreaterThan(0);
+
+        fireEvent.click(copyButtons[0]!);
+        expect(writeText).toHaveBeenCalledTimes(1);
+
+        await waitFor(() => {
+            expect(screen.getByRole('button', { name: '已复制' })).toBeInTheDocument();
+        });
+        const statuses = screen.getAllByRole('status');
+        expect(statuses.some((node) => node.textContent === '已复制')).toBe(true);
+    });
+
+    it('links basis and trace tab triggers to matching tabpanel regions via aria-controls and aria-labelledby', () => {
+        render(
+            <LanguageProvider>
+                <ToolPanel tools={realSessionTools} />
+            </LanguageProvider>,
+        );
+
+        const basisTab = screen.getByRole('tab', { name: /口径与依据/ });
+        const traceTab = screen.getByRole('tab', { name: /调用链路/ });
+
+        expect(basisTab).toHaveAttribute('aria-selected', 'true');
+        const basisPanel = screen.getByRole('tabpanel');
+        expect(basisTab).toHaveAttribute('aria-controls', basisPanel.id);
+        expect(document.getElementById(basisTab.getAttribute('aria-controls')!)).toBe(basisPanel);
+        expect(basisPanel).toHaveAttribute('aria-labelledby', basisTab.id);
+        expect(within(basisPanel).getByText('指标口径')).toBeInTheDocument();
+
+        fireEvent.click(traceTab);
+        expect(traceTab).toHaveAttribute('aria-selected', 'true');
+        const tracePanel = screen.getByRole('tabpanel');
+        expect(traceTab).toHaveAttribute('aria-controls', tracePanel.id);
+        expect(document.getElementById(traceTab.getAttribute('aria-controls')!)).toBe(tracePanel);
+        expect(tracePanel).toHaveAttribute('aria-labelledby', traceTab.id);
+        expect(within(tracePanel).getByRole('button', { name: /subagent/ })).toBeInTheDocument();
     });
 });

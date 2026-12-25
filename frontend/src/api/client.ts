@@ -4,6 +4,7 @@
  */
 
 import type { SubagentChildProgress } from '@data-agent/contracts';
+import { parseHttpErrorResponse } from '@data-agent/transport';
 
 const ENV_API_BASE_URL = (import.meta.env.VITE_API_BASE_URL as string | undefined)?.trim();
 
@@ -33,30 +34,46 @@ export const API_BASE_URL = resolveApiBaseUrl();
 const AUTH_TOKEN_STORAGE_KEY = 'data-agent:auth-token';
 const nativeFetch = globalThis.fetch.bind(globalThis);
 
-export function getAuthToken(): string {
-    if (typeof window === 'undefined') return '';
-    return window.localStorage.getItem(AUTH_TOKEN_STORAGE_KEY) || '';
+function clearLegacyAuthToken() {
+    if (typeof window === 'undefined') return;
+    try {
+        window.localStorage.removeItem(AUTH_TOKEN_STORAGE_KEY);
+    } catch {
+        // Ignore storage errors in restricted browser contexts.
+    }
 }
 
-export function setAuthToken(token: string) {
-    if (typeof window === 'undefined') return;
-    if (token) {
-        window.localStorage.setItem(AUTH_TOKEN_STORAGE_KEY, token);
-    } else {
-        window.localStorage.removeItem(AUTH_TOKEN_STORAGE_KEY);
+function isConfiguredCrossOriginApi(input: RequestInfo | URL): boolean {
+    if (typeof window === 'undefined' || !API_BASE_URL) return false;
+    try {
+        const apiOrigin = new URL(API_BASE_URL, window.location.origin).origin;
+        if (apiOrigin === window.location.origin) return false;
+        const target = typeof input === 'string'
+            ? input
+            : input instanceof URL
+                ? input.href
+                : input.url;
+        return new URL(target, window.location.origin).origin === apiOrigin;
+    } catch {
+        return false;
     }
+}
+
+export function getAuthToken(): string {
+    return '';
+}
+
+export function setAuthToken(_token: string) {
+    clearLegacyAuthToken();
 }
 
 export async function apiFetch(input: RequestInfo | URL, init: RequestInit = {}): Promise<Response> {
-    const token = getAuthToken();
-    const headers = new Headers(init.headers || {});
-    if (token && !headers.has('Authorization')) {
-        headers.set('Authorization', `Bearer ${token}`);
-    }
-    return nativeFetch(input, { ...init, headers });
+    const credentials = init.credentials ?? (isConfiguredCrossOriginApi(input) ? 'include' : 'same-origin');
+    return nativeFetch(input, { ...init, credentials });
 }
 
 if (typeof window !== 'undefined') {
+    clearLegacyAuthToken();
     window.fetch = apiFetch;
 }
 
@@ -80,7 +97,7 @@ export interface AuthResponse {
 
 export async function getAuthStatus(): Promise<AuthStatus> {
     const res = await apiFetch(`${API_BASE_URL}/auth/status`);
-    if (!res.ok) throw new Error('Failed to fetch auth status');
+    if (!res.ok) throw await parseHttpErrorResponse(res, 'Failed to fetch auth status');
     return res.json();
 }
 
@@ -240,8 +257,14 @@ export interface MCPServerConfig {
     field_inputs?: Record<string, string>;
 }
 
+export interface MCPPolicy {
+    allowCustomStdio?: boolean;
+    allowedStdioCommands?: string[];
+}
+
 export interface MCPConfig {
     servers: MCPServerConfig[];
+    policy?: MCPPolicy;
 }
 
 export type MCPServerRequest = Omit<MCPServerConfig, 'headers' | 'env' | 'args_input'> & {
@@ -256,6 +279,7 @@ export interface MCPServerStatus extends MCPServerConfig {
     generation?: number;
     tool_prefix?: string;
     host_managed?: boolean;
+    error?: string;
 }
 
 export interface MCPToolInfo {
@@ -493,7 +517,7 @@ export async function uploadWorkspaceFile(file: File, sessionId: string = ''): P
         method: 'POST',
         body: formData,
     });
-    if (!res.ok) throw new Error('Failed to upload file');
+    if (!res.ok) throw await parseHttpErrorResponse(res, 'Failed to upload file');
     return res.json();
 }
 

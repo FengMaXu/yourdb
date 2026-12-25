@@ -1,9 +1,22 @@
-import { JsonlSessionRepo, type Session } from "@earendil-works/pi-agent-core";
+import { JsonlSessionRepo, type JsonlSessionMetadata, type Session } from "@earendil-works/pi-agent-core";
 import { TODO_CONTEXT } from "@earendil-works/pi-agent-core/harness/context";
 import { NodeExecutionEnv } from "@earendil-works/pi-agent-core/node";
 import type { AgentMessage, Entry } from "@earendil-works/pi-agent-core";
 import { mkdir } from "node:fs/promises";
 import path from "node:path";
+
+function isMissingSessionFileError(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  if (error.message.startsWith("Session file does not exist:")) return true;
+  const code = (error as { code?: unknown }).code;
+  if (code === "not_found" || code === "ENOENT") return true;
+  const cause = (error as { cause?: unknown }).cause;
+  if (cause instanceof Error) {
+    const causeCode = (cause as { code?: unknown }).code;
+    if (causeCode === "not_found" || causeCode === "ENOENT") return true;
+  }
+  return false;
+}
 
 /**
  * Application-facing adapter around the Pi 0.85 Session. The native Session
@@ -36,6 +49,7 @@ export class PiJsonlSessionStore {
   private readonly repo: JsonlSessionRepo;
   private readonly cwd: string;
   private readonly opened = new Map<string, PiApplicationSession>();
+  private readonly metadataIndex = new Map<string, JsonlSessionMetadata>();
   private readonly applicationMetadata = new Map<string, Record<string, unknown>>();
 
   constructor(root: string) {
@@ -53,6 +67,7 @@ export class PiJsonlSessionStore {
       : undefined;
     const session = await this.repo.create({ cwd: this.cwd, ...(explicitId ? { id: explicitId } : {}) }, TODO_CONTEXT);
     const appMetadata = { ...metadata };
+    this.metadataIndex.set(session.metadata.id, session.metadata);
     this.applicationMetadata.set(session.metadata.id, appMetadata);
     const wrapped = new PiApplicationSession(session, appMetadata);
     this.opened.set(session.metadata.id, wrapped);
@@ -62,6 +77,9 @@ export class PiJsonlSessionStore {
   async list(): Promise<readonly unknown[]> {
     await mkdir(this.cwd, { recursive: true });
     const listed = await this.repo.list({ cwd: this.cwd }, TODO_CONTEXT);
+    for (const item of listed) {
+      this.metadataIndex.set(item.id, item);
+    }
     return listed.map((item) => ({ ...item, metadata: this.applicationMetadata.get(item.id) ?? {} }));
   }
 
@@ -71,6 +89,7 @@ export class PiJsonlSessionStore {
     const existing = id ? this.opened.get(id) : undefined;
     if (existing) return existing;
     const opened = await this.repo.open(value as any, TODO_CONTEXT);
+    this.metadataIndex.set(opened.metadata.id, opened.metadata);
     const appMetadata = this.applicationMetadata.get(opened.metadata.id) ?? {};
     const wrapped = new PiApplicationSession(opened, appMetadata);
     this.opened.set(opened.metadata.id, wrapped);
@@ -78,14 +97,37 @@ export class PiJsonlSessionStore {
   }
 
   async openByAppSessionId(sessionId: string): Promise<PiApplicationSession> {
-    const metadata = (await this.repo.list({ cwd: this.cwd }, TODO_CONTEXT)).find((item) => item.id === sessionId);
-    if (!metadata) throw new Error(`SESSION_NOT_FOUND: ${sessionId}`);
-    const existing = this.opened.get(metadata.id);
+    const existing = this.opened.get(sessionId);
     if (existing) return existing;
+
+    const indexed = this.metadataIndex.get(sessionId);
+    if (indexed) {
+      try {
+        return await this.openIndexedSession(indexed);
+      } catch (error) {
+        if (!isMissingSessionFileError(error)) throw error;
+        this.metadataIndex.delete(sessionId);
+      }
+    }
+
+    const listed = await this.repo.list({ cwd: this.cwd }, TODO_CONTEXT);
+    let matched: JsonlSessionMetadata | undefined;
+    for (const item of listed) {
+      this.metadataIndex.set(item.id, item);
+      if (item.id === sessionId) matched = item;
+    }
+    if (!matched) throw new Error(`SESSION_NOT_FOUND: ${sessionId}`);
+    const existingAfterScan = this.opened.get(matched.id);
+    if (existingAfterScan) return existingAfterScan;
+    return this.openIndexedSession(matched);
+  }
+
+  private async openIndexedSession(metadata: JsonlSessionMetadata): Promise<PiApplicationSession> {
     const opened = await this.repo.open(metadata, TODO_CONTEXT);
-    const appMetadata = this.applicationMetadata.get(metadata.id) ?? {};
+    this.metadataIndex.set(opened.metadata.id, opened.metadata);
+    const appMetadata = this.applicationMetadata.get(opened.metadata.id) ?? {};
     const wrapped = new PiApplicationSession(opened, appMetadata);
-    this.opened.set(metadata.id, wrapped);
+    this.opened.set(opened.metadata.id, wrapped);
     return wrapped;
   }
 
@@ -95,6 +137,8 @@ export class PiJsonlSessionStore {
   }
 
   async close(): Promise<void> {
+    this.opened.clear();
+    this.metadataIndex.clear();
     await this.repo.close(TODO_CONTEXT);
   }
 }

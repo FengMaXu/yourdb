@@ -14,8 +14,14 @@ import { MetadataStore } from "./metadata.js";
 import path from "node:path";
 import { WorkspaceStore } from "./workspace.js";
 import { formatPromptWithAttachments, type PromptAttachment } from "./attachments.js";
-import { runPythonJob } from "./python-job.js";
+import { runPythonJob, type IsolatedPythonRunner } from "./python-job.js";
+import { validatePythonExecutable } from "./python-executable-policy.js";
 import { KnowledgeIndex } from "./knowledge.js";
+import {
+  canonicalizeKnowledgePath,
+  isProtectedSystemPath,
+  resolveContainedKnowledgeTarget,
+} from "./knowledge-path.js";
 import { ClarificationManager } from "./clarification.js";
 import { AgentControllerError } from "./facets/agent-controller.js";
 import { loadSkillsFromRoots, resolveSkillRoots } from "./skills.js";
@@ -25,24 +31,13 @@ import type { ApplicationCommandHost, ApplicationEventFilter, EventReplay } from
 import type { TranscriptMessage } from "./facets/transcript.js";
 import { readBoundedFile } from "./bounded-read.js";
 import { ensureSampleDatabase } from "./sample-database.js";
+import { validateSqliteDatabasePath, type SqlitePathPolicy } from "./sqlite-path-policy.js";
 import type { McpPluginPort } from "./tools/mcp-plugins.js";
 import { asRecord } from "./primitives.js";
 
-export class DataAgentRuntimeError extends Error {
-  readonly code: "INVALID_COMMAND" | "UNSUPPORTED_PROTOCOL_VERSION" | "INVALID_CONTEXT" | "SESSION_ACCESS_DENIED" | "SESSION_BUSY" | "CLARIFICATION_SETTLED";
-  readonly details?: unknown;
+import { DataAgentRuntimeError, type DataAgentRuntimeErrorCode } from "./errors.js";
 
-  constructor(
-    code: DataAgentRuntimeError["code"],
-    message: string,
-    details?: unknown,
-  ) {
-    super(message);
-    this.name = "DataAgentRuntimeError";
-    this.code = code;
-    this.details = details;
-  }
-}
+export { DataAgentRuntimeError, type DataAgentRuntimeErrorCode };
 
 export type DataAgentEventListener = (event: DataAgentEventEnvelope) => void;
 type EventSubscription = { readonly listener: DataAgentEventListener; readonly filter?: ApplicationEventFilter };
@@ -92,6 +87,8 @@ export class DataAgentRuntime implements ApplicationCommandHost {
   private readonly workspace: WorkspaceStore | undefined;
   private pythonExecutable: string | undefined;
   private readonly bundledPythonExecutable: string | undefined;
+  /** Optional OS-level isolation runner required for direct `python.run` on Web Host. */
+  isolatedPythonRunner?: IsolatedPythonRunner;
   private readonly knowledge: KnowledgeIndex | undefined;
   private readonly knowledgeRoot: string | undefined;
   private readonly skillRoots: string[];
@@ -102,6 +99,8 @@ export class DataAgentRuntime implements ApplicationCommandHost {
   savedModelProfile?: (context: RequestContext) => Promise<Record<string, unknown>>;
   /** Where the demo database is created; without it `db.sample` is unavailable. */
   sampleDatabaseRoot?: string;
+  /** Confinement policy for SQLite database paths saved via `config.save`. */
+  sqlitePolicy?: SqlitePathPolicy;
   /** Host callback for capability controllers after config changes. */
   onConfigSaved?: (config: Record<string, unknown>, context: RequestContext) => void | Promise<void>;
   /** The host's MCP plugin supervisor; without one, plugin settings are only stored. */
@@ -117,13 +116,14 @@ export class DataAgentRuntime implements ApplicationCommandHost {
   private readonly instanceId = randomUUID();
   private agent: RuntimeAgent | undefined;
 
-  constructor(options: { metadata?: MetadataStore; sessions?: RuntimeSessionStore; workspace?: WorkspaceStore; pythonExecutable?: string; bundledPythonExecutable?: string; knowledge?: KnowledgeIndex; knowledgeRoot?: string; skillRoots?: string[]; projectRoot?: string; packagedRoot?: string; clarifications?: ClarificationManager; agent?: RuntimeAgent } = {}) {
+  constructor(options: { metadata?: MetadataStore; sessions?: RuntimeSessionStore; workspace?: WorkspaceStore; pythonExecutable?: string; bundledPythonExecutable?: string; isolatedPythonRunner?: IsolatedPythonRunner; knowledge?: KnowledgeIndex; knowledgeRoot?: string; skillRoots?: string[]; projectRoot?: string; packagedRoot?: string; clarifications?: ClarificationManager; agent?: RuntimeAgent } = {}) {
     this.metadata = options.metadata;
     this.authService = new LocalAuthService(this.metadata);
     this.sessions = options.sessions;
     this.workspace = options.workspace;
     this.pythonExecutable = options.pythonExecutable;
     this.bundledPythonExecutable = options.bundledPythonExecutable ?? options.pythonExecutable;
+    if (options.isolatedPythonRunner) this.isolatedPythonRunner = options.isolatedPythonRunner;
     this.knowledge = options.knowledge;
     this.knowledgeRoot = options.knowledgeRoot;
     this.skillRoots = options.skillRoots ?? resolveSkillRoots({
@@ -174,10 +174,11 @@ export class DataAgentRuntime implements ApplicationCommandHost {
     context: RequestContext,
   ): Promise<DataAgentResponseEnvelope> {
     this.assertContext(context);
-    if (context.sessionId) {
-      const owner = this.sessionOwners.get(context.sessionId);
+    const effectiveSessionId = context.sessionId ?? command.sessionId;
+    if (effectiveSessionId) {
+      const owner = this.sessionOwners.get(effectiveSessionId);
       if (owner && owner !== context.userId) throw new DataAgentRuntimeError("SESSION_ACCESS_DENIED", "Session belongs to another user");
-      this.sessionOwners.set(context.sessionId, context.userId);
+      this.sessionOwners.set(effectiveSessionId, context.userId);
     }
 
     if (command.protocolVersion !== ProtocolVersion) {
@@ -191,10 +192,28 @@ export class DataAgentRuntime implements ApplicationCommandHost {
     if (command.command.type === "workspace.list" || command.command.type === "workspace.read" || command.command.type === "workspace.write" || command.command.type === "workspace.delete") {
       if (!this.workspace) throw new DataAgentRuntimeError("INVALID_COMMAND", "Workspace is not configured");
       this.workspace.assertAccess(context);
-      if (command.command.type === "workspace.list") return { protocolVersion: ProtocolVersion, requestId: command.requestId, response: { type: "workspace.result", operation: "list", files: await this.workspace.list() } };
+      if (context.host === "web" && !effectiveSessionId) {
+        throw new DataAgentRuntimeError("INVALID_CONTEXT", "Workspace commands require a session");
+      }
+      if (command.command.type === "workspace.list") {
+        if (!effectiveSessionId) throw new DataAgentRuntimeError("INVALID_CONTEXT", "Workspace file listing requires a session workspace");
+        const scopedWorkspace = await this.workspace.scoped(effectiveSessionId);
+        const artifacts = await scopedWorkspace.listArtifacts();
+        return {
+          protocolVersion: ProtocolVersion,
+          requestId: command.requestId,
+          response: {
+            type: "workspace.result",
+            operation: "list",
+            files: artifacts.map((item) => item.path),
+            items: artifacts.map(({ path: filePath, size, modifiedAt }) => ({ path: filePath, size, modifiedAt })),
+          },
+        };
+      }
       if (command.command.type === "workspace.read") {
         try {
-          const result = await this.workspace.readRange(command.command.path, {
+          const targetWorkspace = effectiveSessionId ? await this.workspace.scoped(effectiveSessionId) : this.workspace;
+          const result = await targetWorkspace.readRange(command.command.path, {
             ...(command.command.startLine !== undefined ? { startLine: command.command.startLine } : {}),
             ...(command.command.endLine !== undefined ? { endLine: command.command.endLine } : {}),
           });
@@ -204,9 +223,15 @@ export class DataAgentRuntime implements ApplicationCommandHost {
           throw error;
         }
       }
-      if (command.command.type === "workspace.delete") { await this.workspace.delete(command.command.path); return { protocolVersion: ProtocolVersion, requestId: command.requestId, response: { type: "workspace.result", operation: "write", path: command.command.path } }; }
-      await this.workspace.write(command.command.path, command.command.content);
-      this.emit({ protocolVersion: ProtocolVersion, sequence: this.nextSequence++, requestId: command.requestId, ...(context.sessionId ? { sessionId: context.sessionId } : {}), timestamp: Date.now(), event: { type: "workspace.artifact.created", path: command.command.path, kind: "file" } }, context.userId);
+      if (command.command.type === "workspace.delete") {
+        if (!effectiveSessionId) throw new DataAgentRuntimeError("INVALID_CONTEXT", "Workspace file deletion requires a session workspace");
+        const scopedWorkspace = await this.workspace.scoped(effectiveSessionId);
+        await scopedWorkspace.delete(command.command.path);
+        return { protocolVersion: ProtocolVersion, requestId: command.requestId, response: { type: "workspace.result", operation: "delete", path: command.command.path } };
+      }
+      const targetWorkspace = effectiveSessionId ? await this.workspace.scoped(effectiveSessionId) : this.workspace;
+      await targetWorkspace.write(command.command.path, command.command.content);
+      this.emit({ protocolVersion: ProtocolVersion, sequence: this.nextSequence++, requestId: command.requestId, ...(effectiveSessionId ? { sessionId: effectiveSessionId } : {}), timestamp: Date.now(), event: { type: "workspace.artifact.created", path: command.command.path, kind: "file" } }, context.userId);
       return { protocolVersion: ProtocolVersion, requestId: command.requestId, response: { type: "workspace.result", operation: "write", path: command.command.path } };
     }
 
@@ -271,19 +296,39 @@ export class DataAgentRuntime implements ApplicationCommandHost {
       try {
         const database = ensureSampleDatabase(this.sampleDatabaseRoot);
         await this.saveSettings({ driver: "sqlite", database }, context);
-        return { protocolVersion: ProtocolVersion, requestId: command.requestId, response: { type: "test.result", success: true, message: "已连接示例销售库", details: { database } } };
+        const details = context.host === "web" ? { database: path.basename(database) } : { database };
+        return { protocolVersion: ProtocolVersion, requestId: command.requestId, response: { type: "test.result", success: true, message: "已连接示例销售库", details } };
       } catch (error) {
         return { protocolVersion: ProtocolVersion, requestId: command.requestId, response: { type: "test.result", success: false, message: `示例库创建失败: ${error instanceof Error ? error.message : String(error)}` } };
       }
     }
     if (command.command.type === "python.runtime.test") {
+      const requestedMode = command.command.mode;
+      const requestedExecutable = typeof command.command.executable === "string" ? command.command.executable.trim() : "";
+      if (context.host === "web" && (requestedMode === "external" || requestedExecutable !== "")) {
+        throw new DataAgentRuntimeError("INVALID_COMMAND", "PYTHON_EXTERNAL_NOT_ALLOWED: External Python executable overrides are disabled on Web Host");
+      }
+      let executable: string | undefined;
+      if (requestedMode === "external" || requestedExecutable !== "") {
+        try {
+          executable = await validatePythonExecutable(requestedExecutable, {
+            deniedRoots: this.workspace ? [this.workspace.root] : [],
+          });
+        } catch (error) {
+          throw new DataAgentRuntimeError("INVALID_COMMAND", error instanceof Error ? error.message : String(error));
+        }
+      } else {
+        executable = this.bundledPythonExecutable ?? this.pythonExecutable;
+      }
+      if (!executable) {
+        return { protocolVersion: ProtocolVersion, requestId: command.requestId, response: { type: "test.result", success: false, message: "Python runtime is not configured" } };
+      }
       const { execFile } = await import("node:child_process");
       const { promisify } = await import("node:util");
       const execFileAsync = promisify(execFile);
-      const executable = (command.command as { executable?: string }).executable || this.pythonExecutable || "python";
       try {
-        const { stdout } = await execFileAsync(executable, ["--version"], { timeout: 15000 });
-        return { protocolVersion: ProtocolVersion, requestId: command.requestId, response: { type: "test.result", success: true, message: stdout.trim() } };
+        const { stdout, stderr } = await execFileAsync(executable, ["--version"], { timeout: 15000 });
+        return { protocolVersion: ProtocolVersion, requestId: command.requestId, response: { type: "test.result", success: true, message: (stdout.trim() || stderr.trim()) } };
       } catch (error) {
         return { protocolVersion: ProtocolVersion, requestId: command.requestId, response: { type: "test.result", success: false, message: error instanceof Error ? error.message : String(error) } };
       }
@@ -359,6 +404,22 @@ export class DataAgentRuntime implements ApplicationCommandHost {
       const result = await this.mcpSupervisor.restart((command.command as { name: string }).name);
       return { protocolVersion: ProtocolVersion, requestId: command.requestId, response: { type: "mcp.server.restart.result", ok: result.ok } };
     }
+    if (command.command.type === "session.state") {
+      if (!this.agent) throw new DataAgentRuntimeError("INVALID_COMMAND", "SESSION_STATE_NOT_CONFIGURED");
+      const agentContext = { sessionId: command.command.sessionId, userId: context.userId };
+      // Read the cursor first: events after it are delivered to a resuming client, so nothing between is lost.
+      const eventSequence = this.nextSequence - 1;
+      const execution = await this.agent.getExecutionSnapshot?.(agentContext);
+      const current = execution?.current;
+      const pending = this.clarifications.pendingFor(command.command.sessionId);
+      return { protocolVersion: ProtocolVersion, requestId: command.requestId, response: {
+        type: "session.state.result",
+        inProgressRun: current ? { runId: current.id, startedAt: current.startedAt } : null,
+        pendingClarification: pending ? { clarificationId: pending.clarificationId, question: pending.question, options: [...pending.options] } : null,
+        eventSequence,
+        eventInstance: this.instanceId,
+      } };
+    }
     if (command.command.type === "session.transcript") {
       if (!this.agent?.getTranscript) throw new DataAgentRuntimeError("INVALID_COMMAND", "SESSION_TRANSCRIPT_NOT_CONFIGURED");
       const agentContext = { sessionId: command.command.sessionId, userId: context.userId };
@@ -383,9 +444,24 @@ export class DataAgentRuntime implements ApplicationCommandHost {
       return { protocolVersion: ProtocolVersion, requestId: command.requestId, response: { type: "runtime.probe.result", service: "data-agent-runtime", runtimeVersion: "0.1.0" } };
     }
     if (command.command.type === "python.run") {
+      if (context.host === "web" && !this.isolatedPythonRunner) {
+        throw new DataAgentRuntimeError("INVALID_COMMAND", "PYTHON_ISOLATION_REQUIRED: Direct python.run is disabled on Web Host without an isolated Python runner");
+      }
       if (!this.pythonExecutable) throw new DataAgentRuntimeError("INVALID_COMMAND", "Python runtime is not configured");
+      if (!this.workspace) throw new DataAgentRuntimeError("INVALID_COMMAND", "Workspace is not configured");
       if (!context.sessionId) throw new DataAgentRuntimeError("INVALID_CONTEXT", "Python jobs require a session workspace");
-      const result = await runPythonJob(command.command.code, { workspace: context.sessionId, executable: this.pythonExecutable });
+      this.workspace.assertAccess(context);
+      let sessionWorkspace: WorkspaceStore;
+      try {
+        sessionWorkspace = await this.workspace.scoped(context.sessionId);
+      } catch (error) {
+        throw new DataAgentRuntimeError("INVALID_COMMAND", error instanceof Error ? error.message : String(error));
+      }
+      const result = await runPythonJob(command.command.code, {
+        workspace: sessionWorkspace.root,
+        executable: this.pythonExecutable,
+        ...(this.isolatedPythonRunner ? { isolatedRunner: this.isolatedPythonRunner } : {}),
+      });
       return { protocolVersion: ProtocolVersion, requestId: command.requestId, response: { type: "python.result", jobId: result.jobId, status: result.status, exitCode: result.exitCode, stdout: result.stdout, stderr: result.stderr, scriptPath: result.scriptPath, durationMs: result.durationMs } };
     }
 
@@ -428,20 +504,41 @@ export class DataAgentRuntime implements ApplicationCommandHost {
         return { protocolVersion: ProtocolVersion, requestId: command.requestId, response: { type: "knowledge.list.result", files } };
       }
       if (command.command.type === "knowledge.save") {
-        const requestedPath = command.command.path.replaceAll("\\", "/");
-        if (requestedPath === ".pi" || requestedPath.startsWith(".pi/")) {
-          throw new DataAgentRuntimeError("INVALID_COMMAND", "SYSTEM_PROMPT_IMMUTABLE");
+        let canonicalPath: string;
+        let resolvedRoot: string;
+        let target: string;
+        try {
+          ({ canonicalPath, resolvedRoot, target } = canonicalizeKnowledgePath(this.knowledgeRoot as string, command.command.path));
+        } catch (error) {
+          if (error instanceof Error && error.message === "KNOWLEDGE_PATH_ESCAPE") {
+            throw new DataAgentRuntimeError("INVALID_COMMAND", "KNOWLEDGE_PATH_ESCAPE");
+          }
+          throw error;
         }
-        if (this.knowledge?.isBuiltinPath(requestedPath)) throw new DataAgentRuntimeError("INVALID_COMMAND", "KNOWLEDGE_BUILTIN_READ_ONLY");
+        const assertSaveAllowed = (relativePath: string): void => {
+          if (isProtectedSystemPath(relativePath)) {
+            throw new DataAgentRuntimeError("INVALID_COMMAND", "SYSTEM_PROMPT_IMMUTABLE");
+          }
+          if (this.knowledge?.isBuiltinPath(relativePath)) {
+            throw new DataAgentRuntimeError("INVALID_COMMAND", "KNOWLEDGE_BUILTIN_READ_ONLY");
+          }
+        };
+        assertSaveAllowed(canonicalPath);
+        let realTarget: string;
+        let realCanonicalPath: string;
+        try {
+          ({ realTarget, realCanonicalPath } = await resolveContainedKnowledgeTarget(resolvedRoot, target));
+        } catch (error) {
+          if (error instanceof Error && error.message === "KNOWLEDGE_PATH_ESCAPE") {
+            throw new DataAgentRuntimeError("INVALID_COMMAND", "KNOWLEDGE_PATH_ESCAPE");
+          }
+          throw error;
+        }
+        assertSaveAllowed(realCanonicalPath);
         const { writeFile, mkdir } = await import("node:fs/promises");
-        const root = resolvePath(this.knowledgeRoot as string);
-        const target = resolvePath(joinPath(root, command.command.path));
-        if (target !== root && !target.startsWith(`${root}${path.sep}`)) {
-          throw new DataAgentRuntimeError("INVALID_COMMAND", "Knowledge path escapes root");
-        }
-        await mkdir(path.dirname(target), { recursive: true });
-        await writeFile(target, command.command.content, "utf8");
-        return { protocolVersion: ProtocolVersion, requestId: command.requestId, response: { type: "knowledge.save.result", path: command.command.path } };
+        await mkdir(path.dirname(realTarget), { recursive: true });
+        await writeFile(realTarget, command.command.content, "utf8");
+        return { protocolVersion: ProtocolVersion, requestId: command.requestId, response: { type: "knowledge.save.result", path: realCanonicalPath } };
       }
       const root = resolvePath(this.knowledge?.locate(command.command.path)?.root ?? (this.knowledgeRoot as string));
       const target = resolvePath(joinPath(root, command.command.path));
@@ -551,12 +648,46 @@ export class DataAgentRuntime implements ApplicationCommandHost {
     if (context.host === "electron") {
       for (const field of DESKTOP_SECRET_CONFIG_FIELDS) delete next[field];
     }
-    await this.metadata!.setConfig("ui.settings", next);
+    if (next.driver === "sqlite" && ("driver" in patch || "database" in patch) && this.sqlitePolicy) {
+      try {
+        next.database = validateSqliteDatabasePath(next.database, this.sqlitePolicy);
+      } catch (error) {
+        throw new DataAgentRuntimeError("INVALID_COMMAND", error instanceof Error ? error.message : String(error));
+      }
+    }
+    let nextPythonExecutable: string | undefined;
+    let updatePythonExecutable = false;
     const pythonConfig = asRecord(patch.python_runtime);
     if (pythonConfig) {
-      this.pythonExecutable = pythonConfig.mode === "external" && typeof pythonConfig.executable === "string" && pythonConfig.executable.trim()
-        ? pythonConfig.executable
-        : this.bundledPythonExecutable;
+      const requestedMode = pythonConfig.mode;
+      const requestedExecutable = typeof pythonConfig.executable === "string" ? pythonConfig.executable.trim() : "";
+      if (context.host === "web" && (requestedMode === "external" || requestedExecutable !== "")) {
+        throw new DataAgentRuntimeError("INVALID_COMMAND", "PYTHON_EXTERNAL_NOT_ALLOWED: External Python executable overrides are disabled on Web Host");
+      }
+      if (requestedMode === "external") {
+        let validatedExecutable: string;
+        try {
+          validatedExecutable = await validatePythonExecutable(requestedExecutable, {
+            deniedRoots: this.workspace ? [this.workspace.root] : [],
+          });
+        } catch (error) {
+          throw new DataAgentRuntimeError("INVALID_COMMAND", error instanceof Error ? error.message : String(error));
+        }
+        next.python_runtime = { ...pythonConfig, mode: "external", executable: validatedExecutable };
+        nextPythonExecutable = validatedExecutable;
+        updatePythonExecutable = true;
+      } else {
+        if (context.host === "web") {
+          const { executable: _ignored, ...rest } = pythonConfig;
+          next.python_runtime = { ...rest, mode: "bundled" };
+        }
+        nextPythonExecutable = this.bundledPythonExecutable;
+        updatePythonExecutable = true;
+      }
+    }
+    await this.metadata!.setConfig("ui.settings", next);
+    if (updatePythonExecutable) {
+      this.pythonExecutable = nextPythonExecutable;
     }
     await this.onConfigSaved?.(next, context);
   }
@@ -635,4 +766,3 @@ export { ClarificationManager } from "./clarification.js";
 export { AgentControllerError } from "./facets/agent-controller.js";
 export { KnowledgeIndex } from "./knowledge.js";
 export { DataAgentSessionApplication } from "./application/host.js";
-export { JevHypothesisChoiceAdvisor } from "./adapters/jev-hypothesis-choice-advisor.js";

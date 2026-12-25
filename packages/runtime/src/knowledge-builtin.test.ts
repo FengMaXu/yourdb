@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -110,7 +110,39 @@ describe("built-in knowledge roots", () => {
       expect((read.response as { content: string }).content).toContain("built-in rule line");
 
       await expect(runtime.dispatch({ protocolVersion: 1, requestId: "save", command: { type: "knowledge.save", path: "doc/rules.md", content: "x" } }, context))
-        .rejects.toMatchObject({ code: "INVALID_COMMAND" });
+        .rejects.toMatchObject({ code: "INVALID_COMMAND", message: "KNOWLEDGE_BUILTIN_READ_ONLY" });
+    });
+  });
+
+  it("normalizes relative paths in isBuiltinPath and blocks traversal or symlink overrides of built-in docs", async () => {
+    await withRoots(async ({ builtin, user }) => {
+      await writeFile(join(builtin, "doc", "builtin_rules.md"), doc("builtin-rules", "# Builtin", "method"), "utf8");
+      const index = new KnowledgeIndex({ requireMetadata: true });
+      await index.loadDirectory(builtin, { readOnly: true });
+
+      expect(index.isBuiltinPath("doc/builtin_rules.md")).toBe(true);
+      expect(index.isBuiltinPath("././doc/builtin_rules.md")).toBe(true);
+      expect(index.isBuiltinPath("draft/../doc/builtin_rules.md")).toBe(true);
+      expect(index.isBuiltinPath("draft\\..\\doc\\builtin_rules.md")).toBe(true);
+      expect(index.isBuiltinPath("../doc/builtin_rules.md")).toBe(false);
+      expect(index.isBuiltinPath("/doc/builtin_rules.md")).toBe(false);
+
+      const writer = new KnowledgeWriter(user, undefined, { isBuiltin: (relativePath) => index.isBuiltinPath(relativePath) });
+      await expect(writer.write("write_draft", "draft/../doc/builtin_rules.md", "bad")).rejects.toThrow("KNOWLEDGE_PATH_ESCAPE");
+      await expect(writer.write("write_draft", "././doc/builtin_rules.md", "bad")).rejects.toThrow("BUILTIN_WRITE_DENIED:doc/builtin_rules.md");
+
+      const dirLinkType = process.platform === "win32" ? "junction" : "dir";
+      await symlink(join(user, "doc"), join(user, "doc-alias"), dirLinkType);
+      await expect(writer.write("write_draft", "doc-alias/builtin_rules.md", "bad")).rejects.toThrow("BUILTIN_WRITE_DENIED:doc/builtin_rules.md");
+
+      const runtime = new DataAgentRuntime({ knowledge: index, knowledgeRoot: user });
+      const context = { userId: "local", host: "web" as const };
+      await expect(runtime.dispatch({ protocolVersion: 1, requestId: "save-dot", command: { type: "knowledge.save", path: "././doc/builtin_rules.md", content: "bad" } }, context))
+        .rejects.toMatchObject({ code: "INVALID_COMMAND", message: "KNOWLEDGE_BUILTIN_READ_ONLY" });
+      await expect(runtime.dispatch({ protocolVersion: 1, requestId: "save-trav", command: { type: "knowledge.save", path: "draft/../doc/builtin_rules.md", content: "bad" } }, context))
+        .rejects.toMatchObject({ code: "INVALID_COMMAND", message: "KNOWLEDGE_PATH_ESCAPE" });
+      await expect(runtime.dispatch({ protocolVersion: 1, requestId: "save-symlink", command: { type: "knowledge.save", path: "doc-alias/builtin_rules.md", content: "bad" } }, context))
+        .rejects.toMatchObject({ code: "INVALID_COMMAND", message: "KNOWLEDGE_BUILTIN_READ_ONLY" });
     });
   });
 });

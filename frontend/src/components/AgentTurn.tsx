@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AGENT_BODY, AGENT_ICON_SVG, AGENT_ROW, MESSAGE_COLUMN, agentIcon } from './chat-styles';
 import { MARKDOWN_ANSWER, MARKDOWN_DOCUMENT } from './markdown-styles';
 import type { WidgetSpec } from '../api/client';
@@ -7,9 +7,11 @@ import { formatDuration, splitTurn, type TraceStep, type TurnAgentLike } from '.
 import AgentOrbitIcon from './AgentOrbitIcon';
 import AgentMarkdown from './AgentMarkdown';
 import BasisDisclosureFooter from './common/BasisDisclosureFooter';
+import ErrorBoundary from './common/ErrorBoundary';
 import WidgetRenderer from './widgets/WidgetRenderer';
 import SubagentProgressLines from './SubagentProgressLines';
 import { Check, ChevronRight, Copy, RotateCcw } from 'lucide-react';
+import { Button } from '@/components/ui/button';
 import { Trace, TraceCollapsible, TraceCollapsibleContent, TraceCollapsibleTrigger, TraceTitle } from '@/components/ui/trace';
 import { cn } from '@/lib/utils';
 import { subagentChildrenOf, type ToolCallState } from './tool-event-state';
@@ -39,7 +41,7 @@ interface AgentTurnProps<A extends TurnAgentMessage> {
 }
 
 /** A step of the process: a small dot, a label, sometimes a chevron. */
-const ROW = 'group/row flex w-fit max-w-full cursor-default list-none items-center gap-2 rounded-md border-0 bg-transparent px-2 py-[3px] text-left text-[0.84rem] leading-[1.5] text-muted-foreground [font-family:inherit] transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand motion-reduce:transition-none [&::-webkit-details-marker]:hidden';
+const ROW = 'group/row flex w-fit max-w-full cursor-default list-none items-center gap-2 rounded-md border-0 bg-transparent px-2 py-[3px] text-left text-ui-base leading-[1.5] text-muted-foreground [font-family:inherit] transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand motion-reduce:transition-none [&::-webkit-details-marker]:hidden';
 /** A step that opens something: a pointer and a hover ground. */
 const ROW_ACTION = 'cursor-pointer hover:bg-muted hover:text-foreground';
 const LABEL = 'min-w-0 truncate';
@@ -62,7 +64,35 @@ function Dot({ live }: { live: boolean }) {
 }
 
 /** Quiet text actions under an answer (copy, retry): no frame until hovered. */
-const TURN_ACTION = 'inline-flex cursor-pointer items-center gap-1 rounded-md border border-transparent bg-transparent px-2 py-1 text-[0.75rem] font-medium text-muted-foreground transition-colors hover:border-border hover:bg-paper hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand motion-reduce:transition-none';
+const TURN_ACTION = 'inline-flex cursor-pointer items-center gap-1 rounded-md border border-transparent bg-transparent px-2 py-1 text-xs font-medium text-muted-foreground transition-colors hover:border-border hover:bg-paper hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand motion-reduce:transition-none';
+
+/** Live elapsed-time headline for a turn; keeps the 1-second timer isolated from the turn body. */
+const TurnElapsedDuration: React.FC<{
+    running: boolean;
+    startedAt?: number;
+    endedAt?: number;
+    lang: 'zh' | 'en';
+}> = ({ running, startedAt, endedAt, lang }) => {
+    const { t } = useLanguage();
+    const [now, setNow] = useState(() => Date.now());
+
+    useEffect(() => {
+        if (!running) return undefined;
+        setNow(Date.now());
+        const timer = setInterval(() => setNow(Date.now()), 1000);
+        return () => clearInterval(timer);
+    }, [running]);
+
+    const effectiveEndedAt = running ? now : endedAt;
+    const duration = startedAt !== undefined && effectiveEndedAt !== undefined && effectiveEndedAt >= startedAt
+        ? formatDuration(effectiveEndedAt - startedAt, lang)
+        : undefined;
+    const headline = running
+        ? (duration ? `${t('trace.working')} · ${duration}` : t('trace.working'))
+        : (duration ? t('trace.worked').replace('{duration}', duration) : t('trace.process'));
+
+    return <>{headline}</>;
+};
 
 /**
  * One answer from the agent: the process it went through (thoughts, tool calls,
@@ -72,8 +102,8 @@ const TURN_ACTION = 'inline-flex cursor-pointer items-center gap-1 rounded-md bo
 function AgentTurn<A extends TurnAgentMessage>({ agents, turnKey, running, startedAt, currentSessionId, connectionNotice, toolLabel, skillLabel, onOpenToolPanel, onRetry }: AgentTurnProps<A>) {
     const { t, language } = useLanguage();
     const lang = language === 'en' ? 'en' : 'zh';
-    const { steps, result, resultText } = splitTurn(agents);
-    const widgets = agents.flatMap((agent) => Object.values(agent.widgetsById));
+    const { steps, result, resultText } = useMemo(() => splitTurn(agents), [agents]);
+    const widgets = useMemo(() => agents.flatMap((agent) => Object.values(agent.widgetsById)), [agents]);
     const lastAgent = agents[agents.length - 1];
     const [copiedAnswer, setCopiedAnswer] = useState(false);
 
@@ -94,36 +124,29 @@ function AgentTurn<A extends TurnAgentMessage>({ agents, turnKey, running, start
     const turnAudit = useMemo(() => extractBasisAudit(turnTools, lang === 'en'), [turnTools, lang]);
     const turnVerified = isBasisAuditVerified(turnAudit);
 
-    const visibleSteps = steps.filter((step) => !(
+    const visibleSteps = useMemo(() => steps.filter((step) => !(
         step.kind === 'tool'
         && step.tool.name === 'show_widget'
         && step.tool.status === 'done'
         && !step.tool.isError
-    ));
+    )), [steps]);
 
     // Open while running, folded once done; a click by the user wins from then on.
     const [userOpen, setUserOpen] = useState<boolean | null>(null);
     const open = userOpen ?? running;
 
-    // Time the turn: a clock while running, the moment it finished afterwards.
-    const [now, setNow] = useState(() => Date.now());
+    // Record the moment the turn finished so the headline freezes once done.
     const [finishedAt, setFinishedAt] = useState<number | undefined>();
     const wasRunning = useRef(running);
-    useEffect(() => {
-        if (!running) return undefined;
-        const timer = setInterval(() => setNow(Date.now()), 1000);
-        return () => clearInterval(timer);
-    }, [running]);
     useEffect(() => {
         if (wasRunning.current && !running) setFinishedAt(Date.now());
         wasRunning.current = running;
     }, [running]);
 
-    const lastTimestamp = agents.reduce<number | undefined>((latest, agent) => (
+    const lastTimestamp = useMemo(() => agents.reduce<number | undefined>((latest, agent) => (
         agent.timestamp !== undefined && (latest === undefined || agent.timestamp > latest) ? agent.timestamp : latest
-    ), undefined);
-    const endedAt = running ? now : finishedAt ?? lastTimestamp;
-    const duration = startedAt !== undefined && endedAt !== undefined && endedAt >= startedAt ? formatDuration(endedAt - startedAt, lang) : undefined;
+    ), undefined), [agents]);
+    const endedAt = finishedAt ?? lastTimestamp;
 
     const thoughts = visibleSteps.filter((step) => step.kind === 'thought').length;
     const tools = visibleSteps.filter((step) => step.kind === 'tool').length;
@@ -132,9 +155,6 @@ function AgentTurn<A extends TurnAgentMessage>({ agents, turnKey, running, start
         thoughts > 0 ? t('trace.thoughtCount').replace('{n}', String(thoughts)) : '',
         tools > 0 ? t('trace.toolCount').replace('{n}', String(tools)) : '',
     ].filter(Boolean);
-    const headline = running
-        ? (duration ? `${t('trace.working')} · ${duration}` : t('trace.working'))
-        : (duration ? t('trace.worked').replace('{duration}', duration) : t('trace.process'));
     const hasProcess = visibleSteps.length > 0 || (running && !resultText);
     const bodyId = `trace-${lastAgent?.id ?? 'pending'}`;
     const answerBody = resultText;
@@ -148,6 +168,9 @@ function AgentTurn<A extends TurnAgentMessage>({ agents, turnKey, running, start
     const assumedCount = turnAudit.publicationReceipt
         ? countAssumedPaths(turnAudit.publicationReceipt.notes)
         : turnAudit.specItems.filter((item) => item.status === 'assumed').length;
+    const assumedClauses = turnAudit.specItems
+        .filter((item) => item.status === 'assumed')
+        .map((item) => item.label);
 
     const renderStep = (step: TraceStep<A>, index: number) => {
         const live = running && index === visibleSteps.length - 1;
@@ -160,7 +183,7 @@ function AgentTurn<A extends TurnAgentMessage>({ agents, turnKey, running, start
                             <span className={cn(LABEL, live && SHIMMER)}>{live ? t('trace.thinking') : t('trace.thought')}</span>
                             <ChevronRight size={13} className={cn(ROW_CHEVRON, 'group-open/thought:rotate-90 group-open/thought:opacity-100')} aria-hidden="true" />
                         </summary>
-                        <div className="mt-0.5 mr-0 mb-1.5 ml-[21px] max-h-[260px] overflow-y-auto rounded-md bg-paper px-3 py-2 text-[0.82rem] leading-[1.65] wrap-anywhere whitespace-pre-wrap text-body">{step.text}</div>
+                        <div className="mt-0.5 mr-0 mb-1.5 ml-[21px] max-h-[260px] overflow-y-auto rounded-md bg-paper px-3 py-2 text-ui-sm leading-[1.65] wrap-anywhere whitespace-pre-wrap text-body">{step.text}</div>
                     </details>
                 </li>
             );
@@ -169,8 +192,10 @@ function AgentTurn<A extends TurnAgentMessage>({ agents, turnKey, running, start
             return (
                 <li key={step.key} className={STEP}>
                     {/* The note's own tight spacing outranks the document spacing ([&&…] doubles the class). */}
-                    <div className={`py-0.5 pr-2 pl-[21px] text-[0.86rem] leading-[1.65] text-body [&&_:is(ol,p,ul)]:mt-0 [&&_:is(ol,p,ul)]:mb-1 ${MARKDOWN_DOCUMENT}`}>
-                        <AgentMarkdown currentSessionId={currentSessionId}>{step.text}</AgentMarkdown>
+                    <div className={`py-0.5 pr-2 pl-[21px] text-ui-base leading-[1.65] text-body [&&_:is(ol,p,ul)]:mt-0 [&&_:is(ol,p,ul)]:mb-1 ${MARKDOWN_DOCUMENT}`}>
+                        <ErrorBoundary level="widget" resetKeys={[step.key, step.text]}>
+                            <AgentMarkdown currentSessionId={currentSessionId}>{step.text}</AgentMarkdown>
+                        </ErrorBoundary>
                     </div>
                 </li>
             );
@@ -180,8 +205,10 @@ function AgentTurn<A extends TurnAgentMessage>({ agents, turnKey, running, start
             const toolLive = step.tool.status !== 'done' && step.tool.status !== 'error' && running;
             return (
                 <li key={step.key} className={STEP}>
-                    <button
+                    <Button
                         type="button"
+                        variant="unstyled"
+                        size="none"
                         className={cn(ROW, onOpenToolPanel && ROW_ACTION, step.tool.status === 'error' && 'text-destructive')}
                         onClick={() => onOpenToolPanel?.({ turnKey, messageId: step.agent.messageId, toolCallId: step.tool.toolCallId, tab: 'trace' })}
                         disabled={!onOpenToolPanel}
@@ -190,7 +217,7 @@ function AgentTurn<A extends TurnAgentMessage>({ agents, turnKey, running, start
                         <Dot live={toolLive} />
                         <span className={cn(LABEL, toolLive && SHIMMER)}>{label}</span>
                         {onOpenToolPanel && <ChevronRight size={13} className={ROW_CHEVRON} aria-hidden="true" />}
-                    </button>
+                    </Button>
                     <SubagentProgressLines progress={subagentChildrenOf(step.tool)} />
                 </li>
             );
@@ -215,9 +242,11 @@ function AgentTurn<A extends TurnAgentMessage>({ agents, turnKey, running, start
                     <Trace className="mb-1.5 gap-0">
                         <TraceCollapsible open={open} onOpenChange={(next) => setUserOpen(next)}>
                             <TraceCollapsibleTrigger
-                                className="-ml-2 gap-2 rounded-lg border-0 bg-transparent px-2 py-[5px] text-[0.85rem] leading-[1.4] text-muted-foreground [font-family:inherit] hover:bg-muted hover:text-foreground focus-visible:ring-0 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand motion-reduce:transition-none [&_[data-slot=trace-icon]]:ml-0 [&_[data-slot=trace-icon]]:size-3.5 [&_[data-slot=trace-icon]]:text-faint motion-reduce:[&_[data-slot=trace-icon]]:transition-none"
+                                className="-ml-2 gap-2 rounded-lg border-0 bg-transparent px-2 py-[5px] text-ui-base leading-[1.4] text-muted-foreground [font-family:inherit] hover:bg-muted hover:text-foreground focus-visible:ring-0 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand motion-reduce:transition-none [&_[data-slot=trace-icon]]:ml-0 [&_[data-slot=trace-icon]]:size-3.5 [&_[data-slot=trace-icon]]:text-faint motion-reduce:[&_[data-slot=trace-icon]]:transition-none"
                             >
-                                <TraceTitle className={cn('overflow-visible font-[550] whitespace-nowrap', running && SHIMMER)}>{headline}</TraceTitle>
+                                <TraceTitle className={cn('overflow-visible font-[550] whitespace-nowrap', running && SHIMMER)}>
+                                    <TurnElapsedDuration running={running} startedAt={startedAt} endedAt={endedAt} lang={lang} />
+                                </TraceTitle>
                                 {summaryParts.length > 0 && <span className={cn('truncate', failed ? 'text-destructive' : 'text-faint')}>{summaryParts.join(' · ')}</span>}
                             </TraceCollapsibleTrigger>
                             <TraceCollapsibleContent id={bodyId} className="m-0 border-l-0 p-0 leading-normal text-inherit motion-reduce:transition-none">
@@ -233,7 +262,9 @@ function AgentTurn<A extends TurnAgentMessage>({ agents, turnKey, running, start
 
                 {answerBody && (
                     <div className={`${AGENT_BODY} animate-trace-in [animation-duration:320ms] motion-reduce:animate-none ${MARKDOWN_ANSWER}`}>
-                        <AgentMarkdown currentSessionId={currentSessionId}>{answerBody}</AgentMarkdown>
+                        <ErrorBoundary level="widget" resetKeys={[turnKey, answerBody]}>
+                            <AgentMarkdown currentSessionId={currentSessionId}>{answerBody}</AgentMarkdown>
+                        </ErrorBoundary>
                     </div>
                 )}
 
@@ -245,48 +276,70 @@ function AgentTurn<A extends TurnAgentMessage>({ agents, turnKey, running, start
                     <BasisDisclosureFooter
                         disclosure={footerDisclosure}
                         assumedCount={assumedCount}
+                        assumedClauses={assumedClauses}
                         onOpenAudit={onOpenToolPanel ? () => onOpenToolPanel({ turnKey, messageId: lastAgent?.messageId, tab: 'basis' }) : undefined}
                         verified={turnVerified}
                     />
                 )}
 
-                {lastAgent?.retryNotice && (
-                    <div className="mt-1 inline-flex items-center gap-2 text-[0.88rem] leading-[1.5] text-body"><span>{lastAgent.retryNotice}</span></div>
-                )}
-                {connectionNotice && (
-                    <div className="mt-1 inline-flex items-center gap-2 text-[0.88rem] leading-[1.5] text-body"><span>{connectionNotice}</span></div>
-                )}
-                {result === undefined && !running && !hasProcess && lastAgent?.statusNotice && (
-                    <div className="mt-1 inline-flex items-center gap-2 text-[0.88rem] leading-[1.5] text-body"><span>{lastAgent.statusNotice}</span></div>
-                )}
+                <div
+                    role="status"
+                    aria-live="polite"
+                    className={lastAgent?.retryNotice ? 'mt-1 inline-flex items-center gap-2 text-sm leading-[1.5] text-body' : 'sr-only'}
+                >
+                    {lastAgent?.retryNotice ? <span>{lastAgent.retryNotice}</span> : null}
+                </div>
+                <div
+                    role="status"
+                    aria-live="polite"
+                    className={connectionNotice ? 'mt-1 inline-flex items-center gap-2 text-sm leading-[1.5] text-body' : 'sr-only'}
+                >
+                    {connectionNotice ? <span>{connectionNotice}</span> : null}
+                </div>
+                <div
+                    role="status"
+                    aria-live="polite"
+                    className={result === undefined && !running && !hasProcess && lastAgent?.statusNotice ? 'mt-1 inline-flex items-center gap-2 text-sm leading-[1.5] text-body' : 'sr-only'}
+                >
+                    {result === undefined && !running && !hasProcess && lastAgent?.statusNotice ? <span>{lastAgent.statusNotice}</span> : null}
+                </div>
 
                 {!running && (resultText || failed || lastAgent?.terminalReason === 'error' || Boolean(connectionNotice)) && (
                     <div className="mt-2 flex flex-wrap items-center gap-1.5">
                         {resultText && (
-                            <button
-                                type="button"
-                                onClick={() => {
-                                    void navigator.clipboard.writeText(resultText).then(() => {
-                                        setCopiedAnswer(true);
-                                        setTimeout(() => setCopiedAnswer(false), 2000);
-                                    });
-                                }}
-                                className={TURN_ACTION}
-                                aria-label={copiedAnswer ? t('chat.copiedAnswer') : t('chat.copyAnswer')}
-                            >
-                                {copiedAnswer ? <Check size={13} className="text-success" aria-hidden="true" /> : <Copy size={13} aria-hidden="true" />}
-                                <span>{copiedAnswer ? t('chat.copiedAnswer') : t('chat.copyAnswer')}</span>
-                            </button>
+                            <>
+                                <Button
+                                    type="button"
+                                    variant="unstyled"
+                                    size="none"
+                                    onClick={() => {
+                                        void navigator.clipboard.writeText(resultText).then(() => {
+                                            setCopiedAnswer(true);
+                                            setTimeout(() => setCopiedAnswer(false), 2000);
+                                        });
+                                    }}
+                                    className={TURN_ACTION}
+                                    aria-label={copiedAnswer ? t('chat.copiedAnswer') : t('chat.copyAnswer')}
+                                >
+                                    {copiedAnswer ? <Check size={13} className="text-success" aria-hidden="true" /> : <Copy size={13} aria-hidden="true" />}
+                                    <span>{copiedAnswer ? t('chat.copiedAnswer') : t('chat.copyAnswer')}</span>
+                                </Button>
+                                <span role="status" aria-live="polite" className="sr-only">
+                                    {copiedAnswer ? t('chat.copiedAnswer') : ''}
+                                </span>
+                            </>
                         )}
                         {onRetry && (lastAgent?.terminalReason === 'error' || Boolean(connectionNotice) || (failed && !resultText)) && (
-                            <button
+                            <Button
                                 type="button"
+                                variant="unstyled"
+                                size="none"
                                 onClick={onRetry}
                                 className={TURN_ACTION}
                             >
                                 <RotateCcw size={13} aria-hidden="true" />
                                 <span>{t('chat.retryTurn')}</span>
-                            </button>
+                            </Button>
                         )}
                     </div>
                 )}
@@ -295,4 +348,4 @@ function AgentTurn<A extends TurnAgentMessage>({ agents, turnKey, running, start
     );
 }
 
-export default AgentTurn;
+export default React.memo(AgentTurn) as typeof AgentTurn;

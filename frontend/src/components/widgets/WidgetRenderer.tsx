@@ -1,10 +1,12 @@
 import React, { Suspense, lazy, useMemo, useState } from 'react';
+import { Button } from '@/components/ui/button';
 import { FILE_ACTION_BUTTON, FILE_ACTIONS } from '../file-actions';
 import { formatFieldValue, type ChartDataset, type SemanticsCheck } from '@data-agent/charts';
 import type { FieldMeta } from '@data-agent/contracts';
 import { useLanguage } from '../../context/LanguageContext';
 import { usePreview } from '../../context/PreviewContext';
 import { resolveWorkspaceDownloadUrl, resolveWorkspacePreviewUrl } from '../../utils/resolveInternalUrl';
+import ErrorBoundary from '../common/ErrorBoundary';
 import type { DisclosureNote } from '../tool-audit';
 import { ArrowDown, ArrowUp, ArrowUpDown, Check, Copy, Download, Eye, File, FileCode, FileSpreadsheet, FileText, Image } from 'lucide-react';
 
@@ -264,10 +266,10 @@ const renderMetricCards = (widget: WidgetSpec, t: (key: string) => string) => {
         <div className="grid grid-cols-[repeat(auto-fit,minmax(140px,1fr))] gap-2.5">
             {items.map((item, index) => (
                 <div key={index} className="rounded-xl border border-border bg-paper/75 px-4 py-3.5">
-                    <div className="text-[12px] font-medium text-muted-foreground">{toDisplayText(item.label ?? item.name, `${t('widgets.metric')} ${index + 1}`)}</div>
-                    <div className="mt-1.5 text-[22px] font-bold leading-tight tracking-[-0.02em] tabular-nums text-foreground">{toDisplayText(item.value, '--')}</div>
+                    <div className="text-xs font-medium text-muted-foreground">{toDisplayText(item.label ?? item.name, `${t('widgets.metric')} ${index + 1}`)}</div>
+                    <div className="mt-1.5 text-2xl font-bold leading-tight tracking-[-0.02em] tabular-nums text-foreground">{toDisplayText(item.value, '--')}</div>
                     {(item.change ?? item.description) && (
-                        <div className="mt-2 inline-flex items-center rounded-md border border-border/80 bg-white px-2 py-0.5 font-mono text-[11.5px] font-medium tabular-nums text-body">
+                        <div className="mt-2 inline-flex items-center rounded-md border border-border/80 bg-background px-2 py-0.5 font-mono text-caption font-medium tabular-nums text-body">
                             {toDisplayText(item.change ?? item.description)}
                         </div>
                     )}
@@ -406,27 +408,36 @@ const TableWidget: React.FC<{ widget: WidgetSpec; t: (key: string) => string }> 
         <div className="flex flex-col gap-2">
             {rows.length > 0 && columns.length > 0 && (
                 <div className="flex items-center justify-end gap-1.5">
-                    <button
+                    <Button
                         type="button"
+                        variant="unstyled"
+                        size="none"
                         onClick={handleCopyTsv}
-                        className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-border bg-paper px-2 py-1 text-[11.5px] font-medium text-body transition-colors hover:border-border-strong hover:bg-white hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand motion-reduce:transition-none"
+                        className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-border bg-paper px-2 py-1 text-caption font-medium text-body transition-colors hover:border-border-strong hover:bg-background hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand motion-reduce:transition-none"
                     >
                         {copied ? <Check className="size-3 text-success" aria-hidden="true" /> : <Copy className="size-3" aria-hidden="true" />}
                         <span>{copied ? t('widgets.copied') : t('widgets.copyTable')}</span>
-                    </button>
-                    <button
+                    </Button>
+                    <Button
                         type="button"
+                        variant="unstyled"
+                        size="none"
                         onClick={handleExportCsv}
-                        className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-border bg-paper px-2 py-1 text-[11.5px] font-medium text-body transition-colors hover:border-border-strong hover:bg-white hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand motion-reduce:transition-none"
+                        className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-border bg-paper px-2 py-1 text-caption font-medium text-body transition-colors hover:border-border-strong hover:bg-background hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand motion-reduce:transition-none"
                     >
                         <Download className="size-3" aria-hidden="true" />
                         <span>{t('widgets.exportCsv')}</span>
-                    </button>
+                    </Button>
                 </div>
             )}
-            <div className="max-h-[420px] overflow-auto rounded-lg border border-border">
-                <table className="w-full border-collapse text-[13px]">
-                    <thead className="sticky top-0 z-10 bg-paper">
+            <div
+                tabIndex={0}
+                role="region"
+                aria-label={widget.title || t('widgets.tableRegion')}
+                className="max-h-[420px] overflow-auto rounded-lg border border-border focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+            >
+                <table className="w-full border-collapse text-ui-xs">
+                    <thead className="sticky top-0 z-sticky bg-paper">
                         <tr>
                             {columns.map((column: any, index: number) => {
                                 const headerText = column.label ?? column.key ?? `${t('widgets.column')} ${index + 1}`;
@@ -436,10 +447,12 @@ const TableWidget: React.FC<{ widget: WidgetSpec; t: (key: string) => string }> 
                                     <th
                                         key={index}
                                         aria-sort={ariaSort}
-                                        className={`border-b border-border px-3.5 py-2.5 text-[12px] font-semibold whitespace-nowrap text-muted-foreground ${numericFlags[index] ? 'text-right tabular-nums' : 'text-left'}`}
+                                        className={`border-b border-border px-3.5 py-2.5 text-xs font-semibold whitespace-nowrap text-muted-foreground ${numericFlags[index] ? 'text-right tabular-nums' : 'text-left'}`}
                                     >
-                                        <button
+                                        <Button
                                             type="button"
+                                            variant="unstyled"
+                                            size="none"
                                             onClick={() => toggleSort(index)}
                                             className={`inline-flex cursor-pointer items-center gap-1 border-0 bg-transparent p-0 font-inherit text-inherit transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand ${numericFlags[index] ? 'flex-row-reverse' : ''}`}
                                         >
@@ -451,7 +464,7 @@ const TableWidget: React.FC<{ widget: WidgetSpec; t: (key: string) => string }> 
                                                     <ArrowUpDown className="size-3" />
                                                 )}
                                             </span>
-                                        </button>
+                                        </Button>
                                     </th>
                                 );
                             })}
@@ -463,7 +476,7 @@ const TableWidget: React.FC<{ widget: WidgetSpec; t: (key: string) => string }> 
                                 {columns.map((column: any, colIndex: number) => (
                                     <td
                                         key={colIndex}
-                                        className={`border-b border-border px-3.5 py-2.5 whitespace-nowrap text-foreground [tr:last-child_&]:border-b-0 ${numericFlags[colIndex] ? 'text-right font-mono text-[12.5px] tabular-nums' : 'text-left font-medium'}`}
+                                        className={`border-b border-border px-3.5 py-2.5 whitespace-nowrap text-foreground [tr:last-child_&]:border-b-0 ${numericFlags[colIndex] ? 'text-right font-mono text-xs tabular-nums' : 'text-left font-medium'}`}
                                     >
                                         {cell(row[column.key], column)}
                                     </td>
@@ -474,13 +487,15 @@ const TableWidget: React.FC<{ widget: WidgetSpec; t: (key: string) => string }> 
                 </table>
             </div>
             {canCollapse && (
-                <button
+                <Button
                     type="button"
+                    variant="unstyled"
+                    size="none"
                     onClick={() => setExpanded((prev) => !prev)}
-                    className="self-center cursor-pointer rounded-md border border-border bg-paper px-3 py-1 text-[12px] font-medium text-body transition-colors hover:border-border-strong hover:bg-white hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand motion-reduce:transition-none"
+                    className="self-center cursor-pointer rounded-md border border-border bg-paper px-3 py-1 text-xs font-medium text-body transition-colors hover:border-border-strong hover:bg-background hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand motion-reduce:transition-none"
                 >
                     {expanded ? t('widgets.collapseRows') : t('widgets.expandRows').replace('{count}', String(sortedRows.length))}
-                </button>
+                </Button>
             )}
         </div>
     );
@@ -528,7 +543,7 @@ const renderChart = (widget: WidgetSpec, t: (key: string) => string) => {
                 const width = `${Math.max(8, (value / maxValue) * 100)}%`;
                 return (
                     <div key={index} className="grid gap-1">
-                        <div className="flex justify-between text-[12px] text-body">
+                        <div className="flex justify-between text-xs text-body">
                             <span>{toDisplayText(point.label ?? point.x ?? point.name, `${t('widgets.dataPoint')} ${index + 1}`)}</span>
                             <span>{Number.isFinite(value) ? value : toDisplayText(point.value ?? point.y, '--')}</span>
                         </div>
@@ -550,7 +565,7 @@ const renderSteps = (widget: WidgetSpec, t: (key: string) => string) => {
                 <li key={index} className="text-foreground">
                     <div className="font-semibold">{toDisplayText(step.title ?? step.label, `${t('widgets.step')} ${index + 1}`)}</div>
                     {(step.description ?? step.content) && (
-                        <div className="mt-1 text-[13px] text-body">{toDisplayText(step.description ?? step.content)}</div>
+                        <div className="mt-1 text-ui-xs text-body">{toDisplayText(step.description ?? step.content)}</div>
                     )}
                 </li>
             ))}
@@ -562,13 +577,18 @@ const renderRichTextBlock = (block: any, t: (key: string) => string) => {
     if (typeof block === 'string') return block;
     if (!block || typeof block !== 'object') return String(block ?? '');
     if (block.type === 'notice') {
-        return <div className="text-[12px] text-muted-foreground">{block.text || t('widgets.preview')}</div>;
+        return <div className="text-xs text-muted-foreground">{block.text || t('widgets.preview')}</div>;
     }
     if (block.type === 'table' && Array.isArray(block.headers) && Array.isArray(block.rows)) {
         const rows = block.rows.slice(0, 12).map((row: any) => (Array.isArray(row) ? row : Object.values(row || {})));
         return (
-            <div className="overflow-x-auto">
-                <table className="w-full border-collapse text-[13px]">
+            <div
+                tabIndex={0}
+                role="region"
+                aria-label={typeof block.title === 'string' && block.title.trim() ? block.title : t('widgets.tableRegion')}
+                className="overflow-x-auto focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+            >
+                <table className="w-full border-collapse text-ui-xs">
                     <thead><tr>{block.headers.map((header: any, index: number) => <th key={index} className="border-b border-border px-[9px] py-[7px] text-left text-muted-foreground">{String(header)}</th>)}</tr></thead>
                     <tbody>{rows.map((row: any[], rowIndex: number) => <tr key={rowIndex}>{row.map((cell, cellIndex) => <td key={cellIndex} className="border-b border-muted px-[9px] py-[7px]">{String(cell ?? '')}</td>)}</tr>)}</tbody>
                 </table>
@@ -594,9 +614,9 @@ const renderRichText = (widget: WidgetSpec, t: (key: string) => string) => {
     }
     const truncated = visibleBlocks.length < blocks.length;
     return (
-        <div className="grid gap-2 text-[14px] leading-[1.6] text-foreground">
+        <div className="grid gap-2 text-sm leading-[1.6] text-foreground">
             {visibleBlocks.map((block, index) => <div key={index}>{renderRichTextBlock(block, t)}</div>)}
-            {truncated && <div className="text-[12px] text-muted-foreground">{t('widgets.richTextTruncated')}</div>}
+            {truncated && <div className="text-xs text-muted-foreground">{t('widgets.richTextTruncated')}</div>}
         </div>
     );
 };
@@ -652,40 +672,44 @@ const FileLinkWidget: React.FC<FileLinkWidgetProps> = ({ widget, t, currentSessi
     })();
 
     return (
-        <div className="overflow-hidden rounded-lg border border-border bg-white">
+        <div className="overflow-hidden rounded-lg border border-border bg-background">
             <div className="flex items-center gap-4 bg-paper px-5 py-4">
                 <div className="flex items-center text-body"><FileIcon size={30} /></div>
                 <div className="flex-1">
-                    <div className="mb-1 text-[16px] font-semibold text-foreground">
+                    <div className="mb-1 text-base font-semibold text-foreground">
                         {title}
                     </div>
                     {subtitle && (
-                        <div className="text-[13px] text-muted-foreground">
+                        <div className="text-ui-xs text-muted-foreground">
                             {subtitle}
                         </div>
                     )}
                 </div>
                 <div className={FILE_ACTIONS}>
                     {canPreview && previewUrl && (
-                        <button
+                        <Button
                             type="button"
+                            variant="unstyled"
+                            size="none"
                             className={FILE_ACTION_BUTTON}
                             onClick={() => openPreview(previewUrl, title || file_path || 'preview', normalizedFileType)}
-                            title={t('widgets.preview') || '查看'}
-                            aria-label={t('widgets.preview') || '查看'}
+                            title={t('widgets.preview')}
+                            aria-label={t('widgets.preview')}
                         >
                             <Eye size={15} strokeWidth={2} />
-                        </button>
+                        </Button>
                     )}
-                    <button
+                    <Button
                         type="button"
+                        variant="unstyled"
+                        size="none"
                         className={FILE_ACTION_BUTTON}
                         onClick={handleDownload}
-                        title={t('widgets.download') || '下载'}
-                        aria-label={t('widgets.download') || '下载'}
+                        title={t('widgets.download')}
+                        aria-label={t('widgets.download')}
                     >
                         <Download size={15} strokeWidth={2} />
-                    </button>
+                    </Button>
                 </div>
             </div>
         </div>
@@ -694,46 +718,63 @@ const FileLinkWidget: React.FC<FileLinkWidgetProps> = ({ widget, t, currentSessi
 
 // ─── WidgetRenderer ────────────────────────────────────────────────────────────
 
-const WidgetRenderer: React.FC<WidgetRendererProps> = ({ widget, currentSessionId }) => {
+const WidgetBody: React.FC<WidgetRendererProps> = ({ widget, currentSessionId }) => {
     const { t } = useLanguage();
 
-    const body = (() => {
-        if (widget.status === 'error') {
-            return <div className="text-[13px] text-destructive">{widget.error || t('widgets.renderFail')}</div>;
-        }
+    const chartSpecWidgetProp = useMemo(() => (
+        widget.kind === 'chart' && widget.contractVersion === CURRENT_WIDGET_CONTRACT && widget.chartSpec && widget.dataset
+            ? {
+                title: widget.title,
+                chartSpec: widget.chartSpec,
+                dataset: widget.dataset,
+                ...(widget.disclosure ? { disclosure: widget.disclosure } : {}),
+                ...(widget.disclosureItems ? { disclosureItems: widget.disclosureItems } : {}),
+                ...(widget.declaredFields ? { declaredFields: widget.declaredFields } : {}),
+                ...(widget.semanticChecks ? { semanticChecks: widget.semanticChecks } : {}),
+                ...(widget.derivedFrom ? { derivedFrom: widget.derivedFrom } : {}),
+            }
+            : null
+    ), [widget]);
 
-        switch (widget.kind) {
-            case 'kpi':
-            case 'metric_cards':
-                return renderMetricCards(widget, t);
-            case 'table':
-                return <TableWidget widget={widget} t={t} />;
-            case 'chart':
-                // A transcript can hold charts without a resolved ChartSpec; those are drawn from their data rows.
-                return widget.contractVersion === CURRENT_WIDGET_CONTRACT && widget.chartSpec && widget.dataset
-                    ? <Suspense fallback={<div style={{ height: 360 }} />}><ChartSpecWidget widget={{ title: widget.title, chartSpec: widget.chartSpec, dataset: widget.dataset, ...(widget.disclosure ? { disclosure: widget.disclosure } : {}), ...(widget.disclosureItems ? { disclosureItems: widget.disclosureItems } : {}), ...(widget.declaredFields ? { declaredFields: widget.declaredFields } : {}), ...(widget.semanticChecks ? { semanticChecks: widget.semanticChecks } : {}), ...(widget.derivedFrom ? { derivedFrom: widget.derivedFrom } : {}) }} /></Suspense>
-                    : renderChart(widget, t);
-            case 'steps':
-                return renderSteps(widget, t);
-            case 'rich_text':
-                return renderRichText(widget, t);
-            case 'echarts':
-                // A raw ECharts option in a transcript was never checked, so it is not drawn (ADR-0008 decision 11).
-                return <div role="note" className="text-[13px] text-muted-foreground">{t('widgets.uncheckedEcharts')}</div>;
-            case 'file_link':
-                return <FileLinkWidget widget={widget} t={t} currentSessionId={currentSessionId} />;
-            default:
-                return <pre className="m-0 text-[12px] whitespace-pre-wrap">{JSON.stringify(widget, null, 2)}</pre>;
-        }
-    })();
+    if (widget.status === 'error') {
+        return <div className="text-ui-xs text-destructive">{widget.error || t('widgets.renderFail')}</div>;
+    }
 
-    return (
-        <div className="mt-2.5 rounded-xl border border-border bg-white p-3.5">
-            <div className="text-[15px] font-semibold text-foreground">{widget.title}</div>
-            {widget.subtitle && <div className="mt-1 text-[12px] text-muted-foreground">{widget.subtitle}</div>}
-            <div className="mt-3">{body}</div>
-        </div>
-    );
+    switch (widget.kind) {
+        case 'kpi':
+        case 'metric_cards':
+            return renderMetricCards(widget, t);
+        case 'table':
+            return <TableWidget widget={widget} t={t} />;
+        case 'chart':
+            // A transcript can hold charts without a resolved ChartSpec; those are drawn from their data rows.
+            return chartSpecWidgetProp
+                ? <Suspense fallback={<div className="h-[360px]" />}><ChartSpecWidget widget={chartSpecWidgetProp} /></Suspense>
+                : renderChart(widget, t);
+        case 'steps':
+            return renderSteps(widget, t);
+        case 'rich_text':
+            return renderRichText(widget, t);
+        case 'echarts':
+            // A raw ECharts option in a transcript was never checked, so it is not drawn (ADR-0008 decision 11).
+            return <div role="note" className="text-ui-xs text-muted-foreground">{t('widgets.uncheckedEcharts')}</div>;
+        case 'file_link':
+            return <FileLinkWidget widget={widget} t={t} currentSessionId={currentSessionId} />;
+        default:
+            return <pre className="m-0 text-xs whitespace-pre-wrap">{JSON.stringify(widget, null, 2)}</pre>;
+    }
 };
 
-export default WidgetRenderer;
+const WidgetRenderer: React.FC<WidgetRendererProps> = ({ widget, currentSessionId }) => (
+    <div className="mt-2.5 rounded-xl border border-border bg-background p-3.5">
+        <div className="text-ui-md font-semibold text-foreground">{widget.title}</div>
+        {widget.subtitle && <div className="mt-1 text-xs text-muted-foreground">{widget.subtitle}</div>}
+        <div className="mt-3">
+            <ErrorBoundary level="widget" resetKeys={[widget.widget_id, widget.kind, widget.status]}>
+                <WidgetBody widget={widget} currentSessionId={currentSessionId} />
+            </ErrorBoundary>
+        </div>
+    </div>
+);
+
+export default React.memo(WidgetRenderer);

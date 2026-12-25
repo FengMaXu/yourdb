@@ -1,9 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
+import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DataAgentRuntime } from "./protocol.js";
 import { MetadataStore } from "./metadata.js";
+import { KnowledgeIndex } from "./knowledge.js";
+
+const dirLinkType = process.platform === "win32" ? "junction" : "dir";
 
 const context = { userId: "local", host: "electron" as const };
 
@@ -77,9 +81,43 @@ describe("protocol application host", () => {
     const dir = await mkdtemp(join(tmpdir(), "data-agent-knowledge-path-"));
     const metadata = new MetadataStore(join(dir, "app.db"));
     try {
-      const knowledge = new DataAgentRuntime({ metadata, knowledgeRoot: join(dir, "knowledge") });
-      await expect(knowledge.dispatch({ protocolVersion: 1, requestId: "escape", command: { type: "knowledge.save", path: "../knowledge-evil/escape.md", content: "nope" } }, context)).rejects.toMatchObject({ code: "INVALID_COMMAND" });
-      await expect(knowledge.dispatch({ protocolVersion: 1, requestId: "system", command: { type: "knowledge.save", path: ".pi\\SYSTEM.md", content: "nope" } }, context)).rejects.toMatchObject({ code: "INVALID_COMMAND" });
+      const knowledgeRoot = join(dir, "knowledge");
+      const builtinRoot = join(dir, "builtin");
+      const outsideRoot = join(dir, "outside");
+      await mkdir(join(knowledgeRoot, ".pi"), { recursive: true });
+      await mkdir(join(builtinRoot, "doc"), { recursive: true });
+      await mkdir(outsideRoot, { recursive: true });
+      await writeFile(join(knowledgeRoot, ".pi", "SYSTEM.md"), "immutable system", "utf8");
+      await writeFile(join(knowledgeRoot, "agent.md"), "immutable agent", "utf8");
+      await writeFile(
+        join(builtinRoot, "doc", "builtin_rules.md"),
+        "---\nknowledgeId: builtin-rules\nname: builtin-rules\ndescription: builtin\n---\n\n# Rules\n",
+        "utf8",
+      );
+      await symlink(outsideRoot, join(knowledgeRoot, "outside-link"), dirLinkType);
+      await symlink(join(knowledgeRoot, ".pi"), join(knowledgeRoot, "pi-link"), dirLinkType);
+
+      const index = new KnowledgeIndex({ requireMetadata: true });
+      await index.loadDirectory(builtinRoot, { readOnly: true });
+      const knowledge = new DataAgentRuntime({ metadata, knowledge: index, knowledgeRoot });
+
+      await expect(knowledge.dispatch({ protocolVersion: 1, requestId: "escape", command: { type: "knowledge.save", path: "../knowledge-evil/escape.md", content: "nope" } }, context)).rejects.toMatchObject({ code: "INVALID_COMMAND", message: "KNOWLEDGE_PATH_ESCAPE" });
+      await expect(knowledge.dispatch({ protocolVersion: 1, requestId: "system", command: { type: "knowledge.save", path: ".pi\\SYSTEM.md", content: "nope" } }, context)).rejects.toMatchObject({ code: "INVALID_COMMAND", message: "SYSTEM_PROMPT_IMMUTABLE" });
+      await expect(knowledge.dispatch({ protocolVersion: 1, requestId: "dot-system", command: { type: "knowledge.save", path: "./.pi/SYSTEM.md", content: "nope" } }, context)).rejects.toMatchObject({ code: "INVALID_COMMAND", message: "SYSTEM_PROMPT_IMMUTABLE" });
+      await expect(knowledge.dispatch({ protocolVersion: 1, requestId: "pi-dir", command: { type: "knowledge.save", path: ".pi", content: "nope" } }, context)).rejects.toMatchObject({ code: "INVALID_COMMAND", message: "SYSTEM_PROMPT_IMMUTABLE" });
+      await expect(knowledge.dispatch({ protocolVersion: 1, requestId: "agent", command: { type: "knowledge.save", path: "./agent.md", content: "nope" } }, context)).rejects.toMatchObject({ code: "INVALID_COMMAND", message: "SYSTEM_PROMPT_IMMUTABLE" });
+      await expect(knowledge.dispatch({ protocolVersion: 1, requestId: "trav-system", command: { type: "knowledge.save", path: "draft/../.pi/SYSTEM.md", content: "nope" } }, context)).rejects.toMatchObject({ code: "INVALID_COMMAND", message: "KNOWLEDGE_PATH_ESCAPE" });
+      await expect(knowledge.dispatch({ protocolVersion: 1, requestId: "trav-builtin", command: { type: "knowledge.save", path: "draft/../doc/builtin_rules.md", content: "nope" } }, context)).rejects.toMatchObject({ code: "INVALID_COMMAND", message: "KNOWLEDGE_PATH_ESCAPE" });
+      await expect(knowledge.dispatch({ protocolVersion: 1, requestId: "dot-builtin", command: { type: "knowledge.save", path: "././doc/builtin_rules.md", content: "nope" } }, context)).rejects.toMatchObject({ code: "INVALID_COMMAND", message: "KNOWLEDGE_BUILTIN_READ_ONLY" });
+      await expect(knowledge.dispatch({ protocolVersion: 1, requestId: "symlink-escape", command: { type: "knowledge.save", path: "outside-link/pwn.md", content: "nope" } }, context)).rejects.toMatchObject({ code: "INVALID_COMMAND", message: "KNOWLEDGE_PATH_ESCAPE" });
+      await expect(knowledge.dispatch({ protocolVersion: 1, requestId: "symlink-pi", command: { type: "knowledge.save", path: "pi-link/SYSTEM.md", content: "nope" } }, context)).rejects.toMatchObject({ code: "INVALID_COMMAND", message: "SYSTEM_PROMPT_IMMUTABLE" });
+
+      expect(await readFile(join(knowledgeRoot, ".pi", "SYSTEM.md"), "utf8")).toBe("immutable system");
+      expect(await readFile(join(knowledgeRoot, "agent.md"), "utf8")).toBe("immutable agent");
+
+      const saved = await knowledge.dispatch({ protocolVersion: 1, requestId: "valid-save", command: { type: "knowledge.save", path: "./doc\\notes.md", content: "# Notes" } }, context);
+      expect(saved.response).toEqual({ type: "knowledge.save.result", path: "doc/notes.md" });
+      expect(await readFile(join(knowledgeRoot, "doc", "notes.md"), "utf8")).toBe("# Notes");
     } finally {
       await metadata.close();
       await rm(dir, { recursive: true, force: true });
@@ -90,11 +128,12 @@ describe("protocol application host", () => {
     const dir = await mkdtemp(join(tmpdir(), "data-agent-desktop-config-"));
     const metadata = new MetadataStore(join(dir, "app.sqlite3"));
     try {
+      const realPython = execFileSync(process.platform === "win32" ? "python" : "python3", ["-c", "import sys; print(sys.executable)"], { encoding: "utf8" }).trim();
       const runtime = new DataAgentRuntime({ metadata, pythonExecutable: "bundled-python", bundledPythonExecutable: "bundled-python" });
-      const saved = await runtime.dispatch({ protocolVersion: 1, requestId: "config", command: { type: "config.save", patch: { provider: "openai", model: "test", api_key: "secret", python_runtime: { mode: "external", executable: "custom-python" } } } }, context);
-      expect((saved.response as { config?: Record<string, unknown> }).config).toEqual({ provider: "openai", model: "test", python_runtime: { mode: "external", executable: "custom-python" } });
-      expect(await metadata.getConfig("ui.settings")).toEqual({ provider: "openai", model: "test", python_runtime: { mode: "external", executable: "custom-python" } });
-      expect(runtime.pythonExecutablePath).toBe("custom-python");
+      const saved = await runtime.dispatch({ protocolVersion: 1, requestId: "config", command: { type: "config.save", patch: { provider: "openai", model: "test", api_key: "secret", python_runtime: { mode: "external", executable: realPython } } } }, context);
+      expect((saved.response as { config?: Record<string, unknown> }).config).toEqual({ provider: "openai", model: "test", python_runtime: { mode: "external", executable: realPython } });
+      expect(await metadata.getConfig("ui.settings")).toEqual({ provider: "openai", model: "test", python_runtime: { mode: "external", executable: realPython } });
+      expect(runtime.pythonExecutablePath).toBe(realPython);
     } finally {
       await metadata.close();
       await rm(dir, { recursive: true, force: true });
@@ -133,6 +172,58 @@ describe("protocol application host", () => {
 
       const second = await runtime.dispatch({ protocolVersion: 1, requestId: "s2", command: { type: "db.sample" } }, context);
       expect((second.response as { details?: { database?: string } }).details?.database).toBe(database);
+
+      // Web Host clients do not receive the full server filesystem path in db.sample details.
+      const webContext = { userId: "web-user", host: "web" as const };
+      const webSample = await runtime.dispatch({ protocolVersion: 1, requestId: "s3", command: { type: "db.sample" } }, webContext);
+      expect(webSample.response).toMatchObject({ type: "test.result", success: true, details: { database: "sample-sales.sqlite" } });
+    } finally {
+      await metadata.close();
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("rejects forbidden SQLite paths in config.save before persisting ui.settings", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "data-agent-sqlite-save-"));
+    const samplesDir = join(dir, "samples");
+    const metadataDir = join(dir, "metadata");
+    const outsideDir = join(dir, "outside");
+    await Promise.all([
+      mkdir(samplesDir, { recursive: true }),
+      mkdir(metadataDir, { recursive: true }),
+      mkdir(outsideDir, { recursive: true }),
+    ]);
+    const metadataPath = join(metadataDir, "app.db");
+    const outsidePath = join(outsideDir, "canary.sqlite");
+    const allowedPath = join(samplesDir, "allowed.sqlite");
+    await writeFile(outsidePath, "");
+    await writeFile(allowedPath, "");
+    const metadata = new MetadataStore(metadataPath);
+    try {
+      const runtime = new DataAgentRuntime({ metadata });
+      runtime.sqlitePolicy = { allowedRoots: [samplesDir], deniedPaths: [metadataDir] };
+      const webContext = { userId: "web-user", host: "web" as const };
+
+      await expect(runtime.dispatch({
+        protocolVersion: 1,
+        requestId: "deny-outside",
+        command: { type: "config.save", patch: { driver: "sqlite", database: outsidePath } },
+      }, webContext)).rejects.toThrow("SQLITE_DATABASE_PATH_FORBIDDEN");
+      expect(await metadata.getConfig("ui.settings")).toBeNull();
+
+      await expect(runtime.dispatch({
+        protocolVersion: 1,
+        requestId: "deny-metadata",
+        command: { type: "config.save", patch: { driver: "sqlite", database: metadataPath } },
+      }, webContext)).rejects.toThrow("SQLITE_DATABASE_PATH_FORBIDDEN");
+      expect(await metadata.getConfig("ui.settings")).toBeNull();
+
+      await runtime.dispatch({
+        protocolVersion: 1,
+        requestId: "allow-sample",
+        command: { type: "config.save", patch: { driver: "sqlite", database: allowedPath } },
+      }, webContext);
+      expect(await metadata.getConfig("ui.settings")).toMatchObject({ driver: "sqlite" });
     } finally {
       await metadata.close();
       await rm(dir, { recursive: true, force: true });

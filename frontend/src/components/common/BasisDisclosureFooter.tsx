@@ -1,5 +1,6 @@
 import React from 'react';
 import { ChevronDown } from 'lucide-react';
+import { Button } from '@/components/ui/button';
 import { useLanguage } from '../../context/LanguageContext';
 
 export interface BasisDisclosureNotice {
@@ -25,6 +26,8 @@ export interface BasisDisclosureFooterProps {
     disclosure?: string;
     /** Fields whose semantics were declared by the model without business doc verification. */
     declaredFields?: readonly string[];
+    /** Plain-language names of clauses assumed by the model. */
+    assumedClauses?: readonly string[];
     /** Optional callback to open the right-hand Basis & Audit drawer (ToolPanel). */
     onOpenAudit?: () => void;
     /** Verified status label, defaults to true when no disclosures/declaredFields are present. */
@@ -43,14 +46,15 @@ const BasisDisclosureFooter: React.FC<BasisDisclosureFooterProps> = ({
     checks = [],
     disclosure,
     declaredFields = [],
+    assumedClauses = [],
     onOpenAudit,
     verified = true,
     assumedCount,
 }) => {
-    const { language } = useLanguage();
-    const isEn = language === 'en';
+    const { t } = useLanguage();
 
-    const hasAssumptions = declaredFields.length > 0 || (assumedCount ?? 0) > 0;
+    const assumptionPills = Array.from(new Set([...assumedClauses, ...declaredFields].map((item) => item.trim()).filter(Boolean)));
+    const hasAssumptions = assumptionPills.length > 0 || (assumedCount ?? 0) > 0;
     // Missing data or a check finding is not an assumption; it still is not "verified".
     const needsAttention = !hasAssumptions && (!verified || Boolean(disclosure));
     const isVerified = verified && !hasAssumptions && !needsAttention;
@@ -58,83 +62,96 @@ const BasisDisclosureFooter: React.FC<BasisDisclosureFooterProps> = ({
     const inlineDisclosure = !basis && notices.length === 0 && checks.length === 0 && declaredFields.length === 0 ? disclosure : undefined;
     const hasDetails = notices.length > 0 || checks.length > 0 || (Boolean(disclosure) && !inlineDisclosure) || declaredFields.length > 0;
 
-    if (!basis && !hasDetails && !inlineDisclosure && !onOpenAudit) {
+    if (!basis && !hasDetails && !inlineDisclosure && assumptionPills.length === 0 && !onOpenAudit) {
         return null;
     }
 
     return (
         <div
             data-slot="basis-disclosure-footer"
-            className="mt-3 rounded-xl border border-border bg-paper/85 px-3.5 py-2.5 text-[12px] leading-[1.6] text-body"
+            className="mt-3 rounded-xl border border-border bg-paper/85 px-3.5 py-2.5 text-xs leading-[1.6] text-body"
         >
             <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1.5">
                 <div className="order-1 flex shrink-0 items-center gap-2">
-                    <span className="shrink-0 font-mono text-[11px] font-semibold tracking-[0.06em] text-muted-foreground">
-                        -- BASIS
+                    <span className="shrink-0 text-caption font-semibold tracking-[0.01em] text-muted-foreground">
+                        {t('audit.footer.dataBasis')}
                     </span>
                     {hasAssumptions || needsAttention ? (
-                        <span className="shrink-0 rounded border border-warning-border bg-warning-soft px-1.5 py-0.5 font-mono text-[10.5px] font-medium text-warning">
+                        <span className="shrink-0 rounded-full border border-warning-border bg-warning-soft px-2 py-0.5 text-2xs font-medium text-warning">
                             {assumedCount
-                                ? (isEn ? `${assumedCount} assumed` : `含 ${assumedCount} 项模型假设`)
+                                ? t('audit.footer.assumedCount').replace('{count}', String(assumedCount))
                                 : hasAssumptions
-                                    ? (isEn ? 'Assumed' : '含模型假设')
-                                    : (isEn ? 'Check' : '需留意')}
+                                    ? t('audit.footer.assumed')
+                                    : t('audit.footer.check')}
                         </span>
                     ) : isVerified ? (
-                        <span className="shrink-0 rounded border border-success-border bg-success-soft px-1.5 py-0.5 font-mono text-[10.5px] font-medium text-success">
-                            {isEn ? 'Verified' : '已核实'}
+                        <span className="shrink-0 rounded-full border border-success-border bg-success-soft px-2 py-0.5 text-2xs font-medium text-success">
+                            {t('audit.footer.verified')}
                         </span>
                     ) : null}
                 </div>
                 {inlineDisclosure && (
-                    <div className="order-3 min-w-0 basis-full text-[12.5px] leading-[1.6] break-words text-warning min-[721px]:order-2 min-[721px]:basis-auto min-[721px]:flex-1">
+                    <div className="order-3 min-w-0 basis-full text-xs leading-[1.6] break-words text-warning min-[721px]:order-2 min-[721px]:basis-auto min-[721px]:flex-1">
                         {inlineDisclosure}
                     </div>
                 )}
                 {basis && (
-                    <div className="order-3 min-w-0 basis-full text-[12.5px] leading-[1.6] break-words text-body min-[721px]:order-2 min-[721px]:basis-auto min-[721px]:flex-1 [&_code]:rounded [&_code]:border [&_code]:border-border [&_code]:bg-white [&_code]:px-1.5 [&_code]:py-0.5 [&_code]:font-mono [&_code]:text-[11.5px] [&_code]:break-all [&_p]:m-0 [&_p]:inline">
+                    <div className="order-3 min-w-0 basis-full text-xs leading-[1.6] break-words text-body min-[721px]:order-2 min-[721px]:basis-auto min-[721px]:flex-1 [&_code]:rounded [&_code]:border [&_code]:border-border [&_code]:bg-background [&_code]:px-1.5 [&_code]:py-0.5 [&_code]:font-mono [&_code]:text-caption [&_code]:break-all [&_p]:m-0 [&_p]:inline">
                         {basis}
                     </div>
                 )}
                 {onOpenAudit && (
-                    <button
+                    <Button
                         type="button"
+                        variant="unstyled"
+                        size="none"
                         onClick={onOpenAudit}
-                        className="order-2 ml-auto shrink-0 cursor-pointer border-0 bg-transparent p-0 font-mono text-[11.5px] font-medium text-brand hover:underline focus-visible:rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand min-[721px]:order-3 min-[721px]:ml-0"
+                        className="order-2 ml-auto shrink-0 cursor-pointer border-0 bg-transparent p-0 text-xs font-medium text-brand hover:underline focus-visible:rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand min-[721px]:order-3 min-[721px]:ml-0"
                     >
-                        {isEn ? 'Basis & SQL ->' : '口径与 SQL 依据 →'}
-                    </button>
+                        {t('audit.footer.openAudit')}
+                    </Button>
                 )}
             </div>
 
+            {assumptionPills.length > 0 && (
+                <div className="mt-2 flex flex-wrap items-center gap-1.5" aria-label={t('audit.footer.assumedItems')}>
+                    {assumptionPills.map((item) => (
+                        <span
+                            key={item}
+                            className="inline-flex items-center rounded-full border border-warning-border bg-warning-soft px-2 py-0.5 text-caption font-medium text-warning"
+                        >
+                            {item}
+                        </span>
+                    ))}
+                </div>
+            )}
+
             {hasDetails && (
-                <div className={basis ? 'mt-2 border-t border-border/80 pt-2' : 'mt-1.5'}>
+                <div className={basis || assumptionPills.length > 0 ? 'mt-2 border-t border-border/80 pt-2' : 'mt-1.5'}>
                     <details open className="group/disclosure">
-                        <summary className="flex cursor-pointer list-none items-center gap-1.5 font-mono text-[11px] font-semibold tracking-[0.06em] text-muted-foreground select-none hover:text-foreground [&::-webkit-details-marker]:hidden">
+                        <summary className="flex cursor-pointer list-none items-center gap-1.5 text-caption font-semibold text-muted-foreground select-none hover:text-foreground [&::-webkit-details-marker]:hidden">
                             <ChevronDown className="size-3.5 transition-transform group-open/disclosure:rotate-0 -rotate-90" aria-hidden="true" />
-                            <span>{isEn ? '-- DISCLOSURE · Checks & Assumptions' : '-- DISCLOSURE · 披露与数据校验'}</span>
+                            <span>{t('audit.footer.disclosureHeading')}</span>
                         </summary>
                         <div className="mt-1.5 grid gap-1 pl-0.5">
                             {notices.map((notice) => (
-                                <div key={`${notice.code}:${notice.field ?? ''}`} className="text-[12px] text-muted-foreground">
+                                <div key={`${notice.code}:${notice.field ?? ''}`} className="text-xs text-muted-foreground">
                                     {notice.message}
                                 </div>
                             ))}
                             {checks.map((check) => (
-                                <div key={`check:${check.code}:${check.field}`} className="text-[12px] text-warning">
+                                <div key={`check:${check.code}:${check.field}`} className="text-xs text-warning">
                                     {check.message}
                                 </div>
                             ))}
                             {disclosure && (
-                                <div className="text-[12px] text-muted-foreground">
+                                <div className="text-xs text-muted-foreground">
                                     {disclosure}
                                 </div>
                             )}
                             {declaredFields.length > 0 && (
-                                <div className="text-[12px] text-muted-foreground">
-                                    {isEn
-                                        ? `Field semantics declared by model without business doc verification: ${declaredFields.join(', ')}`
-                                        : `字段语义来自模型声明，未经业务定义核实：${declaredFields.join('、')}`}
+                                <div className="text-xs text-muted-foreground">
+                                    {t('audit.declaredFieldsLong')}
                                 </div>
                             )}
                         </div>

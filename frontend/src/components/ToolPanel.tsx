@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, BookOpen, Check, ChevronDown, ChevronUp, Code, Copy, Database, FileCode, Hammer, ShieldCheck, Terminal, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { Button } from '@/components/ui/button';
 import {
     CodeBlock,
     CodeBlockActions,
@@ -9,7 +10,8 @@ import {
     CodeBlockHeader,
     CodeBlockTitle,
 } from '@/components/ui/code-block';
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Switch } from '@/components/ui/switch';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useLanguage } from '../context/LanguageContext';
 import {
     asRecord,
@@ -75,7 +77,7 @@ const getToolIcon = (name: string) => {
 };
 
 /** Monospace text on the section's soft surface: JSON, plain results, unparsed arguments. */
-const MONO = 'm-0 px-3 py-2.5 font-[family-name:var(--font-code)] text-[0.72rem] leading-[1.65] break-words whitespace-pre-wrap text-primary-hover';
+const MONO = 'm-0 px-3 py-2.5 font-[family-name:var(--font-code)] text-caption leading-[1.65] break-words whitespace-pre-wrap text-primary-hover';
 /** A small square icon action in the panel (close, copy). */
 const ICON_ACTION = 'flex items-center justify-center rounded-md border-0 bg-transparent transition-[background-color,color,transform] active:scale-[0.97] motion-reduce:transition-none motion-reduce:active:scale-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand';
 
@@ -88,12 +90,12 @@ const JsonHighlight: React.FC<{ data: any }> = ({ data }) => {
 const DarkCodeBlock: React.FC<{ code: string }> = ({ code }) => {
     const lines = code.split('\n');
     return (
-        <div className="overflow-x-auto rounded-b-lg bg-ink-panel [&::-webkit-scrollbar]:h-1 [&::-webkit-scrollbar-thumb]:rounded [&::-webkit-scrollbar-thumb]:bg-white/20">
-            <table className="w-full border-collapse font-[family-name:var(--font-code)] text-[0.72rem] leading-[1.6]">
+        <div className="overflow-x-auto rounded-b-lg bg-ink-panel [&::-webkit-scrollbar]:h-1 [&::-webkit-scrollbar-thumb]:rounded [&::-webkit-scrollbar-thumb]:bg-brand-foreground/20">
+            <table className="w-full border-collapse font-[family-name:var(--font-code)] text-caption leading-[1.6]">
                 <tbody>
                     {lines.map((line, i) => (
                         <tr key={i}>
-                            <td className="w-10 min-w-10 bg-black/10 pr-2.5 pl-3 text-right align-top text-muted-foreground select-none">{i + 1}</td>
+                            <td className="w-10 min-w-10 bg-foreground/10 pr-2.5 pl-3 text-right align-top text-ink-panel-muted select-none">{i + 1}</td>
                             <td className="px-3.5 whitespace-pre text-border-strong">{line || ' '}</td>
                         </tr>
                     ))}
@@ -115,13 +117,13 @@ const ArgsRenderer: React.FC<{ args: any }> = ({ args }) => {
     const hasOtherFields = Object.keys(rest).length > 0;
 
     return (
-        <div className="text-[0.74rem]">
+        <div className="text-xs">
             {hasOtherFields && (
                 <div className="grid grid-cols-[fit-content(40%)_minmax(0,1fr)] gap-x-3.5 gap-y-1.5 px-3 py-2.5">
                     {Object.entries(rest).map(([key, value]) => (
                         <div className="contents" key={key}>
-                            <span className="min-w-0 text-[0.72rem] font-medium wrap-anywhere text-warning">{key}</span>
-                            <span className="min-w-0 font-[family-name:var(--font-code)] text-[0.72rem] wrap-anywhere text-foreground">
+                            <span className="min-w-0 text-caption font-medium wrap-anywhere text-warning">{key}</span>
+                            <span className="min-w-0 font-[family-name:var(--font-code)] text-caption wrap-anywhere text-foreground">
                                 {typeof value === 'string' ? value : JSON.stringify(value)}
                             </span>
                         </div>
@@ -130,7 +132,7 @@ const ArgsRenderer: React.FC<{ args: any }> = ({ args }) => {
             )}
             {codeContent && (
                 <div className="border-t border-[var(--thread-line)]">
-                    <div className="flex items-center gap-1.5 px-3 py-1.5 font-[family-name:var(--font-code)] text-[0.64rem] font-medium tracking-[0.08em] text-[var(--thread-muted)] uppercase">
+                    <div className="flex items-center gap-1.5 px-3 py-1.5 font-[family-name:var(--font-code)] text-2xs font-medium tracking-[0.08em] text-[var(--thread-muted)] uppercase">
                         <Code className="size-3" />
                         <span>{code ? 'Code' : query ? 'Query' : 'SQL'}</span>
                     </div>
@@ -146,7 +148,7 @@ const ResultRenderer: React.FC<{ result?: string }> = ({ result }) => {
     const { t } = useLanguage();
     if (!result) {
         return (
-            <span className="flex items-center gap-2 p-3 font-[family-name:var(--font-code)] text-[0.72rem] text-muted-foreground">
+            <span className="flex items-center gap-2 p-3 font-[family-name:var(--font-code)] text-caption text-muted-foreground">
                 <span className="size-2 flex-none animate-dot-breathe rounded-full bg-link motion-reduce:animate-none" aria-hidden="true" />
                 {t('tools.processing')}
             </span>
@@ -179,20 +181,28 @@ type ThreadSectionProps = {
 
 const ThreadSection: React.FC<ThreadSectionProps> = ({ label, copyText, copyKey, copiedKey, onCopy, scroll, children }) => {
     const { t } = useLanguage();
+    const isCopied = copiedKey === copyKey;
     return (
         <section>
-            <div className="mb-1 flex min-h-6 items-center gap-1.5 text-[0.64rem] font-medium tracking-[0.08em] text-[var(--thread-muted)] uppercase">
+            <div className="mb-1 flex min-h-6 items-center gap-1.5 text-2xs font-medium tracking-[0.08em] text-[var(--thread-muted)] uppercase">
                 <span>{label}</span>
                 {copyText && (
-                    <button
-                        type="button"
-                        className={cn(ICON_ACTION, 'ml-auto min-h-6 min-w-6 rounded-sm p-1 text-muted-foreground hover:bg-[rgba(120,53,15,0.08)] hover:text-foreground')}
-                        onClick={() => onCopy(copyText, copyKey)}
-                        title={t('tools.copy')}
-                        aria-label={t('tools.copy')}
-                    >
-                        {copiedKey === copyKey ? <Check className="size-3 text-success" /> : <Copy className="size-3" />}
-                    </button>
+                    <>
+                        <Button
+                            type="button"
+                            variant="unstyled"
+                            size="none"
+                            className={cn(ICON_ACTION, 'ml-auto min-h-6 min-w-6 rounded-sm p-1 text-muted-foreground hover:bg-warm-tint hover:text-foreground')}
+                            onClick={() => onCopy(copyText, copyKey)}
+                            title={isCopied ? t('tools.copied') : t('tools.copy')}
+                            aria-label={isCopied ? t('tools.copied') : t('tools.copy')}
+                        >
+                            {isCopied ? <Check className="size-3 text-success" aria-hidden="true" /> : <Copy className="size-3" aria-hidden="true" />}
+                        </Button>
+                        <span role="status" aria-live="polite" className="sr-only">
+                            {isCopied ? t('tools.copied') : ''}
+                        </span>
+                    </>
                 )}
             </div>
             <div className={cn('overflow-hidden rounded-lg bg-[var(--bubble-bg)]', scroll && 'max-h-[360px] overflow-auto')}>{children}</div>
@@ -249,7 +259,7 @@ const formatTabularCell = (value: unknown): string => {
 
 const TabularDetailsPreview: React.FC<{ columns: string[]; rows: unknown[][] }> = ({ columns, rows }) => (
     <div className="overflow-x-auto">
-        <table className="w-full border-collapse text-[0.72rem]">
+        <table className="w-full border-collapse text-caption">
             <thead className="bg-paper font-semibold text-muted-foreground">
                 <tr>
                     {columns.map((column, index) => (
@@ -278,25 +288,31 @@ type ThreadItemProps = {
     tool: ToolData;
     index: number;
     open: boolean;
-    onToggle: () => void;
+    onToggle: (toolCallId: string, nextOpen: boolean) => void;
     copiedKey: string | null;
     onCopy: (text: string, key: string) => void;
 };
 
-const ThreadItem: React.FC<ThreadItemProps> = ({ tool, index, open, onToggle, copiedKey, onCopy }) => {
+const ThreadItem: React.FC<ThreadItemProps> = React.memo(({ tool, index, open, onToggle, copiedKey, onCopy }) => {
     const { t } = useLanguage();
     const contentId = `tool-thread-content-${tool.toolCallId}`;
-    const argsText = typeof tool.args === 'string' ? tool.args : JSON.stringify(tool.args, null, 2);
-    const detailsText = tool.details ? JSON.stringify(tool.details, null, 2) : '';
     const tone = tool.status === 'error' ? 'error' : tool.status === 'done' ? 'success' : 'running';
     const statusLabel = tool.status === 'error' ? t('tools.statusError') : tool.status === 'done' ? t('tools.statusDone') : t('tools.statusRunning');
     const summary = getToolSummary(tool);
-    const tabularDetails = extractTabularDetails(tool.details);
-    const suppressResult = (Boolean(tool.widget) && tool.result?.trim() === 'widget shown')
-        || (Boolean(tabularDetails) && (
-            /^\d+\s+rows?$/i.test(tool.result?.trim() ?? '')
-            || (tool.result?.includes('[RESULT_CANDIDATE]') ?? false)
-        ));
+
+    const expandedData = useMemo(() => {
+        if (!open) return null;
+        const argsText = typeof tool.args === 'string' ? tool.args : JSON.stringify(tool.args, null, 2);
+        const detailsText = tool.details ? JSON.stringify(tool.details, null, 2) : '';
+        const widgetText = tool.widget ? JSON.stringify(tool.widget, null, 2) : '';
+        const tabularDetails = extractTabularDetails(tool.details);
+        const suppressResult = (Boolean(tool.widget) && tool.result?.trim() === 'widget shown')
+            || (Boolean(tabularDetails) && (
+                /^\d+\s+rows?$/i.test(tool.result?.trim() ?? '')
+                || (tool.result?.includes('[RESULT_CANDIDATE]') ?? false)
+            ));
+        return { argsText, detailsText, widgetText, tabularDetails, suppressResult };
+    }, [open, tool.args, tool.details, tool.widget, tool.result]);
 
     return (
         // The thread line runs down the left; it starts at the first node and stops at the last.
@@ -307,55 +323,57 @@ const ThreadItem: React.FC<ThreadItemProps> = ({ tool, index, open, onToggle, co
             <span
                 className={cn(
                     'absolute top-[15px] left-0.5 size-[9px] rounded-full bg-body shadow-[0_0_0_3px_var(--frame-surface)]',
-                    tone === 'running' && 'animate-node-pulse border-[1.5px] border-brand bg-white motion-reduce:animate-none',
+                    tone === 'running' && 'animate-node-pulse border-[1.5px] border-brand bg-background motion-reduce:animate-none',
                     tone === 'error' && 'bg-destructive',
                 )}
                 aria-hidden="true"
             />
-            <button
+            <Button
                 type="button"
-                className="group/head flex w-full cursor-pointer items-center gap-2 border-0 bg-transparent py-[9px] pr-1 pl-0 text-left font-[family-name:var(--font-code)] text-[0.78rem] text-foreground select-none focus-visible:rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+                variant="unstyled"
+                size="none"
+                className="group/head flex w-full cursor-pointer items-center gap-2 border-0 bg-transparent py-[9px] pr-1 pl-0 text-left font-[family-name:var(--font-code)] text-ui-sm text-foreground select-none focus-visible:rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
                 aria-expanded={open}
                 aria-controls={contentId}
-                onClick={onToggle}
+                onClick={() => onToggle(tool.toolCallId, !open)}
             >
-                <span className="flex-none text-[0.7rem] text-[var(--thread-muted)] tabular-nums">{String(index + 1).padStart(2, '0')}</span>
+                <span className="flex-none text-2xs text-[var(--thread-muted)] tabular-nums">{String(index + 1).padStart(2, '0')}</span>
                 <span className="inline-flex flex-none text-muted-foreground" aria-hidden="true">{getToolIcon(tool.name)}</span>
                 <span className="min-w-0 flex-auto truncate font-medium transition-colors pointer-fine:group-hover/head:text-brand" title={summary ? `${tool.name} · ${summary}` : tool.name}>
                     {tool.name}
-                    {summary && <span className="ml-1.5 font-sans text-[0.72rem] font-normal text-muted-foreground">· {summary}</span>}
+                    {summary && <span className="ml-1.5 font-sans text-caption font-normal text-muted-foreground">· {summary}</span>}
                 </span>
-                <span className={cn('flex-none text-[0.68rem]', tone === 'running' ? 'text-brand' : tone === 'error' ? 'text-destructive' : 'text-[var(--thread-muted)]')}>{statusLabel}</span>
+                <span className={cn('flex-none text-2xs', tone === 'running' ? 'text-brand' : tone === 'error' ? 'text-destructive' : 'text-[var(--thread-muted)]')}>{statusLabel}</span>
                 <span className="inline-flex flex-none text-[var(--thread-muted)] pointer-fine:group-hover/head:text-body" aria-hidden="true">
                     {open ? <ChevronUp className="size-3.5" /> : <ChevronDown className="size-3.5" />}
                 </span>
-            </button>
+            </Button>
 
-            {open && (
+            {open && expandedData && (
                 <div id={contentId} className="flex flex-col gap-3 pt-0.5 pb-4">
                     {tool.args && (
-                        <ThreadSection label={t('tools.args')} copyText={argsText} copyKey={`args-${tool.toolCallId}`} copiedKey={copiedKey} onCopy={onCopy}>
+                        <ThreadSection label={t('tools.args')} copyText={expandedData.argsText} copyKey={`args-${tool.toolCallId}`} copiedKey={copiedKey} onCopy={onCopy}>
                             <ArgsRenderer args={tool.args} />
                         </ThreadSection>
                     )}
 
                     {tool.widget && (
-                        <ThreadSection label="Widget Spec" copyText={JSON.stringify(tool.widget, null, 2)} copyKey={`widget-${tool.toolCallId}`} copiedKey={copiedKey} onCopy={onCopy} scroll>
+                        <ThreadSection label="Widget Spec" copyText={expandedData.widgetText} copyKey={`widget-${tool.toolCallId}`} copiedKey={copiedKey} onCopy={onCopy} scroll>
                             <JsonHighlight data={tool.widget} />
                         </ThreadSection>
                     )}
 
                     {tool.details && !tool.widget && (
-                        <ThreadSection label={t('tools.details')} copyText={detailsText} copyKey={`details-${tool.toolCallId}`} copiedKey={copiedKey} onCopy={onCopy} scroll>
-                            {tabularDetails ? (
-                                <TabularDetailsPreview columns={tabularDetails.columns} rows={tabularDetails.rows} />
+                        <ThreadSection label={t('tools.details')} copyText={expandedData.detailsText} copyKey={`details-${tool.toolCallId}`} copiedKey={copiedKey} onCopy={onCopy} scroll>
+                            {expandedData.tabularDetails ? (
+                                <TabularDetailsPreview columns={expandedData.tabularDetails.columns} rows={expandedData.tabularDetails.rows} />
                             ) : (
                                 <JsonHighlight data={tool.details} />
                             )}
                         </ThreadSection>
                     )}
 
-                    {!suppressResult && (
+                    {!expandedData.suppressResult && (
                         <ThreadSection label={t('tools.result')} copyText={tool.result || undefined} copyKey={`result-${tool.toolCallId}`} copiedKey={copiedKey} onCopy={onCopy} scroll>
                             <ResultRenderer result={tool.result} />
                         </ThreadSection>
@@ -364,7 +382,8 @@ const ThreadItem: React.FC<ThreadItemProps> = ({ tool, index, open, onToggle, co
             )}
         </li>
     );
-};
+});
+ThreadItem.displayName = 'ThreadItem';
 
 interface TurnBucket {
     turnKey: string;
@@ -396,6 +415,7 @@ const BasisAuditView: React.FC<{
 }> = ({ tools, turns, activeTurnKey, onSelectTurn, onSwitchToTrace }) => {
     const { t, language } = useLanguage();
     const isEn = language === 'en';
+    const [showTechnicalDetails, setShowTechnicalDetails] = useState(false);
     const audit = useMemo(() => extractBasisAudit(tools, isEn), [tools, isEn]);
 
     const turnSelector = turns.length > 1 && (
@@ -403,20 +423,22 @@ const BasisAuditView: React.FC<{
             {turns.map((turn, idx) => {
                 const selected = turn.turnKey === activeTurnKey;
                 return (
-                    <button
+                    <Button
                         key={turn.turnKey}
                         type="button"
+                        variant="unstyled"
+                        size="none"
                         aria-pressed={selected}
                         onClick={() => onSelectTurn(turn.turnKey)}
                         className={cn(
-                            'cursor-pointer rounded-full border px-2.5 py-0.5 font-mono text-[11px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand',
+                            'cursor-pointer rounded-full border px-2.5 py-0.5 font-mono text-2xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand',
                             selected
                                 ? 'border-brand/40 bg-brand-soft text-brand'
                                 : 'border-border bg-paper text-muted-foreground hover:border-border-strong hover:text-foreground',
                         )}
                     >
                         {t('tools.turnLabel').replace('{n}', String(idx + 1))}
-                    </button>
+                    </Button>
                 );
             })}
         </div>
@@ -426,15 +448,17 @@ const BasisAuditView: React.FC<{
         return (
             <div className="flex flex-col gap-3">
                 {turnSelector}
-                <div className="flex flex-col items-center gap-2 rounded-xl border border-border bg-paper/70 px-4 py-6 text-center text-[12.5px] text-muted-foreground">
-                    <div>{isEn ? 'No SQL or Answer Spec captured for this turn yet.' : '本轮对话未产生数据库查询或结构化口径记录。'}</div>
-                    <button
+                <div className="flex flex-col items-center gap-2 rounded-xl border border-border bg-paper/70 px-4 py-6 text-center text-ui-sm text-muted-foreground">
+                    <div>{t('audit.panel.empty')}</div>
+                    <Button
                         type="button"
+                        variant="outline"
+                        size="sm"
                         onClick={onSwitchToTrace}
-                        className="cursor-pointer rounded-md border border-border bg-white px-3 py-1.5 text-[12px] font-medium text-foreground hover:bg-hover"
+                        className="bg-background text-xs font-medium text-foreground hover:bg-hover"
                     >
-                        {isEn ? 'Inspect Tool Trace' : '查看调用链路详情'}
-                    </button>
+                        {t('audit.panel.inspectTrace')}
+                    </Button>
                 </div>
             </div>
         );
@@ -444,19 +468,36 @@ const BasisAuditView: React.FC<{
         <div className="flex flex-col gap-3">
             {turnSelector}
 
-            {(audit.publicationReceipt || audit.fanoutFinding) && <BasisDisclosureCard audit={audit} isEn={isEn} />}
+            {(audit.publicationReceipt || audit.fanoutFinding) && <BasisDisclosureCard audit={audit} />}
 
             {audit.specItems.length > 0 && (
                 <section className="flex flex-col gap-2">
-                    <div className="flex items-center justify-between">
-                        <span className="font-mono text-[11px] font-semibold tracking-[0.06em] text-muted-foreground uppercase">
-                            {isEn ? 'Answer Spec Tree' : 'Answer Spec 口径树'}
-                        </span>
-                        <span className="font-mono text-[11px] text-faint">
-                            {isEn ? `${audit.specItems.length} clauses` : `${audit.specItems.length} 项口径`}
-                        </span>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                            <span className="text-xs font-semibold tracking-[0.01em] text-muted-foreground">
+                                {t('audit.panel.specTree')}
+                            </span>
+                            <span className="text-2xs text-faint">
+                                {t('audit.panel.clauses').replace('{count}', String(audit.specItems.length))}
+                            </span>
+                        </div>
+                        <div className="inline-flex items-center gap-1.5">
+                            <Switch
+                                id="tool-panel-tech-details"
+                                size="sm"
+                                checked={showTechnicalDetails}
+                                aria-label={t('audit.panel.technicalDetails')}
+                                onCheckedChange={setShowTechnicalDetails}
+                            />
+                            <label
+                                htmlFor="tool-panel-tech-details"
+                                className="cursor-pointer text-2xs font-medium text-muted-foreground select-none"
+                            >
+                                {t('audit.panel.technicalDetails')}
+                            </label>
+                        </div>
                     </div>
-                    <div className="overflow-hidden rounded-xl border border-border bg-white">
+                    <div className="overflow-hidden rounded-xl border border-border bg-background">
                         {audit.specItems.map((item, index) => (
                             <div
                                 key={item.path}
@@ -466,13 +507,15 @@ const BasisAuditView: React.FC<{
                                 )}
                             >
                                 <div className="flex items-center justify-between gap-2">
-                                    <div className="flex min-w-0 items-baseline gap-2">
-                                        <span className="shrink-0 font-mono text-[11px] font-semibold text-brand">{item.path}</span>
-                                        <span className="truncate text-[12px] font-medium text-muted-foreground">{item.label}</span>
+                                    <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                                        <span className="truncate text-ui-sm font-semibold text-foreground">{item.label}</span>
+                                        {showTechnicalDetails && (
+                                            <span className="shrink-0 font-mono text-2xs font-semibold text-brand">{item.path}</span>
+                                        )}
                                     </div>
                                     <span
                                         className={cn(
-                                            'inline-flex shrink-0 items-center gap-1 rounded border px-1.5 py-0.5 font-mono text-[10.5px] font-medium whitespace-nowrap',
+                                            'inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-2xs font-medium whitespace-nowrap',
                                             item.status === 'verified'
                                                 ? 'border-success-border bg-success-soft text-success'
                                                 : 'border-warning-border bg-warning-soft text-warning',
@@ -486,17 +529,17 @@ const BasisAuditView: React.FC<{
                                         {item.badge}
                                     </span>
                                 </div>
-                                <div className="font-mono text-[12px] leading-[1.55] break-words whitespace-pre-wrap text-foreground">
+                                <div className="font-mono text-xs leading-[1.55] break-words whitespace-pre-wrap text-foreground">
                                     {item.value}
                                 </div>
                                 {item.notes?.map((note, noteIndex) => (
-                                    <div key={noteIndex} className="flex items-start gap-1.5 text-[11.5px] leading-[1.45] text-warning">
+                                    <div key={noteIndex} className="flex items-start gap-1.5 text-caption leading-[1.45] text-warning">
                                         <AlertTriangle className="mt-0.5 size-3 shrink-0" aria-hidden="true" />
                                         <span className="min-w-0 break-words">{note}</span>
                                     </div>
                                 ))}
                                 {item.citation && (
-                                    <div className="flex items-start gap-1.5 rounded-md bg-paper px-2 py-1 text-[11px] leading-[1.45] text-body">
+                                    <div className="flex items-start gap-1.5 rounded-md bg-paper px-2 py-1 text-2xs leading-[1.45] text-body">
                                         <BookOpen className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
                                         <span className="min-w-0 break-words">{item.citation}</span>
                                     </div>
@@ -509,13 +552,13 @@ const BasisAuditView: React.FC<{
 
             {audit.knowledgeEvidence.length > 0 && audit.specItems.length === 0 && (
                 <section className="flex flex-col gap-2">
-                    <span className="font-mono text-[11px] font-semibold tracking-[0.06em] text-muted-foreground uppercase">
-                        {isEn ? 'Knowledge Evidence' : '参考文档依据'}
+                    <span className="font-mono text-2xs font-semibold tracking-[0.06em] text-muted-foreground uppercase">
+                        {t('audit.panel.knowledgeEvidence')}
                     </span>
                     <div className="flex flex-col gap-2">
                         {audit.knowledgeEvidence.map((item, idx) => (
-                            <div key={idx} className="rounded-xl border border-border bg-paper px-3.5 py-2.5 text-[12px]">
-                                <div className="font-mono text-[11px] font-semibold text-muted-foreground">{item.source}</div>
+                            <div key={idx} className="rounded-xl border border-border bg-paper px-3.5 py-2.5 text-xs">
+                                <div className="font-mono text-2xs font-semibold text-muted-foreground">{item.source}</div>
                                 <div className="mt-1 text-body">{item.excerpt}</div>
                             </div>
                         ))}
@@ -526,24 +569,24 @@ const BasisAuditView: React.FC<{
             {audit.sqlText && (
                 <section className="flex flex-col gap-2">
                     <div className="flex items-center justify-between">
-                        <span className="font-mono text-[11px] font-semibold tracking-[0.06em] text-muted-foreground uppercase">
-                            {isEn ? 'Executed SQL' : '执行 SQL 语句'}
+                        <span className="font-mono text-2xs font-semibold tracking-[0.06em] text-muted-foreground uppercase">
+                            {t('audit.panel.executedSql')}
                         </span>
                         {audit.rowCountText && (
-                            <span className="font-mono text-[11px] text-muted-foreground">{audit.rowCountText}</span>
+                            <span className="font-mono text-2xs text-muted-foreground">{audit.rowCountText}</span>
                         )}
                     </div>
                     <CodeBlock size="sm" className="border-border bg-paper">
-                        <CodeBlockHeader className="border-b border-border bg-white/70 pb-2">
+                        <CodeBlockHeader className="border-b border-border bg-background/70 pb-2">
                             <Database className="size-3.5 text-muted-foreground" aria-hidden="true" />
-                            <CodeBlockTitle className="font-mono text-[11px] font-semibold tracking-[0.06em] text-muted-foreground uppercase">
+                            <CodeBlockTitle className="font-mono text-2xs font-semibold tracking-[0.06em] text-muted-foreground uppercase">
                                 SQL
                             </CodeBlockTitle>
                             <CodeBlockActions className="opacity-100">
                                 <CodeBlockCopyButton value={audit.sqlText} />
                             </CodeBlockActions>
                         </CodeBlockHeader>
-                        <CodeBlockContent lineNumbers wrap className="text-[11.5px] leading-[1.6]">
+                        <CodeBlockContent lineNumbers wrap className="text-caption leading-[1.6]">
                             {audit.sqlText}
                         </CodeBlockContent>
                     </CodeBlock>
@@ -552,10 +595,10 @@ const BasisAuditView: React.FC<{
 
             {audit.tabularDetails && (
                 <section className="flex flex-col gap-2">
-                    <span className="font-mono text-[11px] font-semibold tracking-[0.06em] text-muted-foreground uppercase">
-                        {isEn ? 'Query Output Snapshot' : '查询结果快照'}
+                    <span className="font-mono text-2xs font-semibold tracking-[0.06em] text-muted-foreground uppercase">
+                        {t('audit.panel.outputSnapshot')}
                     </span>
-                    <div className="overflow-hidden rounded-xl border border-border bg-white">
+                    <div className="overflow-hidden rounded-xl border border-border bg-background">
                         <TabularDetailsPreview columns={audit.tabularDetails.columns} rows={audit.tabularDetails.rows} />
                     </div>
                 </section>
@@ -565,7 +608,8 @@ const BasisAuditView: React.FC<{
 };
 
 /** What to watch for in this turn: notes for clauses not in the tree, and how many are marked in it. */
-const BasisDisclosureCard: React.FC<{ audit: BasisAuditData; isEn: boolean }> = ({ audit, isEn }) => {
+const BasisDisclosureCard: React.FC<{ audit: BasisAuditData }> = ({ audit }) => {
+    const { t } = useLanguage();
     const flagged = Boolean(audit.publicationReceipt?.disclosed || audit.fanoutFinding);
     const generalLines = [...audit.generalNotes, ...(audit.fanoutFinding ? [audit.fanoutFinding] : [])];
     const notedRows = audit.specItems.filter((item) => (item.notes?.length ?? 0) > 0 || item.status === 'assumed').length;
@@ -573,21 +617,21 @@ const BasisDisclosureCard: React.FC<{ audit: BasisAuditData; isEn: boolean }> = 
         <div
             data-testid="basis-disclosure-card"
             className={cn(
-                'flex flex-col gap-1.5 rounded-xl border px-3 py-2.5 text-[12px]',
+                'flex flex-col gap-1.5 rounded-xl border px-3 py-2.5 text-xs',
                 flagged
                     ? 'border-warning-border bg-warning-soft/55 text-foreground'
                     : 'border-success-border bg-success-soft/50 text-foreground',
             )}
         >
-            <span className="inline-flex items-center gap-1.5 text-[12px] font-semibold">
+            <span className="inline-flex items-center gap-1.5 text-xs font-semibold">
                 {flagged ? (
                     <AlertTriangle className="size-3.5 text-warning" aria-hidden="true" />
                 ) : (
                     <ShieldCheck className="size-3.5 text-success" aria-hidden="true" />
                 )}
                 {flagged
-                    ? (isEn ? 'Points to check' : '需要留意')
-                    : (isEn ? 'All clauses verified' : '口径均已核实')}
+                    ? t('audit.panel.pointsToCheck')
+                    : t('audit.panel.allVerified')}
             </span>
             {generalLines.length > 0 && (
                 <ul className="m-0 flex list-disc flex-col gap-0.5 pl-4 leading-[1.5] text-body">
@@ -596,9 +640,7 @@ const BasisDisclosureCard: React.FC<{ audit: BasisAuditData; isEn: boolean }> = 
             )}
             {flagged && notedRows > 0 && (
                 <div className="leading-[1.5] text-muted-foreground">
-                    {isEn
-                        ? `${notedRows} clause${notedRows === 1 ? '' : 's'} below ${notedRows === 1 ? 'is' : 'are'} marked where they apply.`
-                        : `下方口径树中有 ${notedRows} 项已就地标注。`}
+                    {t(notedRows === 1 ? 'audit.panel.notedRowOne' : 'audit.panel.notedRowOther').replace('{count}', String(notedRows))}
                 </div>
             )}
         </div>
@@ -606,8 +648,7 @@ const BasisDisclosureCard: React.FC<{ audit: BasisAuditData; isEn: boolean }> = 
 };
 
 const ToolPanel: React.FC<ToolPanelProps> = ({ tools = [], focusTarget, onClose }) => {
-    const { t, language } = useLanguage();
-    const isEn = language === 'en';
+    const { t } = useLanguage();
     const { copiedKey, copy } = useCopy();
     const contentRef = useRef<HTMLDivElement>(null);
     const [activeTab, setActiveTab] = useState<'basis' | 'trace'>('basis');
@@ -681,6 +722,9 @@ const ToolPanel: React.FC<ToolPanelProps> = ({ tools = [], focusTarget, onClose 
         setPinnedToolCallId(null);
         setSelectedTurnKey(turnKey);
     }, []);
+    const handleToggleTool = useCallback((toolCallId: string, nextOpen: boolean) => {
+        setOpenOverrides((prev) => ({ ...prev, [toolCallId]: nextOpen }));
+    }, []);
 
     // In trace mode follow newest step when no specific tool is pinned; in basis mode keep the top Answer Spec summary in view.
     useEffect(() => {
@@ -695,73 +739,79 @@ const ToolPanel: React.FC<ToolPanelProps> = ({ tools = [], focusTarget, onClose 
         <aside
             className={cn(
                 'relative m-0 flex max-w-none min-w-[300px] flex-auto flex-col overflow-hidden border-0 border-l border-border bg-[var(--frame-surface)]',
-                'max-[1100px]:absolute max-[1100px]:inset-y-0 max-[1100px]:right-0 max-[1100px]:z-20 max-[1100px]:w-[min(var(--tool-panel-width),calc(100%-12px))] max-[1100px]:min-w-0 max-[1100px]:shadow-[-18px_0_34px_-28px_rgba(28,25,23,0.64)] max-[720px]:w-full',
+                'max-[1100px]:absolute max-[1100px]:inset-y-0 max-[1100px]:right-0 max-[1100px]:z-20 max-[1100px]:w-[min(var(--tool-panel-width),calc(100%-12px))] max-[1100px]:min-w-0 max-[1100px]:shadow-drawer-right max-[720px]:w-full',
             )}
         >
             <div className="box-border flex h-14 min-h-14 items-center justify-between border-b border-border bg-[var(--frame-surface)] pr-3.5 pl-[22px]">
                 <div className="flex items-center gap-2.5">
-                    <span className="text-[0.94rem] font-bold tracking-[-0.01em] text-foreground">{t('tools.details')}</span>
-                    <span className="inline-flex h-6 min-w-6 items-center justify-center rounded-full bg-[rgba(120,53,15,0.08)] px-2 font-[family-name:var(--font-code)] text-[0.76rem] font-medium text-muted-foreground">{tools.length}</span>
+                    <span className="text-ui-md font-bold tracking-[-0.01em] text-foreground">{t('tools.details')}</span>
+                    <span className="inline-flex h-6 min-w-6 items-center justify-center rounded-full bg-warm-tint px-2 font-[family-name:var(--font-code)] text-xs font-medium text-muted-foreground">{tools.length}</span>
                 </div>
-                <button type="button" className={cn(ICON_ACTION, 'size-8 min-h-8 min-w-8 p-0 text-muted-foreground hover:text-foreground')} onClick={onClose} aria-label={t('common.close')} title={t('common.close')}>
+                <Button type="button" variant="unstyled" size="none" className={cn(ICON_ACTION, 'size-8 min-h-8 min-w-8 p-0 text-muted-foreground hover:text-foreground')} onClick={onClose} aria-label={t('common.close')} title={t('common.close')}>
                     <X className="size-4" aria-hidden="true" />
-                </button>
+                </Button>
             </div>
 
-            {tools.length > 0 && (
-                <div className="border-b border-border bg-[var(--frame-surface)] px-[22px]">
-                    <Tabs value={activeTab} onValueChange={(next) => selectTab(next === 'trace' ? 'trace' : 'basis')} className="gap-0">
+            {tools.length === 0 ? (
+                <div ref={contentRef} className="scrollable-area flex-1 pt-4 pr-4 pb-7 pl-[22px]">
+                    <div className="flex flex-col gap-1.5 px-3 py-6 text-center text-xs leading-[1.45] text-body">
+                        <strong className="text-sm text-foreground">{t('tools.noCalls')}</strong>
+                        <span>{t('tools.noCallsHint')}</span>
+                    </div>
+                </div>
+            ) : (
+                <Tabs
+                    value={activeTab}
+                    onValueChange={(next) => selectTab(next === 'trace' ? 'trace' : 'basis')}
+                    className="flex min-h-0 flex-1 flex-col gap-0"
+                >
+                    <div className="shrink-0 border-b border-border bg-[var(--frame-surface)] px-[22px]">
                         <TabsList variant="line" className="h-auto w-full justify-start gap-6 rounded-none p-0">
                             <TabsTrigger
                                 value="basis"
-                                className="h-auto flex-none rounded-none border-0 px-0 py-2.5 text-[12.5px] font-medium text-muted-foreground hover:text-foreground data-active:font-semibold data-active:text-foreground group-data-horizontal/tabs:after:bottom-0 group-data-horizontal/tabs:after:h-0.5"
+                                className="h-auto flex-none rounded-none border-0 px-0 py-2.5 text-ui-sm font-medium text-muted-foreground hover:text-foreground data-active:font-semibold data-active:text-foreground group-data-horizontal/tabs:after:bottom-0 group-data-horizontal/tabs:after:h-0.5"
                             >
-                                {isEn ? 'Basis & Audit' : '口径与依据'}
+                                {t('audit.panel.tabBasis')}
                             </TabsTrigger>
                             <TabsTrigger
                                 value="trace"
-                                className="h-auto flex-none rounded-none border-0 px-0 py-2.5 text-[12.5px] font-medium text-muted-foreground hover:text-foreground data-active:font-semibold data-active:text-foreground group-data-horizontal/tabs:after:bottom-0 group-data-horizontal/tabs:after:h-0.5"
+                                className="h-auto flex-none rounded-none border-0 px-0 py-2.5 text-ui-sm font-medium text-muted-foreground hover:text-foreground data-active:font-semibold data-active:text-foreground group-data-horizontal/tabs:after:bottom-0 group-data-horizontal/tabs:after:h-0.5"
                             >
-                                {isEn ? `Tool Trace (${tools.length})` : `调用链路 (${tools.length})`}
+                                {t('audit.panel.tabTrace').replace('{count}', String(tools.length))}
                             </TabsTrigger>
                         </TabsList>
-                    </Tabs>
-                </div>
-            )}
-
-            <div ref={contentRef} className="scrollable-area flex-1 pt-4 pr-4 pb-7 pl-[22px]">
-                {tools.length === 0 ? (
-                    <div className="flex flex-col gap-1.5 px-3 py-6 text-center text-[length:var(--font-size-caption)] leading-[1.45] text-body">
-                        <strong className="text-[length:var(--font-size-body-sm)] text-foreground">{t('tools.noCalls')}</strong>
-                        <span>{t('tools.noCallsHint')}</span>
                     </div>
-                ) : activeTab === 'basis' ? (
-                    <BasisAuditView
-                        tools={activeTurnTools}
-                        turns={turns}
-                        activeTurnKey={activeTurnKey}
-                        onSelectTurn={selectTurn}
-                        onSwitchToTrace={() => selectTab('trace')}
-                    />
-                ) : (
-                    <ol className="m-0 list-none p-0 font-[family-name:var(--font-code)]">
-                        {tools.map((tool, index) => {
-                            const open = openOverrides[tool.toolCallId] ?? (tool.toolCallId === defaultOpenToolId || tool.status === 'error');
-                            return (
-                                <ThreadItem
-                                    key={tool.toolCallId}
-                                    tool={tool}
-                                    index={index}
-                                    open={open}
-                                    onToggle={() => setOpenOverrides((prev) => ({ ...prev, [tool.toolCallId]: !open }))}
-                                    copiedKey={copiedKey}
-                                    onCopy={copy}
-                                />
-                            );
-                        })}
-                    </ol>
-                )}
-            </div>
+                    <div ref={contentRef} className="scrollable-area flex-1 pt-4 pr-4 pb-7 pl-[22px]">
+                        <TabsContent value="basis">
+                            <BasisAuditView
+                                tools={activeTurnTools}
+                                turns={turns}
+                                activeTurnKey={activeTurnKey}
+                                onSelectTurn={selectTurn}
+                                onSwitchToTrace={() => selectTab('trace')}
+                            />
+                        </TabsContent>
+                        <TabsContent value="trace">
+                            <ol className="m-0 list-none p-0 font-[family-name:var(--font-code)]">
+                                {tools.map((tool, index) => {
+                                    const open = openOverrides[tool.toolCallId] ?? (tool.toolCallId === defaultOpenToolId || tool.status === 'error');
+                                    return (
+                                        <ThreadItem
+                                            key={tool.toolCallId}
+                                            tool={tool}
+                                            index={index}
+                                            open={open}
+                                            onToggle={handleToggleTool}
+                                            copiedKey={copiedKey}
+                                            onCopy={copy}
+                                        />
+                                    );
+                                })}
+                            </ol>
+                        </TabsContent>
+                    </div>
+                </Tabs>
+            )}
         </aside>
     );
 };

@@ -41,8 +41,10 @@ const OUTPUT_FINGERPRINTS: Readonly<Record<string, string>> = {
   //     by the plot width; waterfall steps take the good and bad colours.
   // Theme 5: a blue-led palette and retuned chrome; compact lines, bars and tooltips restyled for tiles.
   "13.5": "d3fc5358",
+  // 14: enable ECharts ARIA descriptions (`aria: { enabled: true }`) by default on every compiled option.
+  "14.5": "15c8a680",
   // Theme 6: warm-stone chrome and --chart-1..5 aligned palette matching DESIGN.md and theme.css.
-  "13.6": "dad02438",
+  "14.6": "6960aebc",
 };
 
 const data = { kind: "publication", receiptId: "publication_1" } as const;

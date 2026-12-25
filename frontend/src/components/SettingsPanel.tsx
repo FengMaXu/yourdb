@@ -1,10 +1,16 @@
 import React, { useEffect, useState } from 'react';
 import { UI } from './workspace-ui';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { NativeSelect } from '@/components/ui/select';
+import { Switch } from '@/components/ui/switch';
 import { cn } from '@/lib/utils';
 import ChannelsSettings from './ChannelsSettings';
+import PluginsPanel from './PluginsPanel';
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import {
     Bot, Settings as SettingsIcon,
-    User, Link, Eye, ExternalLink, Loader2, Terminal, Database
+    User, Link, Eye, ExternalLink, Terminal, Database
 } from 'lucide-react';
 import { Cloud, KeyRound, Usb } from 'lucide-react';
 import {
@@ -14,70 +20,44 @@ import {
     type PythonRuntimeUpdate,
 } from '../api/client';
 import { getConfigViaRuntime, saveConfigViaRuntime, testDbViaRuntime, testLlmViaRuntime, testPythonRuntimeViaRuntime } from '../api/runtime-client';
-import { useLanguage } from '../context/LanguageContext';
+import { formatTemplate, useLanguage } from '../context/LanguageContext';
+import {
+    DB_DRIVER_DEFAULTS,
+    DB_DRIVERS,
+    PROVIDER_IDS,
+    providerLabel,
+    PROVIDER_REGISTRY,
+    detectActiveProvider,
+    type ServerDatabaseDriver,
+} from './provider-registry';
 
-/** Server databases; SQLite is a file and has no host, port or user. */
-type ServerDatabaseDriver = Exclude<DatabaseDriver, 'sqlite'>;
+export type SettingsSection = 'model' | 'database' | 'channels' | 'advanced';
 
-const DB_DRIVER_DEFAULTS: Record<ServerDatabaseDriver, { port: number; user: string }> = {
-    mysql: { port: 3306, user: 'root' },
-    postgres: { port: 5432, user: 'postgres' },
-};
+type AdvancedTab = 'mcp' | 'environment' | 'skills';
 
-const DB_DRIVERS: readonly DatabaseDriver[] = ['mysql', 'postgres', 'sqlite'];
-
-export type SettingsSection = 'model' | 'database' | 'environment' | 'channels';
-
-const SECTION_MENU: Record<SettingsSection, string> = {
-    model: '模型',
-    database: '数据库',
-    environment: '环境',
-    channels: '消息渠道',
-};
+const MODEL_OVERVIEW_TAB = 'overview';
 
 interface SettingsPanelProps {
     section: SettingsSection;
+    /** Opens Settings → Database when a host-managed MCP server needs database setup. */
+    onOpenDatabaseSettings?: () => void;
 }
 
 /** Settings shown in the main pane; the sidebar picks the section. */
 /** A settings sub-page (database, environment): no card around it, one centred column. */
 const SUB_PAGE = 'mx-auto w-full max-w-[640px] pt-2';
 
-const SettingsPanel: React.FC<SettingsPanelProps> = ({ section }) => {
+const SettingsPanel: React.FC<SettingsPanelProps> = ({ section, onOpenDatabaseSettings }) => {
     const { t } = useLanguage();
-    const activeMenu = SECTION_MENU[section];
+    const activeMenu = section;
 
-    const [modelProvider, setModelProvider] = useState('模型设置');
+    const [modelProvider, setModelProvider] = useState(MODEL_OVERVIEW_TAB);
+    const [advancedTab, setAdvancedTab] = useState<AdvancedTab>('mcp');
     const [showPassword, setShowPassword] = useState(false);
-
-    const PROVIDER_REGISTRY: Record<string, { label: string; letter: string; baseUrl: string; models: string[]; apiKeyUrl: string }> = {
-        'DeepSeek':    { letter: 'D', label: 'DeepSeek',               baseUrl: 'https://api.deepseek.com',                   models: ['deepseek-chat', 'deepseek-reasoner'],                                                              apiKeyUrl: 'https://platform.deepseek.com/api_keys' },
-        'OpenAI':      { letter: 'O', label: 'OpenAI',                 baseUrl: 'https://api.openai.com/v1',                  models: ['gpt-4o', 'gpt-4o-mini', 'gpt-4-turbo', 'o1', 'o1-mini', 'o3-mini'],                               apiKeyUrl: 'https://platform.openai.com/api-keys' },
-        'Anthropic':   { letter: 'A', label: 'Anthropic',              baseUrl: 'https://api.anthropic.com/v1',               models: ['claude-sonnet-4-20250514', 'claude-3-5-haiku-20241022', 'claude-3-opus-20240229'],                   apiKeyUrl: 'https://console.anthropic.com/settings/keys' },
-        'Google':      { letter: 'G', label: 'Google',                 baseUrl: 'https://generativelanguage.googleapis.com/v1beta', models: ['gemini-2.5-flash', 'gemini-2.5-pro', 'gemini-2.0-flash'],                                     apiKeyUrl: 'https://aistudio.google.com/apikey' },
-        'Qwen':        { letter: 'Q', label: 'Qwen (阿里巴巴)',        baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1', models: ['qwen-max', 'qwen-plus', 'qwen-turbo', 'qwen-long'],                                         apiKeyUrl: 'https://bailian.console.aliyun.com/' },
-        'Z-AI':        { letter: 'Z', label: 'Z-AI / GLM (智谱AI)',    baseUrl: 'https://open.bigmodel.cn/api/paas/v4',       models: ['glm-4-plus', 'glm-4-flash', 'glm-4-long', 'glm-4'],                                               apiKeyUrl: 'https://open.bigmodel.cn/usercenter/apikeys' },
-        'Moonshot AI': { letter: 'M', label: 'Moonshot AI',            baseUrl: 'https://api.moonshot.cn/v1',                 models: ['moonshot-v1-128k', 'moonshot-v1-32k', 'moonshot-v1-8k'],                                           apiKeyUrl: 'https://platform.moonshot.cn/console/api-keys' },
-        'MiniMax':     { letter: 'M', label: 'MiniMax',                baseUrl: 'https://api.minimax.chat/v1',                models: ['MiniMax-M1', 'abab6.5s-chat', 'abab5.5-chat'],                                                     apiKeyUrl: 'https://platform.minimaxi.com/user-center/basic-information/interface-key' },
-        'xAI':         { letter: 'X', label: 'xAI',                    baseUrl: 'https://api.x.ai/v1',                       models: ['grok-3', 'grok-3-mini', 'grok-2'],                                                                 apiKeyUrl: 'https://console.x.ai/' },
-        'SiliconFlow': { letter: 'S', label: 'SiliconFlow (硅基流动)',  baseUrl: 'https://api.siliconflow.cn/v1',              models: ['Qwen/Qwen3-235B-A22B', 'deepseek-ai/DeepSeek-V3', 'deepseek-ai/DeepSeek-R1'],                      apiKeyUrl: 'https://cloud.siliconflow.cn/account/ak' },
-    };
-    const providerIds = Object.keys(PROVIDER_REGISTRY);
-
-    const detectActiveProvider = (baseUrl: string | undefined, provider?: string): string | null => {
-        if (provider === 'anthropic') return 'Anthropic';
-        if (baseUrl) {
-            for (const [id, reg] of Object.entries(PROVIDER_REGISTRY)) {
-                if (baseUrl.startsWith(reg.baseUrl) || reg.baseUrl.startsWith(baseUrl)) return id;
-            }
-        }
-        if (provider === 'openai') return 'OpenAI';
-        return null;
-    };
 
     const [saveFeedback, setSaveFeedback] = useState<string | null>(null);
 
-    const providers = providerIds.map(id => ({ id, ...PROVIDER_REGISTRY[id] }));
+    const providers = PROVIDER_IDS.map(id => ({ id, ...PROVIDER_REGISTRY[id], label: providerLabel(id, t) }));
 
     type ProviderConfig = {
         apiKey: string;
@@ -471,44 +451,48 @@ const SettingsPanel: React.FC<SettingsPanelProps> = ({ section }) => {
 
     return (
         <section className="flex min-w-0 flex-auto flex-col" aria-labelledby="settings-page-title">
-            <header className="flex h-14 flex-none items-center border-b border-border px-8 max-[720px]:pr-4 max-[720px]:pl-12 [&_h1]:m-0 [&_h1]:text-[1rem] [&_h1]:font-semibold [&_h1]:text-foreground">
+            <header className="flex h-14 flex-none items-center border-b border-border px-8 max-[720px]:pr-4 max-[720px]:pl-12 [&_h1]:m-0 [&_h1]:text-base [&_h1]:font-semibold [&_h1]:text-foreground">
                 <h1 id="settings-page-title">{t(`settings.${section}`)}</h1>
             </header>
 
-            <div className={cn('scrollable-area flex min-h-0 flex-auto flex-col overflow-y-auto', activeMenu === '模型' ? 'overflow-hidden p-0' : 'p-8 max-[720px]:p-4 [&>*]:w-full')}>
-                {/* 模型 (Model) */}
-                {activeMenu === '模型' && (
+            <div className={cn('scrollable-area flex min-h-0 flex-auto flex-col overflow-y-auto', activeMenu === 'model' ? 'overflow-hidden p-0' : 'p-8 max-[720px]:p-4 [&>*]:w-full')}>
+                {/* Model */}
+                {activeMenu === 'model' && (
                     <div className="flex min-h-0 flex-1 max-[720px]:flex-col">
                         {/* Internal Sidebar for Model */}
                         <nav className="flex w-[216px] flex-[0_0_216px] flex-col gap-px overflow-y-auto border-r border-border bg-paper px-3 py-4 max-[720px]:max-h-40 max-[720px]:w-full max-[720px]:flex-none max-[720px]:flex-row max-[720px]:gap-1 max-[720px]:overflow-x-auto max-[720px]:border-r-0 max-[720px]:border-b max-[720px]:p-2" aria-label={t('settings.providers')}>
-                            <button
+                            <Button
                                 type="button"
-                                className={cn('relative flex w-full cursor-pointer items-center gap-2.5 rounded-md border-0 bg-transparent px-2.5 py-2 text-left text-[0.85rem] font-medium text-body transition-[background-color,color,box-shadow] hover:bg-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand max-[720px]:inline-flex max-[720px]:w-auto max-[720px]:flex-none max-[720px]:whitespace-nowrap mb-3.5 max-[720px]:mb-0', modelProvider === '模型设置' && 'bg-white font-semibold text-foreground shadow-[0_0_0_1px_var(--border),0_1px_2px_rgba(28,25,23,0.05),0_4px_12px_-8px_rgba(28,25,23,0.16)] hover:bg-white')}
-                                aria-current={modelProvider === '模型设置' ? 'page' : undefined}
-                                onClick={() => { setModelProvider('模型设置'); setLlmTestResult(null); setSaveFeedback(null); }}
+                                variant="unstyled"
+                                size="none"
+                                className={cn('relative flex w-full cursor-pointer items-center gap-2.5 rounded-md border-0 bg-transparent px-2.5 py-2 text-left text-ui-sm font-medium text-body transition-[background-color,color,box-shadow] hover:bg-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand max-[720px]:inline-flex max-[720px]:w-auto max-[720px]:flex-none max-[720px]:whitespace-nowrap mb-3.5 max-[720px]:mb-0', modelProvider === MODEL_OVERVIEW_TAB && 'bg-background font-semibold text-foreground shadow-card-active hover:bg-background')}
+                                aria-current={modelProvider === MODEL_OVERVIEW_TAB ? 'page' : undefined}
+                                onClick={() => { setModelProvider(MODEL_OVERVIEW_TAB); setLlmTestResult(null); setSaveFeedback(null); }}
                             >
                                 <SettingsIcon size={16} />
                                 <span>{t('settings.modelSettings')}</span>
-                            </button>
+                            </Button>
 
-                            <div className="px-2.5 pb-1.5 font-mono text-[0.7rem] text-faint before:content-['--_'] max-[720px]:hidden">{t('settings.providers')}</div>
+                            <div className="px-2.5 pb-1.5 font-mono text-caption text-faint before:content-['--_'] max-[720px]:hidden">{t('settings.providers')}</div>
                             {providers.map(p => (
-                                <button
+                                <Button
                                     key={p.id}
                                     type="button"
-                                    className={cn('relative flex w-full cursor-pointer items-center gap-2.5 rounded-md border-0 bg-transparent px-2.5 py-2 text-left text-[0.85rem] font-medium text-body transition-[background-color,color,box-shadow] hover:bg-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand max-[720px]:inline-flex max-[720px]:w-auto max-[720px]:flex-none max-[720px]:whitespace-nowrap', modelProvider === p.id && 'bg-white font-semibold text-foreground shadow-[0_0_0_1px_var(--border),0_1px_2px_rgba(28,25,23,0.05),0_4px_12px_-8px_rgba(28,25,23,0.16)] hover:bg-white')}
+                                    variant="unstyled"
+                                    size="none"
+                                    className={cn('relative flex w-full cursor-pointer items-center gap-2.5 rounded-md border-0 bg-transparent px-2.5 py-2 text-left text-ui-sm font-medium text-body transition-[background-color,color,box-shadow] hover:bg-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand max-[720px]:inline-flex max-[720px]:w-auto max-[720px]:flex-none max-[720px]:whitespace-nowrap', modelProvider === p.id && 'bg-background font-semibold text-foreground shadow-card-active hover:bg-background')}
                                     aria-current={modelProvider === p.id ? 'page' : undefined}
                                     onClick={() => { setModelProvider(p.id); setLlmTestResult(null); setSaveFeedback(null); }}
                                 >
-                                    <span className="size-1.5 flex-none rounded-full bg-border-strong transition-colors data-[on=true]:bg-success data-[on=true]:shadow-[0_0_0_3px_rgba(4,120,87,0.12)]" data-on={providerConfigs[p.id]?.enabled ? 'true' : undefined} aria-hidden="true" />
+                                    <span className="size-1.5 flex-none rounded-full bg-border-strong transition-colors data-[on=true]:bg-success data-[on=true]:ring-[3px] data-[on=true]:ring-success/12" data-on={providerConfigs[p.id]?.enabled ? 'true' : undefined} aria-hidden="true" />
                                     <span>{p.label}</span>
-                                </button>
+                                </Button>
                             ))}
                         </nav>
 
                         {/* Model Content */}
                         <div className="min-w-0 flex-1 overflow-y-auto px-9 pt-7 pb-10 max-[720px]:p-4 [&>*]:max-w-[720px]">
-                            {modelProvider === '模型设置' ? (() => {
+                            {modelProvider === MODEL_OVERVIEW_TAB ? (() => {
                                 const activeProviderId = providers.find((p) => providerConfigs[p.id]?.enabled)?.id ?? detectActiveProvider(config?.base_url, config?.provider);
                                 const activeProviderLabel = providers.find((p) => p.id === activeProviderId)?.label || activeProviderId;
                                 const modelActive = Boolean(config?.model && config?.llm_enabled !== false);
@@ -516,7 +500,7 @@ const SettingsPanel: React.FC<SettingsPanelProps> = ({ section }) => {
                                 <div key="overview" className={cn(UI.stack, UI.enter, 'max-w-[640px] gap-6')}>
                                     <p className={UI.lead}>{t('settings.defaultModelTitle')}</p>
 
-                                    <div className="rounded-xl border border-border bg-white p-5">
+                                    <div className="rounded-xl border border-border bg-background p-5">
                                         <div className={UI.cardHead}>
                                             <div className="flex min-w-0 items-center gap-3">
                                                 <span className={UI.cardIcon} aria-hidden="true"><Bot size={18} /></span>
@@ -533,21 +517,20 @@ const SettingsPanel: React.FC<SettingsPanelProps> = ({ section }) => {
                                         </div>
 
                                         <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-paper px-3.5 py-2.5">
-                                            <code id="settings-default-model" className="font-mono text-[0.875rem] font-semibold text-foreground">{config?.model || t('settings.notSet')}</code>
+                                            <code id="settings-default-model" className="font-mono text-sm font-semibold text-foreground">{config?.model || t('settings.notSet')}</code>
                                             <div className="flex flex-wrap items-center gap-2">
                                                 {modelActive && (
-                                                    <button type="button" className={cn(UI.btn, UI.btnSm)} onClick={() => void handleTestLLM()} disabled={isTestingLLM}>
-                                                        {isTestingLLM ? <Loader2 size={14} className="animate-spin" /> : null}
+                                                    <Button type="button" variant="outline" size="sm" onClick={() => void handleTestLLM()} disabled={isTestingLLM} busy={isTestingLLM}>
                                                         {isTestingLLM ? t('settings.testing') : t('setup.model.test')}
-                                                    </button>
+                                                    </Button>
                                                 )}
-                                                <button
+                                                <Button
                                                     type="button"
-                                                    className={cn(UI.btn, UI.btnPrimary, UI.btnSm)}
+                                                    size="sm"
                                                     onClick={() => { setLlmTestResult(null); setModelProvider(activeProviderId || 'DeepSeek'); }}
                                                 >
                                                     {t('setup.model.configure')}
-                                                </button>
+                                                </Button>
                                             </div>
                                         </div>
 
@@ -559,22 +542,6 @@ const SettingsPanel: React.FC<SettingsPanelProps> = ({ section }) => {
                                         )}
 
                                         <p className={cn(UI.hint, 'mt-3')}>{t('settings.defaultModelHint')}</p>
-                                    </div>
-
-                                    <div className={cn(UI.stack, 'gap-3.5 border-t border-border pt-6')}>
-                                        <h4 className={UI.subhead}>{t('settings.historyLimitTitle')}</h4>
-                                        <div className={UI.grid2}>
-                                            <div className="rounded-xl border border-border bg-paper px-4 py-3.5">
-                                                <div className={UI.label}>{t('settings.maxTurns')}</div>
-                                                <div id="settings-max-turns" className="mt-1 font-mono text-[1.15rem] font-bold text-foreground tabular-nums">20</div>
-                                                <p className={cn(UI.hint, 'mt-1')}>{t('settings.maxTurnsSubtitle')}</p>
-                                            </div>
-                                            <div className="rounded-xl border border-border bg-paper px-4 py-3.5">
-                                                <div className={UI.label}>{t('settings.maxTokens')}</div>
-                                                <div id="settings-max-tokens" className="mt-1 font-mono text-[1.15rem] font-bold text-foreground tabular-nums">2,000</div>
-                                                <p className={cn(UI.hint, 'mt-1')}>{t('settings.maxTokensSubtitle')}</p>
-                                            </div>
-                                        </div>
                                     </div>
                                 </div>
                                 );
@@ -589,19 +556,22 @@ const SettingsPanel: React.FC<SettingsPanelProps> = ({ section }) => {
                                                     {providerConfigs[modelProvider]?.enabled ? t('settings.providerEnabled') : t('settings.providerDisabled')}
                                                 </span>
                                             </h3>
-                                            {saveFeedback && providerConfigs[modelProvider]?.enabled && (
-                                                <span role="status" aria-live="polite" className={cn('mt-1.5 block text-[0.8rem]', saveFeedback.startsWith('✗') ? 'text-destructive' : 'text-success')}>
-                                                    {saveFeedback}
-                                                </span>
-                                            )}
+                                            <span
+                                                role="status"
+                                                aria-live="polite"
+                                                className={cn(
+                                                    'block text-ui-xs',
+                                                    saveFeedback ? 'mt-1.5' : 'sr-only',
+                                                    saveFeedback?.startsWith('✗') ? 'text-destructive' : 'text-success',
+                                                )}
+                                            >
+                                                {saveFeedback ?? ''}
+                                            </span>
                                         </div>
-                                        <button
-                                            type="button"
-                                            role="switch"
-                                            className={UI.switch}
-                                            aria-checked={!!providerConfigs[modelProvider]?.enabled}
-                                            aria-label={providerConfigs[modelProvider]?.enabled ? '停用提供商' : '启用提供商'}
-                                            onClick={() => toggleProvider(modelProvider)}
+                                        <Switch
+                                            checked={!!providerConfigs[modelProvider]?.enabled}
+                                            aria-label={providerConfigs[modelProvider]?.enabled ? t('settings.disableProviderLabel') : t('settings.enableProviderLabel')}
+                                            onCheckedChange={() => toggleProvider(modelProvider)}
                                             disabled={isSavingLLM}
                                         />
                                     </div>
@@ -610,9 +580,9 @@ const SettingsPanel: React.FC<SettingsPanelProps> = ({ section }) => {
                                     <div className={UI.field}>
                                         <label className={UI.label} htmlFor="settings-api-key">{t('settings.apiKeyTitle')}</label>
                                         <div className={UI.inputGroup}>
-                                            <input
+                                            <Input
                                                 id="settings-api-key"
-                                                className={cn(UI.input, UI.mono)}
+                                                className={UI.mono}
                                                 type={showPassword ? 'text' : 'password'}
                                                 autoComplete="off"
                                                 spellCheck={false}
@@ -620,8 +590,10 @@ const SettingsPanel: React.FC<SettingsPanelProps> = ({ section }) => {
                                                 value={providerConfigs[modelProvider]?.apiKey || ''}
                                                 onChange={e => updateProviderConfig(modelProvider, { apiKey: e.target.value })}
                                             />
-                                            <button
+                                            <Button
                                                 type="button"
+                                                variant="unstyled"
+                                                size="none"
                                                 data-adorn
                                                 className={UI.inputAdorn}
                                                 onClick={() => setShowPassword(prev => !prev)}
@@ -629,7 +601,7 @@ const SettingsPanel: React.FC<SettingsPanelProps> = ({ section }) => {
                                                 aria-pressed={showPassword}
                                             >
                                                 <Eye size={16} />
-                                            </button>
+                                            </Button>
                                         </div>
                                         <a className={UI.link} href={providers.find(p => p.id === modelProvider)?.apiKeyUrl || '#'} target="_blank" rel="noreferrer">
                                             {t('settings.howToGetToken')} <ExternalLink size={13} />
@@ -639,29 +611,29 @@ const SettingsPanel: React.FC<SettingsPanelProps> = ({ section }) => {
                                     {/* API Base URL */}
                                     <div className={UI.field}>
                                         <label className={UI.label} htmlFor="settings-api-base-url">{t('settings.apiBaseUrl')}</label>
-                                        <input
+                                        <Input
                                             id="settings-api-base-url"
-                                            className={cn(UI.input, UI.mono)}
+                                            className={UI.mono}
                                             type="text"
                                             spellCheck={false}
                                             value={providerConfigs[modelProvider]?.baseUrl || ''}
                                             onChange={e => updateProviderConfig(modelProvider, { baseUrl: e.target.value })}
-                                            placeholder="例如: https://api.openai.com/v1"
+                                            placeholder={t('settings.apiBaseUrlPlaceholder')}
                                         />
                                     </div>
 
                                     {/* Model */}
                                     <div className={UI.field}>
                                         <label className={UI.label} htmlFor="settings-model-name">{t('settings.modelName')}</label>
-                                        <input
+                                        <Input
                                             id="settings-model-name"
                                             list={`provider-models-${modelProvider}`}
-                                            className={cn(UI.input, UI.mono)}
+                                            className={UI.mono}
                                             type="text"
                                             spellCheck={false}
                                             value={providerConfigs[modelProvider]?.selectedModel || ''}
                                             onChange={e => updateProviderConfig(modelProvider, { selectedModel: e.target.value })}
-                                            placeholder="例如: deepseek-chat"
+                                            placeholder={t('settings.modelNamePlaceholder')}
                                         />
                                         <datalist id={`provider-models-${modelProvider}`}>
                                             {(providerConfigs[modelProvider]?.models || []).map((model) => (
@@ -677,14 +649,12 @@ const SettingsPanel: React.FC<SettingsPanelProps> = ({ section }) => {
                                     )}
 
                                     <div className={cn(UI.actions, 'max-[720px]:flex-wrap max-[720px]:[&>button]:w-[min(180px,100%)] max-[720px]:[&>button]:flex-[1_1_120px]')}>
-                                        <button type="button" className={UI.btn} onClick={() => void handleTestLLM(modelProvider)} disabled={isTestingLLM}>
-                                            {isTestingLLM ? <Loader2 size={15} className="animate-spin" /> : null}
+                                        <Button type="button" variant="outline" onClick={() => void handleTestLLM(modelProvider)} disabled={isTestingLLM} busy={isTestingLLM}>
                                             {isTestingLLM ? t('settings.testing') : t('setup.model.test')}
-                                        </button>
-                                        <button type="button" className={cn(UI.btn, UI.btnPrimary)} onClick={() => void saveProviderSettings(modelProvider)} disabled={isSavingLLM}>
-                                            {isSavingLLM ? <Loader2 size={15} className="animate-spin" /> : null}
+                                        </Button>
+                                        <Button type="button" onClick={() => void saveProviderSettings(modelProvider)} disabled={isSavingLLM} busy={isSavingLLM}>
                                             {t('settings.save')}
-                                        </button>
+                                        </Button>
                                     </div>
 
                                 </div>
@@ -693,8 +663,8 @@ const SettingsPanel: React.FC<SettingsPanelProps> = ({ section }) => {
                     </div>
                 )}
 
-                {/* 数据库 (Database) */}
-                {activeMenu === '数据库' && (
+                {/* Database */}
+                {activeMenu === 'database' && (
                     <div className={cn(UI.stack, UI.enter, SUB_PAGE)}>
                         <section className={cn(UI.stack, 'gap-5')} aria-labelledby="settings-db-heading">
                             <div className={UI.cardHead}>
@@ -702,7 +672,32 @@ const SettingsPanel: React.FC<SettingsPanelProps> = ({ section }) => {
                                     <span className={UI.cardIcon} aria-hidden="true"><Database size={18} /></span>
                                     <div className="grid min-w-0 gap-0.5">
                                         <div>{t('settings.database')}</div>
-                                        <div className={cn(UI.caption, 'truncate')}>-- {!dbSaved ? t('settings.dbNotConnected') : dbDriver === 'sqlite' ? `sqlite:///${dbFile}` : `${dbDriver === 'postgres' ? 'postgresql' : 'mysql'}://${dbHost || 'localhost'}:${dbPort}`}</div>
+                                        <div className={cn(UI.caption, 'truncate')}>
+                                            {!dbSaved
+                                                ? t('settings.dbNotConnected')
+                                                : dbDriver === 'sqlite'
+                                                    ? (() => {
+                                                        const base = dbFile.replace(/\\/g, '/').split('/').filter(Boolean).pop() ?? '';
+                                                        if (base === 'sample-sales.sqlite') return t('settings.dbSummarySample');
+                                                        const stem = base.replace(/\.(sqlite3?|db)$/i, '').trim() || base || 'SQLite';
+                                                        return t('settings.dbSummaryFile').replace('{name}', stem);
+                                                    })()
+                                                    : (() => {
+                                                        const driverLabel = dbDriver === 'postgres' ? 'PostgreSQL' : 'MySQL';
+                                                        const hostLabel = dbHost.trim() || 'localhost';
+                                                        const cleanName = dbName.trim();
+                                                        return cleanName
+                                                            ? formatTemplate(t('settings.dbSummaryServer'), {
+                                                                driver: driverLabel,
+                                                                name: cleanName,
+                                                                host: hostLabel,
+                                                            })
+                                                            : formatTemplate(t('settings.dbSummaryServerNoName'), {
+                                                                driver: driverLabel,
+                                                                host: hostLabel,
+                                                            });
+                                                    })()}
+                                        </div>
                                     </div>
                                 </div>
                             </div>
@@ -712,11 +707,11 @@ const SettingsPanel: React.FC<SettingsPanelProps> = ({ section }) => {
                                     <Database size={15} aria-hidden="true" />
                                     <span>{t('settings.dbDriver')}</span>
                                 </label>
-                                <select id="settings-db-driver" className={cn(UI.input, UI.select)} value={dbDriver} onChange={e => changeDbDriver(e.target.value as DatabaseDriver)}>
+                                <NativeSelect id="settings-db-driver" className={UI.select} value={dbDriver} onChange={e => changeDbDriver(e.target.value as DatabaseDriver)}>
                                     <option value="mysql">MySQL</option>
                                     <option value="postgres">PostgreSQL</option>
                                     <option value="sqlite">SQLite</option>
-                                </select>
+                                </NativeSelect>
                             </div>
 
                             {dbDriver !== 'sqlite' && (<>
@@ -726,14 +721,14 @@ const SettingsPanel: React.FC<SettingsPanelProps> = ({ section }) => {
                                         <Cloud size={15} aria-hidden="true" />
                                         <span>{t('settings.dbHost')}</span>
                                     </label>
-                                    <input id="settings-db-host" className={cn(UI.input, UI.mono)} type="text" spellCheck={false} placeholder="localhost" value={dbHost} onChange={e => setDbHost(e.target.value)} />
+                                    <Input id="settings-db-host" className={UI.mono} type="text" spellCheck={false} placeholder="localhost" value={dbHost} onChange={e => setDbHost(e.target.value)} />
                                 </div>
                                 <div className={UI.field}>
                                     <label className={UI.label} htmlFor="settings-db-port">
                                         <Usb size={15} aria-hidden="true" />
                                         <span>{t('settings.dbPort')}</span>
                                     </label>
-                                    <input id="settings-db-port" className={cn(UI.input, UI.mono)} type="number" placeholder={String(DB_DRIVER_DEFAULTS[serverDriver].port)} value={dbPort} onChange={e => setDbPort(parseInt(e.target.value) || DB_DRIVER_DEFAULTS[serverDriver].port)} />
+                                    <Input id="settings-db-port" className={UI.mono} type="number" placeholder={String(DB_DRIVER_DEFAULTS[serverDriver].port)} value={dbPort} onChange={e => setDbPort(parseInt(e.target.value) || DB_DRIVER_DEFAULTS[serverDriver].port)} />
                                 </div>
                             </div>
 
@@ -743,14 +738,14 @@ const SettingsPanel: React.FC<SettingsPanelProps> = ({ section }) => {
                                         <User size={15} aria-hidden="true" />
                                         <span>{t('settings.dbUser')}</span>
                                     </label>
-                                    <input id="settings-db-user" className={cn(UI.input, UI.mono)} type="text" spellCheck={false} placeholder={DB_DRIVER_DEFAULTS[serverDriver].user} value={dbUser} onChange={e => setDbUser(e.target.value)} />
+                                    <Input id="settings-db-user" className={UI.mono} type="text" spellCheck={false} placeholder={DB_DRIVER_DEFAULTS[serverDriver].user} value={dbUser} onChange={e => setDbUser(e.target.value)} />
                                 </div>
                                 <div className={UI.field}>
                                     <label className={UI.label} htmlFor="settings-db-password">
                                         <KeyRound size={15} aria-hidden="true" />
                                         <span>{t('settings.dbPassword')}</span>
                                     </label>
-                                    <input id="settings-db-password" className={cn(UI.input, UI.mono)} type="password" placeholder="••••••••" value={dbPassword} onChange={e => setDbPassword(e.target.value)} />
+                                    <Input id="settings-db-password" className={UI.mono} type="password" placeholder="••••••••" value={dbPassword} onChange={e => setDbPassword(e.target.value)} />
                                 </div>
                             </div>
 
@@ -761,9 +756,9 @@ const SettingsPanel: React.FC<SettingsPanelProps> = ({ section }) => {
                                     <Link size={15} aria-hidden="true" />
                                     <span>{t(dbDriver === 'sqlite' ? 'settings.dbFile' : 'settings.dbDatabase')}</span>
                                 </label>
-                                <input
+                                <Input
                                     id="settings-db-name"
-                                    className={cn(UI.input, UI.mono)}
+                                    className={UI.mono}
                                     type="text"
                                     spellCheck={false}
                                     placeholder={dbDriver === 'sqlite' ? 'C:\\data\\sales.sqlite' : t('settings.dbDatabasePlaceholder')}
@@ -782,58 +777,83 @@ const SettingsPanel: React.FC<SettingsPanelProps> = ({ section }) => {
                             )}
 
                             <div className={cn(UI.actions, 'max-[720px]:flex-wrap max-[720px]:[&>button]:w-[min(180px,100%)] max-[720px]:[&>button]:flex-[1_1_120px]')}>
-                                <button type="button" className={UI.btn} onClick={handleTestDB} disabled={isTestingDB}>
-                                    {isTestingDB ? <Loader2 size={15} className="animate-spin" /> : null}
+                                <Button type="button" variant="outline" onClick={handleTestDB} disabled={isTestingDB} busy={isTestingDB}>
                                     {isTestingDB ? t('settings.testing') : t('settings.dbTest')}
-                                </button>
-                                <button type="button" className={cn(UI.btn, UI.btnPrimary)} onClick={handleSaveDB} disabled={isSavingDB}>
-                                    {isSavingDB ? <Loader2 size={15} className="animate-spin" /> : null}
+                                </Button>
+                                <Button type="button" onClick={handleSaveDB} disabled={isSavingDB} busy={isSavingDB}>
                                     {t('settings.save')}
-                                </button>
+                                </Button>
                             </div>
                         </section>
                     </div>
                 )}
 
 
-                {/* 消息渠道 (Channels) */}
-                {activeMenu === '消息渠道' && <ChannelsSettings />}
+                {/* Channels */}
+                {activeMenu === 'channels' && <ChannelsSettings />}
 
-                {/* 环境 (Environment) */}
-                {activeMenu === '环境' && (
-                    <div className={cn(UI.stack, UI.enter, SUB_PAGE)}>
-                        <section className={cn(UI.stack, 'gap-5')} aria-labelledby="settings-python-heading">
-                            <div className={UI.cardHead}>
-                                <div>
-                                    <h3 className={UI.cardTitle} id="settings-python-heading">
-                                        <span className={UI.cardIcon} aria-hidden="true"><Terminal size={18} /></span>
-                                        {t('settings.python')}
-                                    </h3>
-                                    <p className={UI.cardDesc}>{t('settings.pythonHint')}</p>
-                                </div>
-                            </div>
-                            <div className={UI.segmented} role="group" aria-label={t('settings.python')}>
-                                <button type="button" aria-pressed={pythonRuntime.mode === 'bundled'} onClick={() => { setPythonRuntime({ mode: 'bundled' }); setPythonTestResult(null); }}>{t('settings.bundledPython')}</button>
-                                <button type="button" aria-pressed={pythonRuntime.mode === 'external'} onClick={() => { setPythonRuntime({ mode: 'external', executable: pythonExecutable }); setPythonTestResult(null); }}>{t('settings.externalPython')}</button>
-                            </div>
-                            <div className={UI.field}>
-                                <label className={UI.label} htmlFor="settings-python-executable">{t('settings.pythonExecutable')}</label>
-                                <div className={UI.inputGroup}>
-                                    <input id="settings-python-executable" className={cn(UI.input, UI.mono)} type="text" spellCheck={false} value={pythonRuntime.mode === 'bundled' ? (pythonRuntime.label || t('settings.bundledPython')) : pythonExecutable} onChange={e => setPythonExecutable(e.target.value)} readOnly={pythonRuntime.mode === 'bundled'} placeholder="例如: D:\\data_agent\\.venv\\Scripts\\python.exe" />
-                                    <button type="button" className={UI.btn} onClick={handleChoosePython} disabled={pythonRuntime.mode !== 'external'}>{t('settings.choose')}</button>
-                                </div>
-                            </div>
-                            {pythonTestResult && (
-                                <div className={UI.alert} data-tone={pythonTestResult.success ? 'ok' : 'error'} role={pythonTestResult.success ? 'status' : 'alert'} aria-live={pythonTestResult.success ? 'polite' : 'assertive'}>
-                                    <strong>{pythonTestResult.success ? `✓ ${t('settings.saveSuccess')}` : `✗ ${t('settings.saveFailed')}`}</strong>
-                                    <div className={UI.alertDetail}>{pythonTestResult.message}</div>
-                                </div>
+                {/* Advanced: MCP / Environment / Skills */}
+                {activeMenu === 'advanced' && (
+                    <div className="mx-auto flex w-full max-w-[960px] min-h-0 flex-1 flex-col">
+                        <Tabs value={advancedTab} onValueChange={(next) => setAdvancedTab(next as AdvancedTab)} className="mb-6 gap-0">
+                            <TabsList aria-label={t('settings.advanced')} className="h-9 bg-paper p-1 border border-border">
+                                <TabsTrigger value="mcp" title={t('sidebar.integrationsTooltip')} className="px-3.5 text-ui-sm">MCP</TabsTrigger>
+                                <TabsTrigger value="environment" className="px-3.5 text-ui-sm">{t('settings.environment')}</TabsTrigger>
+                                <TabsTrigger value="skills" title={t('sidebar.workflowsTooltip')} className="px-3.5 text-ui-sm">Skills</TabsTrigger>
+                            </TabsList>
+                        </Tabs>
+
+                        {/* Keep a single PluginsPanel instance mounted while in Advanced settings so unsaved MCP drafts and Skills filters survive tab switches. */}
+                        <div
+                            className={cn(
+                                'min-h-0 flex-1 flex-col',
+                                advancedTab === 'environment' ? 'hidden' : 'flex',
                             )}
-                            <div className={cn(UI.actions, 'max-[720px]:flex-wrap max-[720px]:[&>button]:w-[min(180px,100%)] max-[720px]:[&>button]:flex-[1_1_120px]')}>
-                                <button type="button" onClick={handleTestPython} className={UI.btn} disabled={isTestingPython || (pythonRuntime.mode === 'external' && !pythonExecutable.trim())}>{isTestingPython ? <Loader2 size={15} className="animate-spin" /> : null}{isTestingPython ? t('settings.testingPython') : t('settings.testPython')}</button>
-                                <button type="button" onClick={handleSavePython} className={cn(UI.btn, UI.btnPrimary)} disabled={isSavingPython || (pythonRuntime.mode === 'external' && !pythonExecutable.trim())}>{isSavingPython ? <Loader2 size={15} className="animate-spin" /> : null}{t('settings.savePython')}</button>
+                            hidden={advancedTab === 'environment'}
+                        >
+                            <PluginsPanel
+                                tab={advancedTab === 'skills' ? 'Skills' : 'MCP'}
+                                embedded
+                                onOpenDatabaseSettings={onOpenDatabaseSettings}
+                            />
+                        </div>
+
+                        {advancedTab === 'environment' && (
+                            <div className={cn(UI.stack, UI.enter, 'w-full max-w-[640px] pt-1')}>
+                                <section className={cn(UI.stack, 'gap-5')} aria-labelledby="settings-python-heading">
+                                    <div className={UI.cardHead}>
+                                        <div>
+                                            <h3 className={UI.cardTitle} id="settings-python-heading">
+                                                <span className={UI.cardIcon} aria-hidden="true"><Terminal size={18} /></span>
+                                                {t('settings.python')}
+                                            </h3>
+                                            <p className={UI.cardDesc}>{t('settings.pythonHint')}</p>
+                                        </div>
+                                    </div>
+                                    <div className={UI.segmented} role="group" aria-label={t('settings.python')}>
+                                        <Button type="button" variant="unstyled" size="none" aria-pressed={pythonRuntime.mode === 'bundled'} onClick={() => { setPythonRuntime({ mode: 'bundled' }); setPythonTestResult(null); }}>{t('settings.bundledPython')}</Button>
+                                        <Button type="button" variant="unstyled" size="none" aria-pressed={pythonRuntime.mode === 'external'} onClick={() => { setPythonRuntime({ mode: 'external', executable: pythonExecutable }); setPythonTestResult(null); }}>{t('settings.externalPython')}</Button>
+                                    </div>
+                                    <div className={UI.field}>
+                                        <label className={UI.label} htmlFor="settings-python-executable">{t('settings.pythonExecutable')}</label>
+                                        <div className={UI.inputGroup}>
+                                            <Input id="settings-python-executable" className={UI.mono} type="text" spellCheck={false} value={pythonRuntime.mode === 'bundled' ? (pythonRuntime.label || t('settings.bundledPython')) : pythonExecutable} onChange={e => setPythonExecutable(e.target.value)} readOnly={pythonRuntime.mode === 'bundled'} placeholder={t('settings.pythonExecutablePlaceholder')} />
+                                            <Button type="button" variant="outline" onClick={handleChoosePython} disabled={pythonRuntime.mode !== 'external'}>{t('settings.choose')}</Button>
+                                        </div>
+                                    </div>
+                                    {pythonTestResult && (
+                                        <div className={UI.alert} data-tone={pythonTestResult.success ? 'ok' : 'error'} role={pythonTestResult.success ? 'status' : 'alert'} aria-live={pythonTestResult.success ? 'polite' : 'assertive'}>
+                                            <strong>{pythonTestResult.success ? `✓ ${t('settings.saveSuccess')}` : `✗ ${t('settings.saveFailed')}`}</strong>
+                                            <div className={UI.alertDetail}>{pythonTestResult.message}</div>
+                                        </div>
+                                    )}
+                                    <div className={cn(UI.actions, 'max-[720px]:flex-wrap max-[720px]:[&>button]:w-[min(180px,100%)] max-[720px]:[&>button]:flex-[1_1_120px]')}>
+                                        <Button type="button" variant="outline" onClick={handleTestPython} disabled={isTestingPython || (pythonRuntime.mode === 'external' && !pythonExecutable.trim())} busy={isTestingPython}>{isTestingPython ? t('settings.testingPython') : t('settings.testPython')}</Button>
+                                        <Button type="button" onClick={handleSavePython} disabled={isSavingPython || (pythonRuntime.mode === 'external' && !pythonExecutable.trim())} busy={isSavingPython}>{t('settings.savePython')}</Button>
+                                    </div>
+                                </section>
                             </div>
-                        </section>
+                        )}
                     </div>
                 )}
 

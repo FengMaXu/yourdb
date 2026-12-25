@@ -5,8 +5,8 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { pipeline } from "node:stream/promises";
-import { parseDataAgentCommandEnvelope, type DataAgentCommandEnvelope, type DataAgentEventEnvelope, type RequestContext } from "@data-agent/contracts";
-import type { ApplicationAuthService, ApplicationCommandHost } from "@data-agent/runtime";
+import { parseDataAgentCommandEnvelope, type DataAgentCommandEnvelope, type DataAgentErrorEnvelope, type DataAgentEventEnvelope, type RequestContext } from "@data-agent/contracts";
+import { normalizeWorkspacePath, type ApplicationAuthService, type ApplicationCommandHost } from "@data-agent/runtime";
 
 interface WorkspaceHost {
   assertAccess(context: RequestContext): void;
@@ -29,7 +29,11 @@ export interface RuntimeServerOptions {
   publicationReader?: {
     readPublication(publicationId: string, context: { readonly sessionId: string; readonly userId: string }): Promise<{ readonly summary: { readonly format: "inline" | "csv"; readonly contentHash: string }; readonly content: string }>;
   };
+  /** Explicit allowed frontend origin for cross-origin deployments using credentials + SameSite=None; Secure cookies. */
+  corsOrigin?: string;
 }
+
+const SESSION_COOKIE_NAME = "data_agent_session";
 
 export async function createRuntimeServer(
   runtime: ApplicationCommandHost,
@@ -37,15 +41,58 @@ export async function createRuntimeServer(
 ): Promise<FastifyInstance> {
   if (options.queryExecutor) runtime.queryExecutor = options.queryExecutor;
   const app = Fastify({ logger: false });
+  app.addHook("onSend", async (_request, reply, payload) => {
+    if (!reply.hasHeader("cross-origin-opener-policy")) {
+      reply.header("Cross-Origin-Opener-Policy", "same-origin");
+    }
+    if (!reply.hasHeader("x-frame-options")) {
+      reply.header("X-Frame-Options", "DENY");
+    }
+    return payload;
+  });
   await app.register(multipart, { limits: { fileSize: 100 * 1024 * 1024 } });
   const auth = options.authService ?? runtime.authService;
+  const corsOrigin = normalizeOrigin(options.corsOrigin);
+  app.addHook("onRequest", async (request, reply) => {
+    const originHeader = firstHeaderValue(request.headers.origin);
+    if (corsOrigin && originHeader && normalizeOrigin(originHeader) === corsOrigin) {
+      reply.header("Access-Control-Allow-Origin", corsOrigin);
+      reply.header("Access-Control-Allow-Credentials", "true");
+      reply.header("Vary", "Origin");
+      if (request.method === "OPTIONS") {
+        reply.header("Access-Control-Allow-Methods", "GET, POST, PATCH, DELETE, OPTIONS");
+        reply.header("Access-Control-Allow-Headers", "Content-Type, Authorization, Last-Event-ID");
+        return reply.code(204).send();
+      }
+    }
+    // Enforce server-side Origin/Referer CSRF validation on state-changing cookie requests.
+    // CORS headers alone only block cross-origin response reads; SameSite=None cookies are still
+    // attached to cross-site POSTs unless the server rejects untrusted origins before execution.
+    if (isStateChangingMethod(request.method) && !extractBearerToken(request) && parseCookie(request.headers.cookie, SESSION_COOKIE_NAME)) {
+      if (!isTrustedCookieRequestOrigin(request, corsOrigin)) {
+        return reply.code(403).send({ error: { code: "CSRF_ORIGIN_DENIED" } });
+      }
+    }
+  });
+  const cookieOptions = (request: FastifyRequest) => ({
+    sameSite: corsOrigin ? ("None" as const) : ("Lax" as const),
+    secure: Boolean(corsOrigin) || isHttpsRequest(request),
+  });
   const publicUser = (user: { id: string; username: string; displayName: string }) => ({ id: user.id, username: user.username, display_name: user.displayName });
   app.post("/auth/register", async (request, reply) => {
     const body = request.body as { username?: string; password?: string; displayName?: string; display_name?: string };
     try {
-      await auth.register(body.username ?? "", body.password ?? "", body.displayName ?? body.display_name);
-      const result = await auth.login(body.username ?? "", body.password ?? "");
-      return { token: result.token, expires_at: 0, user: publicUser(result.user) };
+      const username = body.username ?? "";
+      const password = body.password ?? "";
+      const displayName = body.displayName ?? body.display_name;
+      const result = auth.registerAndLogin
+        ? await auth.registerAndLogin(username, password, displayName)
+        : await (async () => {
+            await auth.register(username, password, displayName);
+            return auth.login(username, password);
+          })();
+      reply.header("Set-Cookie", serializeSessionCookie(result.token, result.expiresAt, cookieOptions(request)));
+      return { token: result.token, expires_at: result.expiresAt, user: publicUser(result.user) };
     } catch (error) {
       const code = error instanceof Error && error.message === "AUTH_REGISTRATION_CLOSED" ? "AUTH_REGISTRATION_CLOSED" : "AUTH_REGISTRATION_FAILED";
       return reply.code(400).send({ error: { code } });
@@ -55,7 +102,8 @@ export async function createRuntimeServer(
     const body = request.body as { username?: string; password?: string };
     try {
       const result = await auth.login(body.username ?? "", body.password ?? "");
-      return { token: result.token, expires_at: 0, user: publicUser(result.user) };
+      reply.header("Set-Cookie", serializeSessionCookie(result.token, result.expiresAt, cookieOptions(request)));
+      return { token: result.token, expires_at: result.expiresAt, user: publicUser(result.user) };
     } catch {
       return reply.code(401).send({ error: { code: "AUTH_INVALID_CREDENTIALS" } });
     }
@@ -65,7 +113,12 @@ export async function createRuntimeServer(
     const registrationOpen = (await auth.userCount()) === 0;
     return { authenticated: Boolean(user), user: user ? publicUser(user) : null, registration_open: registrationOpen };
   });
-  app.post("/auth/logout", async (request) => { await auth.logout(requestToken(request) ?? ""); return { ok: true }; });
+  app.post("/auth/logout", async (request, reply) => {
+    const token = requestToken(request);
+    if (token) await auth.logout(token);
+    reply.header("Set-Cookie", clearSessionCookie(cookieOptions(request)));
+    return { ok: true };
+  });
   const contextFactory = options.contextFactory ?? (async (request: FastifyRequest): Promise<RequestContext> => {
     const user = await auth.authenticate(requestToken(request));
     if (!user) throw new Error("AUTH_REQUIRED");
@@ -86,9 +139,13 @@ export async function createRuntimeServer(
       const query = request.query as { path?: string };
       try {
         options.workspace!.assertAccess(context);
-        const workspacePath = query.path ?? "";
-        await assertSessionPathAccess(options.authorizeSession, context.userId, workspacePath);
+        const workspacePath = await assertSessionPathAccess(options.authorizeSession, context.userId, query.path ?? "");
         const bytes = await options.workspace!.readBytesWithRootFallback(workspacePath);
+        reply.header("X-Content-Type-Options", "nosniff");
+        reply.header("Content-Security-Policy", WORKSPACE_DOWNLOAD_CSP);
+        if (requiresAttachmentDisposition(workspacePath)) {
+          reply.header("Content-Disposition", buildAttachmentDisposition(workspacePath));
+        }
         return reply.type(workspaceContentType(workspacePath)).send(Buffer.from(bytes));
       } catch {
         return reply.code(403).send({ error: { code: "WORKSPACE_ACCESS_DENIED" } });
@@ -100,9 +157,11 @@ export async function createRuntimeServer(
       try {
         options.workspace!.assertAccess(context);
         const part = await request.file();
-        if (!part) return reply.code(400).send({ error: { code: "WORKSPACE_FILE_REQUIRED" } });
+        if (!part) return reply.code(400).send(errorEnvelope("WORKSPACE_FILE_REQUIRED", "A file is required for upload.", false));
         const query = request.query as { session_id?: string };
-        if (query.session_id && !(await options.authorizeSession?.(context.userId, query.session_id) ?? true)) return reply.code(403).send({ error: { code: "SESSION_ACCESS_DENIED" } });
+        if (query.session_id && !(await options.authorizeSession?.(context.userId, query.session_id) ?? true)) {
+          return reply.code(403).send(errorEnvelope("SESSION_ACCESS_DENIED", "You do not have access to this session.", false));
+        }
         const targetWorkspace = query.session_id ? await options.workspace!.scoped(query.session_id) : options.workspace!;
         const tempDir = await mkdtemp(path.join(tmpdir(), "data-agent-upload-"));
         const tempPath = path.join(tempDir, "upload");
@@ -114,8 +173,9 @@ export async function createRuntimeServer(
         } finally {
           await rm(tempDir, { recursive: true, force: true });
         }
-      } catch {
-        return reply.code(400).send({ error: { code: "WORKSPACE_UPLOAD_FAILED" } });
+      } catch (error) {
+        const uploadError = toUploadError(error);
+        return reply.code(uploadError.statusCode).send(uploadError.envelope);
       }
     });
   }
@@ -150,7 +210,13 @@ export async function createRuntimeServer(
     const rawCursor = query.after_sequence ?? (Array.isArray(headerCursor) ? headerCursor[0] : headerCursor);
     const hasCursor = typeof rawCursor === "string" && /^\d+$/.test(rawCursor);
     const afterSequence = parseEventCursor(rawCursor);
-    reply.raw.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-cache", Connection: "keep-alive" });
+    const sseHeaders: Record<string, string> = { "Content-Type": "text/event-stream", "Cache-Control": "no-cache", Connection: "keep-alive" };
+    if (corsOrigin && normalizeOrigin(firstHeaderValue(request.headers.origin)) === corsOrigin) {
+      sseHeaders["Access-Control-Allow-Origin"] = corsOrigin;
+      sseHeaders["Access-Control-Allow-Credentials"] = "true";
+      sseHeaders["Vary"] = "Origin";
+    }
+    reply.raw.writeHead(200, sseHeaders);
     // Flush headers now: once the client sees the response, its subscription exists.
     reply.raw.write(": connected\n\n");
     // Which process this is, and where its events stand: a client whose cursor came from
@@ -213,12 +279,7 @@ export async function createRuntimeServer(
       return await runtime.dispatch(command, effectiveContext);
     } catch (error) {
       const runtimeError = toRuntimeError(error);
-      return reply.code(400).send({
-        error: {
-          code: runtimeError.code,
-          message: runtimeError.message,
-        },
-      });
+      return reply.code(runtimeError.statusCode).send(runtimeError.envelope);
     }
   });
 
@@ -229,19 +290,52 @@ async function assertSessionPathAccess(
   authorizeSession: RuntimeServerOptions["authorizeSession"],
   userId: string,
   relativePath: string,
-): Promise<void> {
-  if (!authorizeSession) return;
-  const parts = relativePath.replaceAll("\\", "/").split("/").filter(Boolean);
-  // Session-scoped artifacts are addressed as <sessionId>/<path>. A path with
-  // a second segment is never treated as a root-relative escape when an
-  // authoritative SessionDirectory is available.
-  if (parts.length >= 2 && !(await authorizeSession(userId, parts[0]))) throw new Error("SESSION_ACCESS_DENIED");
+): Promise<string> {
+  const parsed = normalizeWorkspacePath(relativePath);
+  if (!authorizeSession) return parsed.normalizedPath;
+  // Session-scoped artifacts are addressed as <sessionId>/<path>. Traversal
+  // segments are rejected before authorizing the canonical leading session ID.
+  if (parsed.sessionId && !(await authorizeSession(userId, parsed.sessionId))) throw new Error("SESSION_ACCESS_DENIED");
+  return parsed.normalizedPath;
 }
 
 function safeUploadFileName(fileName: string): string {
   const name = path.posix.basename(fileName.replaceAll("\\", "/"));
   if (!name || name === "." || name === "..") throw new Error("WORKSPACE_FILE_REQUIRED");
   return name;
+}
+
+const WORKSPACE_DOWNLOAD_CSP = "sandbox; default-src 'none'";
+const SAFE_INLINE_WORKSPACE_EXTENSIONS = new Set([
+  ".csv",
+  ".json",
+  ".txt",
+  ".log",
+  ".md",
+  ".png",
+  ".jpg",
+  ".jpeg",
+  ".gif",
+  ".webp",
+  ".pdf",
+]);
+
+function requiresAttachmentDisposition(relativePath: string): boolean {
+  const extension = path.extname(relativePath).toLowerCase();
+  return !SAFE_INLINE_WORKSPACE_EXTENSIONS.has(extension);
+}
+
+function buildAttachmentDisposition(relativePath: string): string {
+  const rawName = path.posix.basename(relativePath.replaceAll("\\", "/"));
+  const cleaned = rawName.replace(/[\x00-\x1f\x7f"\\;/]/g, "").trim();
+  const safeName = !cleaned || cleaned === "." || cleaned === ".." ? "download" : cleaned;
+  const asciiOnly = safeName.replace(/[^\x20-\x7e]/g, "_");
+  const extension = path.posix.extname(safeName).replace(/[^\x20-\x7e]/g, "");
+  const asciiStem = asciiOnly.slice(0, asciiOnly.length - extension.length);
+  const asciiFallback = /[A-Za-z0-9]/.test(asciiStem) ? asciiOnly : `download${extension}`;
+  if (asciiFallback === safeName) return `attachment; filename="${asciiFallback}"`;
+  const encoded = encodeURIComponent(safeName).replace(/[!'()*]/g, (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`);
+  return `attachment; filename="${asciiFallback}"; filename*=UTF-8''${encoded}`;
 }
 
 function workspaceContentType(relativePath: string): string {
@@ -264,18 +358,119 @@ function workspaceContentType(relativePath: string): string {
   } as Record<string, string>)[extension] ?? "application/octet-stream";
 }
 
-function requestToken(request: FastifyRequest): string | undefined {
-  const authorization = request.headers.authorization;
-  const value = Array.isArray(authorization) ? authorization[0] : authorization;
-  const match = typeof value === "string" ? /^Bearer\s+(.+)$/i.exec(value.trim()) : null;
-  if (match?.[1]) return match[1];
+function isHttpsRequest(request: FastifyRequest): boolean {
+  if (request.protocol === "https") return true;
+  const forwarded = request.headers["x-forwarded-proto"];
+  const raw = Array.isArray(forwarded) ? forwarded[0] : forwarded;
+  if (typeof raw !== "string") return false;
+  return raw.split(",")[0]?.trim().toLowerCase() === "https";
+}
 
-  // Native browser resources such as <img> and EventSource cannot attach an
-  // Authorization header. Allow a query token on GET requests only; mutating
-  // endpoints continue to require the Bearer header.
-  if (request.method !== "GET") return undefined;
-  const query = request.query as { access_token?: unknown };
-  return typeof query.access_token === "string" && query.access_token ? query.access_token : undefined;
+function serializeSessionCookie(
+  token: string,
+  expiresAt: number,
+  options: { readonly sameSite: "Lax" | "None"; readonly secure: boolean },
+): string {
+  const maxAge = Math.max(0, Math.floor((expiresAt - Date.now()) / 1000));
+  const parts = [
+    `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}`,
+    "Path=/",
+    "HttpOnly",
+    `SameSite=${options.sameSite}`,
+    `Max-Age=${maxAge}`,
+  ];
+  if (options.secure) parts.push("Secure");
+  return parts.join("; ");
+}
+
+function clearSessionCookie(options: { readonly sameSite: "Lax" | "None"; readonly secure: boolean }): string {
+  const parts = [
+    `${SESSION_COOKIE_NAME}=`,
+    "Path=/",
+    "HttpOnly",
+    `SameSite=${options.sameSite}`,
+    "Max-Age=0",
+    "Expires=Thu, 01 Jan 1970 00:00:00 GMT",
+  ];
+  if (options.secure) parts.push("Secure");
+  return parts.join("; ");
+}
+
+function parseCookie(header: string | string[] | undefined, name: string): string | undefined {
+  const raw = Array.isArray(header) ? header.join("; ") : header;
+  if (typeof raw !== "string" || !raw) return undefined;
+  for (const part of raw.split(";")) {
+    const idx = part.indexOf("=");
+    if (idx <= 0) continue;
+    if (part.slice(0, idx).trim() !== name) continue;
+    const value = part.slice(idx + 1).trim();
+    if (!value) return undefined;
+    try {
+      return decodeURIComponent(value);
+    } catch {
+      return value;
+    }
+  }
+  return undefined;
+}
+
+function firstHeaderValue(header: string | string[] | undefined): string | undefined {
+  return Array.isArray(header) ? header[0] : header;
+}
+
+function normalizeOrigin(raw: string | undefined): string | undefined {
+  const trimmed = raw?.trim();
+  if (!trimmed) return undefined;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return undefined;
+    return parsed.origin;
+  } catch {
+    return undefined;
+  }
+}
+
+function isStateChangingMethod(method: string): boolean {
+  const upper = method.toUpperCase();
+  return upper !== "GET" && upper !== "HEAD" && upper !== "OPTIONS";
+}
+
+function requestSelfOrigin(request: FastifyRequest): string | undefined {
+  const host = firstHeaderValue(request.headers.host)?.trim();
+  if (!host) return undefined;
+  return normalizeOrigin(`${isHttpsRequest(request) ? "https" : "http"}://${host}`);
+}
+
+function isTrustedCookieRequestOrigin(request: FastifyRequest, corsOrigin: string | undefined): boolean {
+  const allowed = new Set<string>();
+  const selfOrigin = requestSelfOrigin(request);
+  if (selfOrigin) allowed.add(selfOrigin);
+  if (corsOrigin) allowed.add(corsOrigin);
+
+  const rawOrigin = firstHeaderValue(request.headers.origin);
+  if (rawOrigin !== undefined) {
+    const origin = normalizeOrigin(rawOrigin);
+    return Boolean(origin && allowed.has(origin));
+  }
+
+  const rawReferer = firstHeaderValue(request.headers.referer);
+  if (rawReferer !== undefined) {
+    const refererOrigin = normalizeOrigin(rawReferer);
+    return Boolean(refererOrigin && allowed.has(refererOrigin));
+  }
+
+  // When cross-origin credentials (SameSite=None) are enabled, require an explicit trusted Origin/Referer.
+  return !corsOrigin;
+}
+
+function extractBearerToken(request: FastifyRequest): string | undefined {
+  const value = firstHeaderValue(request.headers.authorization);
+  const match = typeof value === "string" ? /^Bearer\s+(.+)$/i.exec(value.trim()) : null;
+  return match?.[1];
+}
+
+function requestToken(request: FastifyRequest): string | undefined {
+  return extractBearerToken(request) ?? parseCookie(request.headers.cookie, SESSION_COOKIE_NAME);
 }
 
 function parseEventCursor(value: unknown): number {
@@ -283,17 +478,76 @@ function parseEventCursor(value: unknown): number {
   return Number.isSafeInteger(parsed) && parsed >= 0 ? parsed : 0;
 }
 
-type RuntimeErrorCode = "INVALID_COMMAND" | "UNSUPPORTED_PROTOCOL_VERSION" | "INVALID_CONTEXT";
-interface RuntimeErrorShape { readonly code: RuntimeErrorCode; readonly message: string; }
+interface HttpRuntimeError {
+  readonly statusCode: number;
+  readonly envelope: DataAgentErrorEnvelope;
+}
 
-function toRuntimeError(error: unknown): RuntimeErrorShape {
-  if (error && typeof error === "object" && "code" in error && (error as { code?: unknown }).code === "UNSUPPORTED_PROTOCOL_VERSION") {
-    return { code: "UNSUPPORTED_PROTOCOL_VERSION", message: error instanceof Error ? error.message : String(error) };
+function errorEnvelope(code: string, message: string, retryable: boolean): DataAgentErrorEnvelope {
+  return { error: { code, message, retryable } };
+}
+
+function sanitizePublicMessage(message: string, fallback: string): string {
+  const firstLine = message.split(/\r?\n/, 1)[0]?.trim() ?? "";
+  if (!firstLine) return fallback;
+  // Never leak stack frames or local filesystem paths.
+  if (/(?:^|\s)at\s+\S+\s*\(|(?:[A-Za-z]:\\|\/(?:Users|home|app|tmp|var|etc)\/)/.test(firstLine)) {
+    return fallback;
   }
-  if (error && typeof error === "object" && "code" in error && (error as { code?: unknown }).code === "INVALID_CONTEXT") {
-    return { code: "INVALID_CONTEXT", message: error instanceof Error ? error.message : String(error) };
+  return firstLine.slice(0, 300);
+}
+
+function errorCodeOf(error: unknown): string | undefined {
+  if (error && typeof error === "object" && "code" in error && typeof (error as { code?: unknown }).code === "string") {
+    return (error as { code: string }).code;
   }
-  if (error instanceof TypeError) return { code: "INVALID_COMMAND", message: error.message };
+  return undefined;
+}
+
+function toRuntimeError(error: unknown): HttpRuntimeError {
+  const code = errorCodeOf(error);
+  const rawMessage = error instanceof Error ? error.message : String(error ?? "");
+
+  if (code === "SESSION_ACCESS_DENIED" || rawMessage === "SESSION_ACCESS_DENIED") {
+    return { statusCode: 403, envelope: errorEnvelope("SESSION_ACCESS_DENIED", sanitizePublicMessage(rawMessage, "Session access denied"), false) };
+  }
+  if (code === "SESSION_BUSY") {
+    return { statusCode: 409, envelope: errorEnvelope("SESSION_BUSY", sanitizePublicMessage(rawMessage, "Session is already running an operation"), true) };
+  }
+  if (code === "CLARIFICATION_SETTLED") {
+    return { statusCode: 409, envelope: errorEnvelope("CLARIFICATION_SETTLED", sanitizePublicMessage(rawMessage, "Clarification is no longer pending"), false) };
+  }
+  if (code === "LLM_NOT_CONFIGURED" || rawMessage.startsWith("LLM_NOT_CONFIGURED")) {
+    return { statusCode: 422, envelope: errorEnvelope("LLM_NOT_CONFIGURED", sanitizePublicMessage(rawMessage, "Model is not configured. Configure a model API key in Settings."), false) };
+  }
+  if (code === "UNSUPPORTED_PROTOCOL_VERSION") {
+    return { statusCode: 400, envelope: errorEnvelope("UNSUPPORTED_PROTOCOL_VERSION", sanitizePublicMessage(rawMessage, "Unsupported protocol version"), false) };
+  }
+  if (code === "INVALID_CONTEXT") {
+    return { statusCode: 400, envelope: errorEnvelope("INVALID_CONTEXT", sanitizePublicMessage(rawMessage, "Invalid request context"), false) };
+  }
+  if (code === "INVALID_COMMAND") {
+    return { statusCode: 400, envelope: errorEnvelope("INVALID_COMMAND", sanitizePublicMessage(rawMessage, "Invalid command"), false) };
+  }
+  if (error instanceof TypeError) {
+    return { statusCode: 400, envelope: errorEnvelope("INVALID_COMMAND", sanitizePublicMessage(error.message, "Invalid DataAgent command"), false) };
+  }
   if (process.env.DATA_AGENT_DEBUG_ERRORS === "1") console.error("[data-agent] command failed:", error);
-  return { code: "INVALID_COMMAND", message: "DataAgent command failed" };
+  return { statusCode: 500, envelope: errorEnvelope("INTERNAL_ERROR", "Internal server error", true) };
+}
+
+function toUploadError(error: unknown): HttpRuntimeError {
+  const code = errorCodeOf(error);
+  const rawMessage = error instanceof Error ? error.message : String(error ?? "");
+  if (code === "FST_REQ_FILE_TOO_LARGE" || (error && typeof error === "object" && "statusCode" in error && (error as { statusCode?: unknown }).statusCode === 413)) {
+    return { statusCode: 413, envelope: errorEnvelope("WORKSPACE_FILE_TOO_LARGE", "Uploaded file exceeds the maximum allowed size.", false) };
+  }
+  if (code === "SESSION_ACCESS_DENIED" || rawMessage === "SESSION_ACCESS_DENIED" || rawMessage === "WORKSPACE_ACCESS_DENIED") {
+    return { statusCode: 403, envelope: errorEnvelope("SESSION_ACCESS_DENIED", "You do not have access to this workspace.", false) };
+  }
+  if (rawMessage === "WORKSPACE_FILE_REQUIRED") {
+    return { statusCode: 400, envelope: errorEnvelope("WORKSPACE_FILE_REQUIRED", "A valid file is required for upload.", false) };
+  }
+  if (process.env.DATA_AGENT_DEBUG_ERRORS === "1") console.error("[data-agent] workspace upload failed:", error);
+  return { statusCode: 400, envelope: errorEnvelope("WORKSPACE_UPLOAD_FAILED", "Failed to upload file to workspace.", true) };
 }

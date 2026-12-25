@@ -29,7 +29,7 @@ const AgentOrbitIcon: React.FC<AgentOrbitIconProps> = ({
         viewBox="0 0 100 100"
         width={size}
         height={size}
-        className={cn('block overflow-hidden text-current', animated && 'drop-shadow-[0_0_8px_rgba(194,65,12,0.18)]', className)}
+        className={cn('block overflow-hidden text-current', animated && 'drop-shadow-[var(--drop-shadow-orbit)]', className)}
         aria-hidden="true"
         focusable="false"
     >
@@ -41,7 +41,7 @@ const AgentOrbitIcon: React.FC<AgentOrbitIconProps> = ({
             <g className={cn('origin-[50px_50px]', animated && 'animate-orbit-nucleus motion-reduce:animate-none')}>
                 <circle className="fill-current opacity-12" cx="50" cy="50" r="18" />
                 <circle className="fill-current opacity-96" cx="50" cy="50" r="10.5" />
-                <circle className="fill-white/82" cx="46.5" cy="46.5" r="2.8" />
+                <circle className="fill-brand-foreground/82" cx="46.5" cy="46.5" r="2.8" />
             </g>
         </g>
     </svg>

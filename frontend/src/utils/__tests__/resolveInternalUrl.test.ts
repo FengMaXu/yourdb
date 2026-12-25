@@ -96,6 +96,20 @@ describe('workspace markdown link resolution', () => {
         }
     });
 
+    it('never appends access_token query parameters to workspace or publication URLs', () => {
+        window.localStorage.setItem('data-agent:auth-token', 'legacy-secret-token');
+        try {
+            const download = new URL(resolveWorkspaceDownloadUrl('data/result.csv', 'session-123'));
+            const preview = new URL(resolveWorkspacePreviewUrl('/workspace/files/preview?path=session-123%2Fdata%2Fresult.csv', 'session-123'));
+            const publication = new URL(resolveInternalUrl('/api/runtime/publications/pub-1?session_id=session-123'));
+            expect(download.searchParams.has('access_token')).toBe(false);
+            expect(preview.searchParams.has('access_token')).toBe(false);
+            expect(publication.searchParams.has('access_token')).toBe(false);
+        } finally {
+            window.localStorage.removeItem('data-agent:auth-token');
+        }
+    });
+
     it('uses the Electron workspace protocol instead of file:// HTTP paths', () => {
         window.dataAgentRuntime = { invokeRuntimeCommand: async () => ({}), subscribeRuntimeEvents: () => () => undefined };
         try {

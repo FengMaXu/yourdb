@@ -55,4 +55,22 @@ describe('AgentMarkdown workspace artifacts', () => {
         expect(html).toContain('aria-label="查看"');
         expect(html).toContain('download="publication_158d0f52.csv"');
     });
+
+    it('does not suppress focus-visible outlines on workspace links, file action buttons, or image previews', () => {
+        const components = createMarkdownComponents('session-123', vi.fn(), labels);
+        const Anchor = components?.a as React.ComponentType<any>;
+        const Img = components?.img as React.ComponentType<any>;
+
+        const fileHtml = renderToStaticMarkup(
+            <Anchor href="/workspace/files/download?path=session-123%2Fdata%2Fresult.csv">result.csv</Anchor>,
+        );
+        const imageHtml = renderToStaticMarkup(
+            <Img src="charts/sales_trend.png" alt="Sales Trend" />,
+        );
+
+        expect(fileHtml).not.toContain('focus-visible:outline-none');
+        expect(fileHtml).not.toContain('outline-none');
+        expect(imageHtml).not.toContain('focus-visible:outline-none');
+        expect(imageHtml).not.toContain('outline-none');
+    });
 });

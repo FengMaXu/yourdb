@@ -7,6 +7,11 @@ export interface ChartDataset {
   readonly rows: readonly (readonly unknown[])[];
 }
 
+export interface ChartAriaOption {
+  readonly enabled?: boolean;
+  readonly [key: string]: unknown;
+}
+
 export interface ChartCompileOptions {
   /** Interactive targets may use viewports; static targets must fit every value on the canvas. */
   readonly target: "interactive" | "static";
@@ -21,6 +26,8 @@ export interface ChartCompileOptions {
   readonly theme?: Partial<ChartTheme>;
   /** Optional series colour overrides merged over the default PALETTE. */
   readonly palette?: readonly string[];
+  /** Optional ECharts ARIA configuration; defaults to `{ enabled: true }` when omitted. */
+  readonly aria?: ChartAriaOption;
 }
 
 export type ChartErrorCode =
