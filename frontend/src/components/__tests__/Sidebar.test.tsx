@@ -4,6 +4,7 @@ import { useState } from 'react';
 import Sidebar from '../Sidebar';
 import { CHAT_VIEW, type WorkspaceView } from '../workspace-view';
 import type { Session, Task } from '../../hooks/useSession';
+import { LanguageProvider } from '../../context/LanguageContext';
 
 const runtimeApi = vi.hoisted(() => ({
     listKnowledgeViaRuntime: vi.fn(),
@@ -30,27 +31,76 @@ vi.mock('../../hooks/useSession', () => ({
     useSession: () => sessionMock,
 }));
 
+const authMock = vi.hoisted(() => ({
+    user: { username: 'admin', display_name: 'Admin User' },
+    logout: vi.fn(),
+}));
 vi.mock('../../hooks/useAuth', () => ({
-    useAuth: () => ({
-        user: { username: 'admin', display_name: 'admin' },
-        logout: vi.fn(),
-    }),
+    useAuth: () => authMock,
 }));
 
-const taskA: Task = { id: 't-1', name: '销售趋势分析', createdAt: '2026-01-01', updatedAt: '2026-01-01' };
-const sessionA1: Session = { id: 's-1', taskId: 't-1', name: '销售趋势分析', createdAt: '2026-01-01' };
-const taskB: Task = { id: 't-2', name: '季度复盘', createdAt: '2026-01-02', updatedAt: '2026-01-02' };
-const sessionB1: Session = { id: 's-2', taskId: 't-2', name: '华东区收入', createdAt: '2026-01-02' };
-const sessionB2: Session = { id: 's-3', taskId: 't-2', name: '华南区收入', createdAt: '2026-01-02' };
+const NOW = Date.now();
+const taskA: Task = {
+    id: 't-1',
+    name: '销售趋势分析',
+    createdAt: new Date(NOW - 30_000).toISOString(),
+    updatedAt: new Date(NOW - 30_000).toISOString(),
+};
+const sessionA1: Session = {
+    id: 's-1',
+    taskId: 't-1',
+    name: '销售趋势分析',
+    createdAt: new Date(NOW - 30_000).toISOString(),
+};
+const taskB: Task = {
+    id: 't-2',
+    name: '季度复盘',
+    createdAt: new Date(NOW - 24 * 3_600_000).toISOString(),
+    updatedAt: new Date(NOW - 18 * 3_600_000).toISOString(),
+};
+const sessionB1: Session = {
+    id: 's-2',
+    taskId: 't-2',
+    name: '华东区收入',
+    createdAt: new Date(NOW - 18 * 3_600_000).toISOString(),
+};
+const sessionB2: Session = {
+    id: 's-3',
+    taskId: 't-2',
+    name: '华南区收入',
+    createdAt: new Date(NOW - 26 * 3_600_000).toISOString(),
+};
 
-function SidebarHarness({ initialView = CHAT_VIEW }: { initialView?: WorkspaceView }) {
+function SidebarHarness({
+    initialView = CHAT_VIEW,
+    collapsed = false,
+    pinned = true,
+    onTogglePinned = vi.fn(),
+}: {
+    initialView?: WorkspaceView;
+    collapsed?: boolean;
+    pinned?: boolean;
+    onTogglePinned?: () => void;
+}) {
     const [activeView, setActiveView] = useState<WorkspaceView>(initialView);
-    return <Sidebar activeView={activeView} onNavigate={setActiveView} />;
+    return (
+        <LanguageProvider>
+            <Sidebar
+                activeView={activeView}
+                onNavigate={setActiveView}
+                collapsed={collapsed}
+                pinned={pinned}
+                onTogglePinned={onTogglePinned}
+            />
+        </LanguageProvider>
+    );
 }
 
-describe('Sidebar simplified navigation', () => {
+describe('Sidebar reference hierarchy, search, and compact footer', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        localStorage.clear();
+        sessionMock.createTask.mockResolvedValue(true);
         sessionMock.tasks = [taskA];
         sessionMock.sessions = [sessionA1];
         sessionMock.currentTask = taskA;
@@ -59,7 +109,7 @@ describe('Sidebar simplified navigation', () => {
             {
                 path: 'doc/metrics_catalog.md',
                 size: 512,
-                modifiedAt: Date.now(),
+                modifiedAt: NOW,
                 name: '核心指标口径',
                 description: '统一业务指标定义',
                 knowledgeId: 'kb-metrics-001',
@@ -68,48 +118,62 @@ describe('Sidebar simplified navigation', () => {
             {
                 path: 'doc/sales_schema.md',
                 size: 256,
-                modifiedAt: Date.now(),
+                modifiedAt: NOW,
                 name: '销售数据表结构',
                 knowledgeId: 'kb-schema-002',
             },
         ]);
     });
 
-    it('highlights only Current Task in chat view and only Settings in settings view, collapsing tasks when Settings opens', () => {
-        render(<SidebarHarness />);
+    it('renders BrandWordmark and a single + New pill in the header, Global settings directly, and a compact bottom utility bar', () => {
+        const onTogglePinned = vi.fn();
+        render(<SidebarHarness onTogglePinned={onTogglePinned} />);
 
-        const currentTaskBtn = screen.getByRole('button', { name: '当前任务' });
-        const settingsBtn = screen.getByRole('button', { name: '设置' });
+        // Header has BrandWordmark and a single + New pill button (no duplicate New Task list row).
+        expect(screen.getByRole('img', { name: 'yourdb' })).toBeInTheDocument();
+        const newButtons = screen.getAllByRole('button', { name: '新建任务' });
+        expect(newButtons).toHaveLength(1);
+        expect(newButtons[0]).toHaveTextContent('新建');
+        fireEvent.click(newButtons[0]);
+        expect(sessionMock.createTask).toHaveBeenCalledTimes(1);
 
-        // Chat view: Current Task is terracotta (text-brand) and expanded; Settings is neutral and collapsed.
-        expect(currentTaskBtn.className).toContain('text-brand');
-        expect(currentTaskBtn).toHaveAttribute('aria-expanded', 'true');
-        expect(settingsBtn.className).not.toContain('text-brand');
-        expect(settingsBtn).toHaveAttribute('aria-expanded', 'false');
+        // Workspace and Global section labels are present.
+        expect(screen.getByText('工作区')).toBeInTheDocument();
+        expect(screen.getByText('全局')).toBeInTheDocument();
 
-        // Primary nav omits top-level Plugins.
-        expect(screen.queryByRole('button', { name: '插件管理' })).toBeNull();
-
-        // Open Settings menu: Current Task collapses, Settings expands.
-        fireEvent.click(settingsBtn);
-        expect(currentTaskBtn).toHaveAttribute('aria-expanded', 'false');
-        expect(settingsBtn).toHaveAttribute('aria-expanded', 'true');
-
-        // Settings children: Model, Database, Channels, Advanced (no top-level Environment).
+        // Global section renders Model, Database, Channels, Advanced directly (no top-level Plugins/Environment).
         expect(screen.getByRole('button', { name: '模型' })).toBeInTheDocument();
         expect(screen.getByRole('button', { name: '数据库' })).toBeInTheDocument();
         expect(screen.getByRole('button', { name: '消息渠道' })).toBeInTheDocument();
         expect(screen.getByRole('button', { name: '高级' })).toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: '插件管理' })).toBeNull();
         expect(screen.queryByRole('button', { name: '环境' })).toBeNull();
 
-        // Navigate to Settings -> Model: only Settings and Model are active; Current Task is neutral.
+        // Clicking Model navigates to Settings -> Model and marks it active.
         fireEvent.click(screen.getByRole('button', { name: '模型' }));
-        expect(settingsBtn.className).toContain('text-brand');
-        expect(currentTaskBtn.className).not.toContain('text-brand');
         expect(screen.getByRole('button', { name: '模型' })).toHaveAttribute('aria-current', 'page');
+
+        // Compact bottom utility bar has accessible icon buttons with aria-label and title.
+        const pinBtn = screen.getByRole('button', { name: '关闭侧边栏' });
+        expect(pinBtn).toHaveAttribute('title', '关闭侧边栏');
+        expect(pinBtn).toHaveAttribute('aria-expanded', 'true');
+        expect(pinBtn).toHaveAttribute('aria-controls', 'workspace-sidebar');
+        fireEvent.click(pinBtn);
+        expect(onTogglePinned).toHaveBeenCalledTimes(1);
+
+        const langBtn = screen.getByRole('button', { name: '语言：切换到英文' });
+        expect(langBtn).toHaveAttribute('title', '语言：切换到英文');
+
+        const profileBtn = screen.getByRole('button', { name: '当前账号：Admin User' });
+        expect(profileBtn).toHaveAttribute('title', '当前账号：Admin User');
+
+        const logoutBtn = screen.getByRole('button', { name: '退出' });
+        expect(logoutBtn).toHaveAttribute('title', '退出');
+        fireEvent.click(logoutBtn);
+        expect(authMock.logout).toHaveBeenCalledTimes(1);
     });
 
-    it('flattens single-session tasks into one row and nests multi-session tasks in an expandable folder', () => {
+    it('renders relative timestamps on single-session and child session rows and session counts on multi-session folders', () => {
         sessionMock.tasks = [taskA, taskB];
         sessionMock.sessions = [sessionA1, sessionB1, sessionB2];
         sessionMock.currentTask = taskA;
@@ -117,25 +181,84 @@ describe('Sidebar simplified navigation', () => {
 
         render(<SidebarHarness />);
 
-        // Single-session task renders as a single flat row without aria-expanded.
-        const flatRows = screen.getAllByRole('button', { name: '销售趋势分析' });
-        expect(flatRows).toHaveLength(1);
-        expect(flatRows[0]).not.toHaveAttribute('aria-expanded');
-        expect(flatRows[0]).toHaveAttribute('aria-current', 'page');
+        // Single-session task renders as a flat row with relative timestamp meta ("刚刚").
+        const flatRow = screen.getByRole('button', { name: /销售趋势分析/ });
+        expect(flatRow).not.toHaveAttribute('aria-expanded');
+        expect(flatRow).toHaveAttribute('aria-current', 'page');
+        expect(flatRow).toHaveTextContent('刚刚');
 
-        // Multi-session task renders as an expandable folder containing both sessions when expanded.
-        const folderBtn = screen.getByRole('button', { name: '季度复盘' });
+        // Multi-session task renders as an expandable folder with session count meta ("2").
+        const folderBtn = screen.getByRole('button', { name: /季度复盘/ });
         expect(folderBtn).toHaveAttribute('aria-expanded', 'false');
+        expect(folderBtn).toHaveTextContent('2');
+
+        // Expanding reveals child sessions with relative timestamps ("18h", "1d").
         fireEvent.click(folderBtn);
         expect(folderBtn).toHaveAttribute('aria-expanded', 'true');
-        expect(screen.getByRole('button', { name: '华东区收入' })).toBeInTheDocument();
-        expect(screen.getByRole('button', { name: '华南区收入' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: /华东区收入/ })).toHaveTextContent('18h');
+        expect(screen.getByRole('button', { name: /华南区收入/ })).toHaveTextContent('1d');
+    });
+
+    it('filters tasks, child sessions, and knowledge entries in real time, and supports one-click clear on empty results', async () => {
+        sessionMock.tasks = [taskA, taskB];
+        sessionMock.sessions = [sessionA1, sessionB1, sessionB2];
+        sessionMock.currentTask = taskA;
+        sessionMock.currentSession = sessionA1;
+
+        render(<SidebarHarness />);
+
+        const searchInput = screen.getByRole('searchbox', { name: '搜索' });
+
+        // Filter by child session name: auto-expands parent folder and hides non-matching tasks/sessions.
+        fireEvent.change(searchInput, { target: { value: '华南' } });
+        expect(screen.queryByRole('button', { name: /销售趋势分析/ })).toBeNull();
+        expect(screen.getByRole('button', { name: /季度复盘/ })).toHaveAttribute('aria-expanded', 'true');
+        expect(screen.getByRole('button', { name: /华南区收入/ })).toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: /华东区收入/ })).toBeNull();
+
+        // Filter by knowledge title: loads and surfaces matching knowledge document.
+        fireEvent.change(searchInput, { target: { value: '核心指标' } });
+        expect(await screen.findByRole('button', { name: '核心指标口径' })).toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: '销售数据表结构' })).toBeNull();
+
+        // Unmatched query shows empty filter note with one-click clear button.
+        expect(screen.getByRole('status')).toHaveTextContent('未找到匹配的任务或会话');
+        const clearButtons = screen.getAllByRole('button', { name: '清除搜索' });
+        fireEvent.click(clearButtons[clearButtons.length - 1]);
+
+        expect(searchInput).toHaveValue('');
+        expect(screen.getByRole('button', { name: /销售趋势分析/ })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: /季度复盘/ })).toBeInTheDocument();
+    });
+
+    it('renders complete English translations when locale is en', () => {
+        localStorage.setItem('app_language', 'en');
+        sessionMock.tasks = [taskA, taskB];
+        sessionMock.sessions = [sessionA1, sessionB1, sessionB2];
+        sessionMock.currentTask = taskA;
+        sessionMock.currentSession = sessionA1;
+
+        render(<SidebarHarness />);
+
+        expect(screen.getByRole('button', { name: 'New Task' })).toHaveTextContent('New');
+        expect(screen.getByPlaceholderText('Search')).toBeInTheDocument();
+        expect(screen.getByText('Workspace')).toBeInTheDocument();
+        expect(screen.getByText('Global')).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: /销售趋势分析/ })).toHaveTextContent('now');
+        expect(screen.getByRole('button', { name: 'Model' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Database' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Channels' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Advanced' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Close sidebar' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Language: Switch to Chinese' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Account: Admin User' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Sign out' })).toBeInTheDocument();
     });
 
     it('collapses single-root doc/ in Knowledge Base, omits inline IDs, and keeps metadata in row tooltips', async () => {
         render(<SidebarHarness />);
 
-        fireEvent.click(screen.getByRole('button', { name: '知识库' }));
+        fireEvent.click(screen.getByRole('button', { name: /知识库/ }));
 
         const metricsRow = await screen.findByRole('button', { name: '核心指标口径' });
         expect(metricsRow).toBeInTheDocument();
@@ -159,7 +282,7 @@ describe('Sidebar simplified navigation', () => {
 
         render(<SidebarHarness />);
 
-        fireEvent.click(screen.getByRole('button', { name: '知识库' }));
+        fireEvent.click(screen.getByRole('button', { name: /知识库/ }));
         fireEvent.click(await screen.findByRole('button', { name: '销售数据表结构' }));
         fireEvent.click(await screen.findByRole('button', { name: '编辑文件' }));
 

@@ -1,6 +1,22 @@
 import { type ChartSpec, type FieldMeta } from "@data-agent/contracts";
 import type { ChartCompileOptions, ChartDataset, ChartError, PresentationNotice } from "../types.js";
-import { axisTitle, categoryLabel, fieldLabel, fieldTitle, isPercentDisplay, isZonedTemporal, numericCell, type QuantitativeMeta } from "../semantics.js";
+import { axisTitle, categoryLabel, fieldLabel, fieldTitle, isPercentDisplay, isZonedTemporal, numericCell, resolvePalette, type QuantitativeMeta } from "../semantics.js";
+import { resolveTheme, type ChartTheme } from "../theme.js";
+
+/** A #rrggbb, #rgb, or rgb(r, g, b) colour at the given opacity, or undefined for any other colour value. */
+export function withAlpha(color: unknown, alpha: number): string | undefined {
+  if (typeof color !== "string") return undefined;
+  const trimmed = color.trim();
+  if (/^#[0-9a-f]{6}$/i.test(trimmed)) {
+    return `rgba(${[1, 3, 5].map((offset) => parseInt(trimmed.slice(offset, offset + 2), 16)).join(", ")}, ${alpha})`;
+  }
+  if (/^#[0-9a-f]{3}$/i.test(trimmed)) {
+    return `rgba(${[1, 2, 3].map((offset) => parseInt(trimmed[offset]! + trimmed[offset]!, 16)).join(", ")}, ${alpha})`;
+  }
+  const rgb = /^rgb\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*\)$/i.exec(trimmed);
+  if (rgb) return `rgba(${rgb[1]}, ${rgb[2]}, ${rgb[3]}, ${alpha})`;
+  return undefined;
+}
 
 /** Compile context and helpers shared by every mark. */
 
@@ -36,6 +52,8 @@ export class CompileContext {
   readonly notices: PresentationNotice[] = [];
   readonly width: number;
   readonly height: number;
+  readonly theme: ChartTheme;
+  readonly palette: readonly string[];
   private readonly columnIndex = new Map<string, number>();
   private readonly fields: Readonly<Record<string, FieldMeta>>;
 
@@ -44,6 +62,8 @@ export class CompileContext {
     this.fields = options.fields ?? spec.fields ?? {};
     this.width = options.width ?? DEFAULT_WIDTH;
     this.height = options.height ?? DEFAULT_HEIGHT;
+    this.theme = resolveTheme(options.theme);
+    this.palette = resolvePalette(options.palette);
   }
 
   fail(error: ChartError): void {

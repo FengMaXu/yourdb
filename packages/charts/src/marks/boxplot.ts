@@ -1,6 +1,6 @@
 import { type BoxplotChart } from "@data-agent/contracts";
 import type { ChartOption } from "../types.js";
-import { PALETTE, displayScale, fieldLabel, fieldTitle, formatValue } from "../semantics.js";
+import { displayScale, fieldLabel, fieldTitle, formatValue } from "../semantics.js";
 import { type Measure, CompileContext, temporalNotice, orderCategories, categoryAxis, valueAxis, refuseSelection } from "./shared.js";
 import type { MarkDefinition } from "./types.js";
 
@@ -45,7 +45,7 @@ function compileBoxplot(context: CompileContext, chart: BoxplotChart): ChartOpti
   const meta = stats[2]!.meta;
   const names = ["最小值", "Q1", "中位数", "Q3", "最大值"];
   return {
-    color: [...PALETTE],
+    color: [...context.palette],
     ...(context.options.target === "static" ? { animation: false } : {}),
     tooltip: {
       trigger: "item",
@@ -58,7 +58,7 @@ function compileBoxplot(context: CompileContext, chart: BoxplotChart): ChartOpti
       type: "boxplot",
       name: fieldTitle(stats[2]!.field, meta),
       data: order.map((label) => stats.map((stat) => stat.values[labels.indexOf(label)]! * scale)),
-      itemStyle: { color: "#EEF2F6", borderColor: PALETTE[0] },
+      itemStyle: { color: context.theme.grid, borderColor: context.palette[0] },
     }],
   };
 }

@@ -114,7 +114,9 @@ if (existsSync(path.join(webDist, "index.html"))) {
   if (fastifyStatic) {
     await app.register(fastifyStatic, { root: webDist, prefix: "/" });
     app.setNotFoundHandler((request, reply) => {
-      if (request.url.startsWith("/api/") || request.method !== "GET") return reply.code(404).send({ error: { code: "NOT_FOUND" } });
+      const pathname = request.url.split("?")[0];
+      if (pathname.startsWith("/api/") || request.method !== "GET") return reply.code(404).send({ error: { code: "NOT_FOUND" } });
+      if (pathname.startsWith("/app/assets/")) return reply.sendFile(pathname.slice("/app/".length));
       return reply.sendFile("index.html");
     });
   } else console.warn("[data-agent-web] @fastify/static not installed; renderer not served");

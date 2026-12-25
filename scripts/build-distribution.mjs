@@ -9,9 +9,9 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from
 import path from "node:path";
 
 const root = path.resolve(new URL("..", import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1"));
-function run(cmd) {
+function run(cmd, env) {
   console.log(`> ${cmd}`);
-  execSync(cmd, { stdio: "inherit", cwd: root });
+  execSync(cmd, { stdio: "inherit", cwd: root, ...(env ? { env } : {}) });
 }
 function normalizeGeneratedBundle(file) {
   const content = readFileSync(path.join(root, file), "utf8");
@@ -26,7 +26,7 @@ run("npm run build:runtime");
 for (const pkg of ["@data-agent/database", "@data-agent/mcp-plugins", "@data-agent/transport", "@data-agent/channel-feishu", "@data-agent/channel-weixin", "@data-agent/electron-host", "@data-agent/mcp-sqlite", "@data-agent/server", "@data-agent/mcp-mysql", "@data-agent/mcp-pg"]) {
   run(`npm run build --workspace=${pkg}`);
 }
-run("npm run build --workspace=frontend");
+run("npm run build --workspace=frontend", { ...process.env, VITE_ENABLE_KIT: "" });
 
 // The bundles under frontend/electron-host/ are generated and gitignored. They
 // ship with external source maps (chained through the tsc .js.map files) so

@@ -424,11 +424,7 @@ describe('Sidebar and drawer keyboard accessibility', () => {
     fireEvent.click(trigger);
     expect(await screen.findByRole('button', { name: 'Close' })).toBeInTheDocument();
 
-    // Navigate to Settings from the sidebar while ToolPanel is open.
-    const settingsToggle = screen.getByRole('button', { name: 'Settings' });
-    settingsToggle.focus();
-    fireEvent.click(settingsToggle);
-
+    // Navigate directly to Model from the expanded desktop sidebar while ToolPanel is open.
     const modelSectionButton = await screen.findByRole('button', { name: 'Model' });
     modelSectionButton.focus();
     fireEvent.click(modelSectionButton);

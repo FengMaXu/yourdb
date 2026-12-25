@@ -28,6 +28,8 @@ workspace/
 /evaluations/spider2/.env.local
 test_output.txt
 *.png
+!tests/visual-baselines/
+!tests/visual-baselines/*.png
 *.mp4
 *.csv
 

@@ -43,6 +43,8 @@ const OUTPUT_FINGERPRINTS: Readonly<Record<string, string>> = {
   "13.5": "d3fc5358",
   // 14: enable ECharts ARIA descriptions (`aria: { enabled: true }`) by default on every compiled option.
   "14.5": "15c8a680",
+  // Theme 6: warm-stone chrome (applied to standard and compact densities) and --chart-1..5 aligned palette matching DESIGN.md and theme.css.
+  "14.6": "921de20f",
 };
 
 const data = { kind: "publication", receiptId: "publication_1" } as const;

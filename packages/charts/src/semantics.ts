@@ -3,10 +3,22 @@ import type { FieldMeta } from "@data-agent/contracts";
 export type QuantitativeMeta = Extract<FieldMeta, { type: "quantitative" }>;
 
 /**
- * The eight-colour business palette, in series order: a confident blue leads, and neighbours differ in hue
- * and lightness so two to four series stay apart on a white tile.
+ * The eight-colour warm-stone compatible palette, in series order: its first five
+ * colours match --chart-1 through --chart-5 in frontend/src/styles/theme.css,
+ * led by brand orange, with distinct hues retained for up to eight series.
  */
-export const PALETTE = ["#2F6FDB", "#F28A30", "#22A38A", "#7B61D1", "#E8B53A", "#E05A6F", "#4FB3E8", "#8A94A6"] as const;
+export const PALETTE = ["#c2410c", "#0f766e", "#1d4ed8", "#a16207", "#7c3aed", "#be185d", "#0284c7", "#78716c"] as const;
+
+/** Merge optional palette overrides over the default eight-colour series palette. */
+export function resolvePalette(override?: readonly string[]): readonly string[] {
+  if (!override || override.length === 0) return PALETTE;
+  const merged: string[] = [...PALETTE];
+  override.forEach((color, index) => {
+    const trimmed = typeof color === "string" ? color.trim() : "";
+    if (trimmed.length > 0) merged[index] = trimmed;
+  });
+  return merged;
+}
 
 /** Plain decimal text as stored results carry DECIMAL columns; the same rule as the Physical Profile. */
 const DECIMAL_TEXT = /^-?(0|[1-9]\d*)(\.\d+)?$/;

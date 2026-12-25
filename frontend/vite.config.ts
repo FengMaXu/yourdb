@@ -14,5 +14,9 @@ export default defineConfig(({ command }) => ({
   // `@/…` is how shadcn/ui components import each other.
   resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
   // The landing page's download panel shows the desktop version it links to.
-  define: { 'import.meta.env.VITE_APP_VERSION': JSON.stringify(version) },
+  // VITE_ENABLE_KIT defaults to empty so production builds tree-shake KitPage out.
+  define: {
+    'import.meta.env.VITE_APP_VERSION': JSON.stringify(version),
+    'import.meta.env.VITE_ENABLE_KIT': JSON.stringify(process.env.VITE_ENABLE_KIT ?? ''),
+  },
 }))

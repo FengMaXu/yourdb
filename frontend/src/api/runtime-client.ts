@@ -82,11 +82,11 @@ export async function listTasksViaRuntime(): Promise<Array<{ id: string; name: s
 }
 
 
-export async function listSessionsViaRuntime(taskId?: string): Promise<Array<{ id: string; taskId?: string; name: string }>> {
+export async function listSessionsViaRuntime(taskId?: string): Promise<Array<{ id: string; taskId?: string; name: string; createdAt?: number; updatedAt?: number }>> {
   const envelope = await getRuntimeClient().dispatch({ type: "session.list", ...(taskId ? { taskId } : {}) });
   const result = envelope.response;
   if (result.type !== "list.result") throw new Error("UNEXPECTED_RESPONSE");
-  return result.items as Array<{ id: string; taskId?: string; name: string }>;
+  return result.items as Array<{ id: string; taskId?: string; name: string; createdAt?: number; updatedAt?: number }>;
 }
 
 export async function createSessionViaRuntime(taskId: string, name?: string): Promise<{ id: string; taskId?: string; name?: string; createdAt?: number }> {

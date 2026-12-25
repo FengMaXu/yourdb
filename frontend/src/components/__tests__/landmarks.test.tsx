@@ -158,8 +158,7 @@ describe('Workspace shell and landing page landmarks', () => {
         expect(chatSection).toBeInTheDocument();
         expect(await runLandmarkAxe(container)).toEqual([]);
 
-        // Switch to Settings -> Model view via Sidebar
-        fireEvent.click(screen.getByRole('button', { name: '设置' }));
+        // Switch to Settings -> Model view via Sidebar Global section
         fireEvent.click(await screen.findByRole('button', { name: '模型' }));
 
         await waitFor(() => {

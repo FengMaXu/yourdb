@@ -1,8 +1,9 @@
+import * as echarts from 'echarts/core';
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { MARKS, compileChart, exampleDataset, type ChartDataset } from '@data-agent/charts';
+import { MARKS, PALETTE, THEME, compileChart, exampleDataset, type ChartDataset } from '@data-agent/charts';
 import { LanguageProvider } from '../../context/LanguageContext';
-import ChartSpecWidget from './ChartSpecWidget';
+import ChartSpecWidget, { readChartCssTokens, type ChartSpecWidgetData } from './ChartSpecWidget';
 
 const measure = { type: 'quantitative', storage: 'raw', additivity: 'additive' } as const;
 
@@ -241,5 +242,130 @@ describe('ChartSpecWidget modular echarts/core registration', () => {
         expect(ariaLabel).toContain('100');
         expect(ariaLabel).toContain('West');
         expect(ariaLabel).toContain('200');
+    });
+
+    it('falls back cleanly to warm-stone defaults when CSS custom properties are empty', () => {
+        document.documentElement.removeAttribute('style');
+        expect(readChartCssTokens()).toEqual({});
+
+        const sampleWidget: ChartSpecWidgetData = {
+            title: 'Regional Sales',
+            chartSpec: {
+                version: 1,
+                data: { kind: 'publication', receiptId: 'pub_1' },
+                fields: {
+                    sales: { type: 'quantitative', storage: 'raw', unit: '元', additivity: 'additive', label: '销售额' },
+                },
+                chart: {
+                    mark: 'cartesian',
+                    x: { field: 'region' },
+                    layers: [{ type: 'bar', y: { field: 'sales' } }],
+                    highlight: { values: ['East'], tone: 'focus' },
+                },
+            },
+            dataset: {
+                columns: ['region', 'sales'],
+                rows: [['East', 120], ['West', 80]],
+            },
+        };
+
+        render(
+            <LanguageProvider>
+                <ChartSpecWidget widget={sampleWidget} />
+            </LanguageProvider>,
+        );
+
+        const canvas = screen.getByTestId('chart-spec-canvas');
+        const option = echarts.getInstanceByDom(canvas)?.getOption() as Record<string, any> | undefined;
+        expect(option).toBeDefined();
+        expect(option?.color).toEqual([...PALETTE]);
+        expect(option?.series?.[0]?.data?.[0]?.itemStyle?.color).toBe(THEME.focus);
+        expect(option?.series?.[0]?.data?.[1]?.itemStyle?.color).toBe(THEME.context);
+        expect(option?.xAxis?.[0]?.axisLabel?.color).toBe(THEME.muted);
+        expect(option?.xAxis?.[0]?.axisLine?.lineStyle?.color).toBe(THEME.rule);
+        expect(option?.yAxis?.[0]?.axisLabel?.color).toBe(THEME.muted);
+        expect(option?.yAxis?.[0]?.splitLine?.lineStyle?.color).toBe(THEME.grid);
+        expect(option?.tooltip?.[0]?.backgroundColor).toBe(THEME.tooltip);
+        expect(option?.tooltip?.[0]?.textStyle?.color).toBe(THEME.surface);
+    });
+
+    it('reads live CSS custom properties from :root and passes them to compileChart', async () => {
+        try {
+            document.documentElement.style.setProperty('--brand', '#9a3412');
+            document.documentElement.style.setProperty('--border-strong', '#e7e5e4');
+            document.documentElement.style.setProperty('--muted-foreground', '#57534e');
+            document.documentElement.style.setProperty('--border', '#d6d3d1');
+            document.documentElement.style.setProperty('--muted', '#f0efed');
+            document.documentElement.style.setProperty('--foreground', '#292524');
+            document.documentElement.style.setProperty('--background', '#fffbeb');
+            document.documentElement.style.setProperty('--chart-1', '#ea580c');
+            document.documentElement.style.setProperty('--chart-2', '#115e59');
+
+            const tokens = readChartCssTokens();
+            expect(tokens.theme).toMatchObject({
+                focus: '#9a3412',
+                context: '#e7e5e4',
+                muted: '#57534e',
+                rule: '#d6d3d1',
+                grid: '#f0efed',
+                tooltip: '#292524',
+                surface: '#fffbeb',
+            });
+            expect(tokens.palette?.slice(0, 2)).toEqual(['#ea580c', '#115e59']);
+
+            const sampleWidget: ChartSpecWidgetData = {
+                title: 'Regional Sales',
+                chartSpec: {
+                    version: 1,
+                    data: { kind: 'publication', receiptId: 'pub_1' },
+                    fields: {
+                        sales: { type: 'quantitative', storage: 'raw', unit: '元', additivity: 'additive', label: '销售额' },
+                    },
+                    chart: {
+                        mark: 'cartesian',
+                        x: { field: 'region' },
+                        layers: [{ type: 'bar', y: { field: 'sales' } }],
+                        highlight: { values: ['East'], tone: 'focus' },
+                    },
+                },
+                dataset: {
+                    columns: ['region', 'sales'],
+                    rows: [['East', 120], ['West', 80]],
+                },
+            };
+
+            render(
+                <LanguageProvider>
+                    <ChartSpecWidget widget={sampleWidget} />
+                </LanguageProvider>,
+            );
+
+            const canvas = screen.getByTestId('chart-spec-canvas');
+            const option = echarts.getInstanceByDom(canvas)?.getOption() as Record<string, any> | undefined;
+            expect(option).toBeDefined();
+            expect(option?.color?.slice(0, 2)).toEqual(['#ea580c', '#115e59']);
+            expect(option?.color?.slice(2)).toEqual([...PALETTE.slice(2)]);
+            expect(option?.series?.[0]?.data?.[0]?.itemStyle?.color).toBe('#9a3412');
+            expect(option?.series?.[0]?.data?.[1]?.itemStyle?.color).toBe('#e7e5e4');
+            expect(option?.xAxis?.[0]?.axisLabel?.color).toBe('#57534e');
+            expect(option?.xAxis?.[0]?.axisLine?.lineStyle?.color).toBe('#d6d3d1');
+            expect(option?.yAxis?.[0]?.splitLine?.lineStyle?.color).toBe('#f0efed');
+            expect(option?.tooltip?.[0]?.backgroundColor).toBe('#292524');
+            expect(option?.tooltip?.[0]?.textStyle?.color).toBe('#fffbeb');
+
+            // Verify runtime theme switching (e.g. toggling .dark and updating CSS tokens) recompiles the chart.
+            document.documentElement.classList.add('dark');
+            document.documentElement.style.setProperty('--muted-foreground', '#a8a29e');
+            document.documentElement.style.setProperty('--foreground', '#fafaf9');
+
+            await vi.waitFor(() => {
+                const updated = echarts.getInstanceByDom(canvas)?.getOption() as Record<string, any> | undefined;
+                expect(updated?.xAxis?.[0]?.axisLabel?.color).toBe('#a8a29e');
+                expect(updated?.tooltip?.[0]?.backgroundColor).toBe('#fafaf9');
+            });
+        } finally {
+            document.documentElement.classList.remove('dark');
+            document.documentElement.removeAttribute('style');
+        }
     });
 });

@@ -26,7 +26,7 @@ import {
 import { LegacyGridContainLabel } from 'echarts/features';
 import { CanvasRenderer } from 'echarts/renderers';
 import { AlertTriangle, Download, Maximize2, RotateCcw, Table2 } from 'lucide-react';
-import { compileChart, type ChartDataset, type PresentationNotice, type SemanticsCheck } from '@data-agent/charts';
+import { compileChart, type ChartDataset, type ChartTheme, type PresentationNotice, type SemanticsCheck } from '@data-agent/charts';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
@@ -77,6 +77,49 @@ export interface ChartSpecWidgetData {
 
 /** ECharts measures its box when it mounts, so the size is set inline: it must hold wherever the widget renders, stylesheet or not. */
 const CANVAS_SIZE = { width: '100%', height: 360 } as const;
+
+const CHART_PALETTE_TOKENS = ['--chart-1', '--chart-2', '--chart-3', '--chart-4', '--chart-5'] as const;
+
+const CHART_THEME_TOKENS: ReadonlyArray<readonly [keyof ChartTheme, string]> = [
+    ['ink', '--foreground'],
+    ['inkSoft', '--body-strong'],
+    ['muted', '--muted-foreground'],
+    ['rule', '--border'],
+    ['grid', '--muted'],
+    ['page', '--paper'],
+    ['surface', '--background'],
+    ['focus', '--brand'],
+    ['context', '--border-strong'],
+    ['good', '--success'],
+    ['bad', '--destructive'],
+    ['neutral', '--muted-foreground'],
+    ['tooltip', '--foreground'],
+];
+
+/** Read live CSS custom properties from :root; returns empty overrides when tokens are absent (e.g. jsdom/SSR). */
+export function readChartCssTokens(): { readonly theme?: Partial<ChartTheme>; readonly palette?: readonly string[] } {
+    if (typeof document === 'undefined' || typeof getComputedStyle !== 'function') return {};
+    const style = getComputedStyle(document.documentElement);
+    const read = (token: string) => style.getPropertyValue(token).trim();
+
+    const themeEntries: Partial<Record<keyof ChartTheme, string>> = {};
+    let hasTheme = false;
+    for (const [key, token] of CHART_THEME_TOKENS) {
+        const value = read(token);
+        if (value) {
+            themeEntries[key] = value;
+            hasTheme = true;
+        }
+    }
+
+    const paletteValues = CHART_PALETTE_TOKENS.map(read);
+    const hasPalette = paletteValues.some((value) => value.length > 0);
+
+    return {
+        ...(hasTheme ? { theme: themeEntries } : {}),
+        ...(hasPalette ? { palette: paletteValues } : {}),
+    };
+}
 
 /** Initial row limit in the expandable data table so large datasets keep chat scrolling responsive. */
 const INITIAL_DATA_TABLE_ROWS = 20;
@@ -129,9 +172,22 @@ const ChartSpecWidget: React.FC<{ widget: ChartSpecWidgetData }> = ({ widget }) 
     const chartRef = useRef<echarts.ECharts | null>(null);
     const echartsSummaryRef = useRef<string | null>(null);
     const [retryCount, setRetryCount] = useState(0);
+    const [themeRevision, setThemeRevision] = useState(0);
     const [renderError, setRenderError] = useState<string | null>(null);
     const [showDataTable, setShowDataTable] = useState(false);
     const [showAllTableRows, setShowAllTableRows] = useState(false);
+
+    useEffect(() => {
+        if (typeof document === 'undefined' || typeof MutationObserver === 'undefined') return;
+        const observer = new MutationObserver(() => {
+            setThemeRevision((revision) => revision + 1);
+        });
+        observer.observe(document.documentElement, {
+            attributes: true,
+            attributeFilter: ['class', 'style', 'data-theme'],
+        });
+        return () => observer.disconnect();
+    }, []);
 
     const trimmedTitle = widget.title?.trim() ?? '';
     const fallbackChartLabel = trimmedTitle
@@ -140,14 +196,15 @@ const ChartSpecWidget: React.FC<{ widget: ChartSpecWidgetData }> = ({ widget }) 
 
     const compiled = useMemo<SafeCompileResult>(() => {
         void retryCount;
+        void themeRevision;
         try {
-            return compileChart(widget.chartSpec, widget.dataset, { target: 'interactive' });
+            return compileChart(widget.chartSpec, widget.dataset, { target: 'interactive', ...readChartCssTokens() });
         } catch (error) {
             console.error('Chart compilation threw an unexpected error:', error);
             const message = error instanceof Error ? error.message : String(error ?? '');
             return { ok: false, thrown: message.trim() || t('widgets.chartRenderErrorHint') };
         }
-    }, [widget.chartSpec, widget.dataset, retryCount, t]);
+    }, [widget.chartSpec, widget.dataset, retryCount, themeRevision, t]);
 
     useEffect(() => {
         setRenderError(null);
