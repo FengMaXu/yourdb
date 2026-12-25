@@ -59,7 +59,7 @@ vi.mock('../../hooks/useMediaQuery', () => ({
     NARROW_QUERY: '(max-width: 720px)',
     useMediaQuery: (query: string) => {
         if (query === '(max-width: 720px)') return mockMedia.narrow;
-        if (query === '(max-width: 1100px)') return mockMedia.overlay;
+        if (query === '(max-width: 1119px)') return mockMedia.overlay;
         return false;
     },
 }));
@@ -406,7 +406,7 @@ describe('WorkspaceInspector', () => {
         expect(within(inspector).getByRole('tab', { name: 'Context' })).toHaveAttribute('aria-selected', 'true');
         expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 
-        // Desktop viewport (> 1100px) renders vertical resize separator
+        // Desktop viewport (>= 1120px) renders vertical resize separator
         expect(screen.getByRole('separator')).toBeInTheDocument();
 
         // Switching to Setup keeps the same docked shell + resize separator
@@ -415,7 +415,7 @@ describe('WorkspaceInspector', () => {
         expect(screen.getByRole('separator')).toBeInTheDocument();
     });
 
-    it('renders Setup as an overlay drawer without squeezing chat at tablet widths (721px-1100px)', async () => {
+    it('renders Setup as an overlay drawer without squeezing chat at tablet widths (721px-1119px)', async () => {
         mockMedia.narrow = false;
         mockMedia.overlay = true;
 
@@ -430,8 +430,8 @@ describe('WorkspaceInspector', () => {
 
         const inspector = await screen.findByRole('complementary', { name: 'Session Inspector' });
         expect(within(inspector).getByRole('tab', { name: 'Setup' })).toHaveAttribute('aria-selected', 'true');
-        expect(inspector.className).toContain('max-[1100px]:absolute');
-        expect(inspector.className).toContain('max-[1100px]:z-drawer');
+        expect(inspector.className).toContain('max-[1119px]:absolute');
+        expect(inspector.className).toContain('max-[1119px]:z-drawer');
 
         // Desktop resize separator is NOT mounted in overlay mode
         expect(screen.queryByRole('separator')).not.toBeInTheDocument();

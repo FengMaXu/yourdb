@@ -33,7 +33,7 @@ import { SkipLink } from './components/SkipLink';
 
 type StartupState = 'checking' | 'ready' | 'error';
 
-const INSPECTOR_OVERLAY_QUERY = '(max-width: 1100px)';
+const INSPECTOR_OVERLAY_QUERY = '(max-width: 1119px)';
 
 interface AppShellProps {
   startupState: StartupState;
@@ -278,10 +278,9 @@ const AppShell: React.FC<AppShellProps> = ({ startupState, startupError, onRetry
     const sidebarWidth = parseFloat(
       getComputedStyle(document.documentElement).getPropertyValue(isSidebarOpen ? '--sidebar-width' : '--sidebar-rail-width'),
     ) || (isSidebarOpen ? 184 : 64);
-    const chromeAllowance = 40;
     return Math.max(
       CHAT_PANEL_MIN_WIDTH + TOOL_PANEL_MIN_WIDTH,
-      window.innerWidth - sidebarWidth - chromeAllowance,
+      window.innerWidth - sidebarWidth,
     );
   }, [isSidebarOpen]);
 
@@ -527,8 +526,8 @@ const AppShell: React.FC<AppShellProps> = ({ startupState, startupError, onRetry
           onStartSetup={openSetupInInspector}
         />
 
-        {/* The framed workspace: inset on a wide window, edge to edge on a phone. */}
-        <div className="relative m-3.5 flex min-h-0 flex-1 overflow-hidden rounded-xl border border-border bg-[var(--frame-surface)] p-0 shadow-shell max-[1100px]:m-2 max-[720px]:m-0 max-[720px]:rounded-none max-[720px]:border-0">
+        {/* Full-bleed edge-to-edge workspace shell. */}
+        <div className="relative flex min-h-0 w-full flex-1 overflow-hidden bg-[var(--frame-surface)] p-0">
           {isNarrow && isSidebarOpen && (
             <div
               className="fixed inset-0 z-20 bg-overlay"
@@ -594,7 +593,7 @@ const AppShell: React.FC<AppShellProps> = ({ startupState, startupError, onRetry
               <div
                 ref={chatMainPaneRef}
                 tabIndex={-1}
-                className="relative flex min-h-0 min-w-[560px] flex-auto overflow-hidden focus:outline-none max-[1100px]:min-w-0"
+                className="relative flex min-h-0 min-w-[560px] flex-auto overflow-hidden focus:outline-none max-[1119px]:min-w-0"
                 style={!isInspectorOverlay && isInspectorOpen && chatPaneWidth ? { flex: `0 0 ${chatPaneWidth}px`, width: chatPaneWidth } : undefined}
               >
                 {isInspectorOpen && !isInspectorOverlay && (

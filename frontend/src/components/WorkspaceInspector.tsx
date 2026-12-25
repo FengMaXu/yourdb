@@ -22,6 +22,7 @@ import {
     DialogTitle,
 } from '@/components/ui/dialog';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Textarea } from '@/components/ui/textarea';
 import { cn } from '@/lib/utils';
 import type { KnowledgeFile } from '../api/client';
 import {
@@ -184,13 +185,15 @@ const OverviewTab: React.FC<OverviewTabProps> = ({ fileCount, onNavigateTab }) =
                             <dt className="shrink-0 text-muted-foreground">{t('inspector.field.model')}</dt>
                             <dd className="m-0 truncate text-foreground">
                                 {readiness.model === 'missing' ? (
-                                    <button
+                                    <Button
                                         type="button"
+                                        variant="unstyled"
+                                        size="none"
                                         onClick={() => onNavigateTab('setup')}
-                                        className="cursor-pointer border-0 bg-transparent p-0 text-[13px] font-medium text-brand hover:underline"
+                                        className="border-0 bg-transparent p-0 text-[13px] font-medium text-brand hover:underline"
                                     >
                                         {modelStatusLabel}
-                                    </button>
+                                    </Button>
                                 ) : (
                                     <span>{modelStatusLabel}</span>
                                 )}
@@ -200,13 +203,15 @@ const OverviewTab: React.FC<OverviewTabProps> = ({ fileCount, onNavigateTab }) =
                             <dt className="shrink-0 text-muted-foreground">{t('inspector.field.database')}</dt>
                             <dd className="m-0 truncate text-foreground" title={databaseStatusLabel}>
                                 {readiness.database === 'missing' ? (
-                                    <button
+                                    <Button
                                         type="button"
+                                        variant="unstyled"
+                                        size="none"
                                         onClick={() => onNavigateTab('setup')}
-                                        className="cursor-pointer border-0 bg-transparent p-0 text-[13px] font-medium text-brand hover:underline"
+                                        className="border-0 bg-transparent p-0 text-[13px] font-medium text-brand hover:underline"
                                     >
                                         {databaseStatusLabel}
-                                    </button>
+                                    </Button>
                                 ) : (
                                     <span>{databaseStatusLabel}</span>
                                 )}
@@ -225,27 +230,31 @@ const OverviewTab: React.FC<OverviewTabProps> = ({ fileCount, onNavigateTab }) =
                         <div className="flex items-center justify-between gap-3">
                             <dt className="shrink-0 text-muted-foreground">{t('inspector.field.outputFiles')}</dt>
                             <dd className="m-0 text-foreground tabular-nums">
-                                <button
+                                <Button
                                     type="button"
+                                    variant="unstyled"
+                                    size="none"
                                     onClick={() => onNavigateTab('files')}
-                                    className="cursor-pointer border-0 bg-transparent p-0 text-[13px] text-foreground hover:text-brand hover:underline"
+                                    className="border-0 bg-transparent p-0 text-[13px] text-foreground hover:text-brand hover:underline"
                                 >
                                     {fileCount === null
                                         ? '—'
                                         : t('inspector.filesCount').replace('{count}', String(fileCount))}
-                                </button>
+                                </Button>
                             </dd>
                         </div>
                         <div className="flex items-center justify-between gap-3">
                             <dt className="shrink-0 text-muted-foreground">{t('inspector.field.contextDocs')}</dt>
                             <dd className="m-0 text-foreground tabular-nums">
-                                <button
+                                <Button
                                     type="button"
+                                    variant="unstyled"
+                                    size="none"
                                     onClick={() => onNavigateTab('context')}
-                                    className="cursor-pointer border-0 bg-transparent p-0 text-[13px] text-foreground hover:text-brand hover:underline"
+                                    className="border-0 bg-transparent p-0 text-[13px] text-foreground hover:text-brand hover:underline"
                                 >
                                     {t('inspector.attachedCount').replace('{count}', String(attachedFiles.length))}
-                                </button>
+                                </Button>
                             </dd>
                         </div>
                     </dl>
@@ -412,14 +421,16 @@ const ContextTab: React.FC<ContextTabProps> = ({
             <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-[var(--frame-surface)]">
                 <div className="flex shrink-0 items-start justify-between gap-2 border-b border-border bg-[var(--frame-surface)] px-[22px] py-3">
                     <div className="min-w-0 flex-1">
-                        <button
+                        <Button
                             type="button"
+                            variant="unstyled"
+                            size="none"
                             onClick={handleBackToList}
-                            className="mb-1.5 inline-flex cursor-pointer items-center gap-1 border-0 bg-transparent p-0 text-[11.5px] font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+                            className="mb-1.5 inline-flex items-center gap-1 rounded-sm border-0 bg-transparent p-0 text-[11.5px] font-medium text-muted-foreground transition-colors hover:text-foreground"
                         >
                             <ArrowLeft className="size-3" aria-hidden="true" />
                             <span>{t('inspector.context.backToList')}</span>
-                        </button>
+                        </Button>
                         <div className="flex items-center gap-1.5">
                             <FileText size={14} className="shrink-0 text-muted-foreground" aria-hidden="true" />
                             <h3 className="m-0 truncate text-[13px] font-semibold text-foreground" title={selectedLabel}>
@@ -440,27 +451,31 @@ const ContextTab: React.FC<ContextTabProps> = ({
                     </div>
                     <div className="flex shrink-0 items-center gap-1 pt-5">
                         {isMarkdown && !isEditing && !selectedFile.readOnly && (
-                            <button
+                            <Button
                                 type="button"
-                                className="inline-flex size-7 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-body transition-colors hover:bg-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+                                variant="unstyled"
+                                size="none"
+                                className="inline-flex size-7 items-center justify-center rounded-md border-0 bg-transparent text-body transition-colors hover:bg-hover hover:text-foreground"
                                 onClick={() => setIsEditing(true)}
                                 title={t('editor.edit')}
                                 aria-label={t('editor.edit')}
                             >
                                 <Edit3 size={14} aria-hidden="true" />
-                            </button>
+                            </Button>
                         )}
                         {isEditing && (
-                            <button
+                            <Button
                                 type="button"
-                                className="inline-flex size-7 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-body transition-colors hover:bg-success-soft hover:text-success focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:opacity-50"
+                                variant="unstyled"
+                                size="none"
+                                className="inline-flex size-7 items-center justify-center rounded-md border-0 bg-transparent text-body transition-colors hover:bg-success-soft hover:text-success"
                                 onClick={() => void handleSave()}
                                 disabled={saving}
                                 title={t('editor.save')}
                                 aria-label={t('editor.save')}
                             >
                                 <Save size={14} aria-hidden="true" />
-                            </button>
+                            </Button>
                         )}
                     </div>
                 </div>
@@ -484,9 +499,9 @@ const ContextTab: React.FC<ContextTabProps> = ({
                             </pre>
                         </div>
                     ) : (
-                        <textarea
+                        <Textarea
                             aria-label={selectedLabel}
-                            className="min-h-0 w-full flex-1 resize-none overflow-auto border-0 bg-[var(--frame-surface)] px-[22px] py-4 font-mono text-[0.83rem] leading-relaxed text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand"
+                            className="min-h-0 w-full flex-1 resize-none overflow-auto rounded-none border-0 bg-[var(--frame-surface)] px-[22px] py-4 font-mono text-[0.83rem] leading-relaxed text-foreground shadow-none focus-visible:border-transparent focus-visible:shadow-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand"
                             value={draftContent}
                             onChange={(event) => setDraftContent(event.target.value)}
                         />
@@ -527,14 +542,16 @@ const ContextTab: React.FC<ContextTabProps> = ({
                                                 {fileName}
                                             </span>
                                         </div>
-                                        <button
+                                        <Button
                                             type="button"
+                                            variant="unstyled"
+                                            size="none"
                                             onClick={() => toggleAttachedFile(filePath)}
-                                            className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-md border-0 bg-transparent px-1.5 py-0.5 text-[11px] font-medium text-brand transition-colors hover:bg-brand-soft focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand"
+                                            className="inline-flex shrink-0 items-center gap-1 rounded-md border-0 bg-transparent px-1.5 py-0.5 text-[11px] font-medium text-brand transition-colors hover:bg-brand-soft"
                                         >
                                             <Paperclip className="size-3" aria-hidden="true" />
                                             <span>{t('files.detach')}</span>
-                                        </button>
+                                        </Button>
                                     </li>
                                 );
                             })}
@@ -568,10 +585,12 @@ const ContextTab: React.FC<ContextTabProps> = ({
                                 const label = file.knowledgeId ? (file.title ?? file.name) : file.name;
                                 return (
                                     <li key={file.path}>
-                                        <button
+                                        <Button
                                             type="button"
+                                            variant="unstyled"
+                                            size="none"
                                             onClick={() => handleSelectFromList(file)}
-                                            className="flex w-full cursor-pointer items-start justify-between gap-2 border-0 bg-transparent px-3 py-2.5 text-left transition-colors hover:bg-hover/60 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand"
+                                            className="flex w-full items-start justify-between gap-2 border-0 bg-transparent px-3 py-2.5 text-left transition-colors hover:bg-hover/60 focus-visible:-outline-offset-2"
                                         >
                                             <div className="flex min-w-0 items-start gap-2">
                                                 <FileText size={14} className="mt-0.5 shrink-0 text-muted-foreground" aria-hidden="true" />
@@ -589,7 +608,7 @@ const ContextTab: React.FC<ContextTabProps> = ({
                                                     {t('inspector.context.readOnlyBadge')}
                                                 </span>
                                             )}
-                                        </button>
+                                        </Button>
                                     </li>
                                 );
                             })}
@@ -713,7 +732,7 @@ const WorkspaceInspector: React.FC<WorkspaceInspectorProps> = ({
             aria-label={t('inspector.title')}
             className={cn(
                 'relative m-0 flex max-w-none min-w-[300px] flex-auto flex-col overflow-hidden border-0 border-l border-border bg-[var(--frame-surface)]',
-                'max-[1100px]:absolute max-[1100px]:inset-y-0 max-[1100px]:right-0 max-[1100px]:z-drawer max-[1100px]:w-[min(var(--tool-panel-width),calc(100%-12px))] max-[1100px]:min-w-0 max-[1100px]:shadow-drawer-right max-[720px]:w-full max-[720px]:border-l-0',
+                'max-[1119px]:absolute max-[1119px]:inset-y-0 max-[1119px]:right-0 max-[1119px]:z-drawer max-[1119px]:w-[min(var(--tool-panel-width),calc(100%-12px))] max-[1119px]:min-w-0 max-[1119px]:shadow-drawer-right max-[720px]:w-full max-[720px]:border-l-0',
             )}
         >
             {/* Unified h-14 Header */}
@@ -728,15 +747,17 @@ const WorkspaceInspector: React.FC<WorkspaceInspectorProps> = ({
                         </span>
                     )}
                 </div>
-                <button
+                <Button
                     type="button"
-                    className="inline-flex size-8 min-h-8 min-w-8 shrink-0 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent p-0 text-muted-foreground transition-[background-color,color,transform] hover:bg-hover hover:text-foreground active:scale-[0.97] motion-reduce:transition-none motion-reduce:active:scale-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+                    variant="unstyled"
+                    size="none"
+                    className="inline-flex size-8 min-h-8 min-w-8 shrink-0 items-center justify-center rounded-md border-0 bg-transparent p-0 text-muted-foreground transition-[background-color,color,transform] hover:bg-hover hover:text-foreground active:scale-[0.97] motion-reduce:active:scale-100"
                     onClick={handleCloseClick}
                     aria-label={t('common.close')}
                     title={t('common.close')}
                 >
                     <X className="size-4" aria-hidden="true" />
-                </button>
+                </Button>
             </header>
 
             {/* Horizontal Underline Tab Strip */}
