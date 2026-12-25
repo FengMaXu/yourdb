@@ -1,10 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { AGENT_BODY, AGENT_ICON_SVG, AGENT_ROW, MESSAGE_COLUMN, agentIcon } from './chat-styles';
+import { AGENT_BODY, AGENT_ROW, MESSAGE_COLUMN } from './chat-styles';
 import { MARKDOWN_ANSWER, MARKDOWN_DOCUMENT } from './markdown-styles';
 import type { WidgetSpec } from '../api/client';
 import { useLanguage } from '../context/LanguageContext';
-import { formatDuration, splitTurn, type TraceStep, type TurnAgentLike } from '../utils/agent-turns';
-import AgentOrbitIcon from './AgentOrbitIcon';
+import { formatDuration, formatMessageTime, splitTurn, type TraceStep, type TurnAgentLike } from '../utils/agent-turns';
 import AgentMarkdown from './AgentMarkdown';
 import BasisDisclosureFooter from './common/BasisDisclosureFooter';
 import ErrorBoundary from './common/ErrorBoundary';
@@ -64,16 +63,15 @@ function Dot({ live }: { live: boolean }) {
 }
 
 /** Quiet text actions under an answer (copy, retry): no frame until hovered. */
-const TURN_ACTION = 'inline-flex cursor-pointer items-center gap-1 rounded-md border border-transparent bg-transparent px-2 py-1 text-xs font-medium text-muted-foreground transition-colors hover:border-border hover:bg-paper hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand motion-reduce:transition-none';
+const TURN_ACTION = '-ml-1.5 inline-flex cursor-pointer items-center gap-1 rounded-md border border-transparent bg-transparent px-1.5 py-1 text-xs font-medium text-muted-foreground transition-colors hover:border-border hover:bg-paper hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand motion-reduce:transition-none';
 
-/** Live elapsed-time headline for a turn; keeps the 1-second timer isolated from the turn body. */
+/** Live elapsed-time readout for a turn; keeps the 1-second timer isolated from the turn body. */
 const TurnElapsedDuration: React.FC<{
     running: boolean;
     startedAt?: number;
     endedAt?: number;
     lang: 'zh' | 'en';
 }> = ({ running, startedAt, endedAt, lang }) => {
-    const { t } = useLanguage();
     const [now, setNow] = useState(() => Date.now());
 
     useEffect(() => {
@@ -87,11 +85,8 @@ const TurnElapsedDuration: React.FC<{
     const duration = startedAt !== undefined && effectiveEndedAt !== undefined && effectiveEndedAt >= startedAt
         ? formatDuration(effectiveEndedAt - startedAt, lang)
         : undefined;
-    const headline = running
-        ? (duration ? `${t('trace.working')} · ${duration}` : t('trace.working'))
-        : (duration ? t('trace.worked').replace('{duration}', duration) : t('trace.process'));
 
-    return <>{headline}</>;
+    return duration ? <span>{duration}</span> : null;
 };
 
 /**
@@ -147,6 +142,7 @@ function AgentTurn<A extends TurnAgentMessage>({ agents, turnKey, running, start
         agent.timestamp !== undefined && (latest === undefined || agent.timestamp > latest) ? agent.timestamp : latest
     ), undefined), [agents]);
     const endedAt = finishedAt ?? lastTimestamp;
+    const footerTime = formatMessageTime(endedAt);
 
     const thoughts = visibleSteps.filter((step) => step.kind === 'thought').length;
     const tools = visibleSteps.filter((step) => step.kind === 'tool').length;
@@ -234,20 +230,31 @@ function AgentTurn<A extends TurnAgentMessage>({ agents, turnKey, running, start
 
     return (
         <div className={AGENT_ROW}>
-            <div className={agentIcon(running)}>
-                <AgentOrbitIcon size={32} animated={running} className={AGENT_ICON_SVG} />
-            </div>
             <div className={MESSAGE_COLUMN}>
                 {hasProcess && (
                     <Trace className="mb-1.5 gap-0">
                         <TraceCollapsible open={open} onOpenChange={(next) => setUserOpen(next)}>
                             <TraceCollapsibleTrigger
-                                className="-ml-2 gap-2 rounded-lg border-0 bg-transparent px-2 py-[5px] text-ui-base leading-[1.4] text-muted-foreground [font-family:inherit] hover:bg-muted hover:text-foreground focus-visible:ring-0 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand motion-reduce:transition-none [&_[data-slot=trace-icon]]:ml-0 [&_[data-slot=trace-icon]]:size-3.5 [&_[data-slot=trace-icon]]:text-faint motion-reduce:[&_[data-slot=trace-icon]]:transition-none"
+                                trailing={<TurnElapsedDuration running={running} startedAt={startedAt} endedAt={endedAt} lang={lang} />}
+                                className="rounded-md border-0 bg-transparent px-0 py-1.5 text-ui-sm leading-[1.4] text-muted-foreground [font-family:inherit] hover:text-foreground focus-visible:ring-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand motion-reduce:transition-none [&_[data-slot=trace-icon]]:ml-0 [&_[data-slot=trace-icon]]:size-3.5 [&_[data-slot=trace-icon]]:text-faint motion-reduce:[&_[data-slot=trace-icon]]:transition-none"
                             >
-                                <TraceTitle className={cn('overflow-visible font-[550] whitespace-nowrap', running && SHIMMER)}>
-                                    <TurnElapsedDuration running={running} startedAt={startedAt} endedAt={endedAt} lang={lang} />
-                                </TraceTitle>
-                                {summaryParts.length > 0 && <span className={cn('truncate', failed ? 'text-destructive' : 'text-faint')}>{summaryParts.join(' · ')}</span>}
+                                {running ? (
+                                    <>
+                                        <Dot live />
+                                        <TraceTitle className={cn('shrink-0 overflow-visible font-[550] whitespace-nowrap', SHIMMER)}>
+                                            {t('trace.working')}
+                                        </TraceTitle>
+                                        {summaryParts.length > 0 && (
+                                            <span className={cn('truncate', failed ? 'text-destructive' : 'text-faint')}>
+                                                {summaryParts.join(' · ')}
+                                            </span>
+                                        )}
+                                    </>
+                                ) : (
+                                    <TraceTitle className={cn('font-medium', failed && 'text-destructive')}>
+                                        {summaryParts.length > 0 ? summaryParts.join(' · ') : t('trace.process')}
+                                    </TraceTitle>
+                                )}
                             </TraceCollapsibleTrigger>
                             <TraceCollapsibleContent id={bodyId} className="m-0 border-l-0 p-0 leading-normal text-inherit motion-reduce:transition-none">
                                 {visibleSteps.length > 0 ? (
@@ -305,7 +312,7 @@ function AgentTurn<A extends TurnAgentMessage>({ agents, turnKey, running, start
                 </div>
 
                 {!running && (resultText || failed || lastAgent?.terminalReason === 'error' || Boolean(connectionNotice)) && (
-                    <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                    <div className="mt-2 flex flex-wrap items-center gap-2">
                         {resultText && (
                             <>
                                 <Button
@@ -340,6 +347,14 @@ function AgentTurn<A extends TurnAgentMessage>({ agents, turnKey, running, start
                                 <RotateCcw size={13} aria-hidden="true" />
                                 <span>{t('chat.retryTurn')}</span>
                             </Button>
+                        )}
+                        {footerTime && (
+                            <time
+                                dateTime={new Date(endedAt!).toISOString()}
+                                className="text-xs leading-none text-muted-foreground tabular-nums"
+                            >
+                                {footerTime}
+                            </time>
                         )}
                     </div>
                 )}

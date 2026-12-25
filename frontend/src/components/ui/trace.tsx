@@ -106,22 +106,30 @@ function TraceCollapsible({
 function TraceCollapsibleTrigger({
   className,
   children,
+  trailing,
   ...props
-}: React.ComponentProps<typeof CollapsibleTrigger>) {
+}: React.ComponentProps<typeof CollapsibleTrigger> & {
+  trailing?: React.ReactNode
+}) {
   return (
     <CollapsibleTrigger
       data-slot="trace-collapsible-trigger"
       className={cn(
-        "group/trace-collapsible-trigger flex w-fit max-w-full min-w-0 cursor-pointer items-center gap-1 rounded-md text-left text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 has-[[data-status=error]]:text-destructive",
+        "group/trace-collapsible-trigger flex w-full max-w-full min-w-0 cursor-pointer items-center justify-between gap-2 rounded-md text-left text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 has-[[data-status=error]]:text-destructive motion-reduce:transition-none",
         className
       )}
       {...props}
     >
-      {children}
-      <TraceIcon className="transition-transform group-aria-expanded/trace-collapsible-trigger:rotate-90">
-        <ChevronRightIcon
-        />
-      </TraceIcon>
+      <span className="flex min-w-0 flex-1 items-center gap-2">
+        {children}
+      </span>
+      <span className="flex shrink-0 items-center gap-1.5 tabular-nums">
+        {trailing}
+        <TraceIcon className="transition-transform group-aria-expanded/trace-collapsible-trigger:rotate-90 motion-reduce:transition-none">
+          <ChevronRightIcon
+          />
+        </TraceIcon>
+      </span>
     </CollapsibleTrigger>
   )
 }
