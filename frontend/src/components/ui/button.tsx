@@ -11,7 +11,7 @@ const buttonVariants = cva(
         default:
           "border-foreground bg-primary text-primary-foreground shadow-[var(--shadow-btn-primary)] hover:border-primary-hover hover:bg-primary-hover",
         outline:
-          "border-input bg-background text-foreground shadow-[var(--shadow-xs)] hover:border-border-strong hover:bg-hover aria-expanded:bg-hover aria-expanded:text-foreground",
+          "border-input bg-background text-foreground shadow-xs hover:border-border-strong hover:bg-hover aria-expanded:bg-hover aria-expanded:text-foreground",
         secondary:
           "bg-secondary text-secondary-foreground hover:bg-hover aria-expanded:bg-hover aria-expanded:text-secondary-foreground",
         ghost:
@@ -19,6 +19,7 @@ const buttonVariants = cva(
         destructive:
           "border-destructive-border bg-destructive-soft text-destructive hover:bg-destructive/15 focus-visible:outline-destructive",
         link: "text-brand underline-offset-4 hover:underline",
+        unstyled: "",
       },
       size: {
         default:
@@ -32,6 +33,7 @@ const buttonVariants = cva(
         "icon-sm":
           "size-7 rounded-md in-data-[slot=button-group]:rounded-md [&_svg:not([class*='size-'])]:size-3.5",
         "icon-lg": "size-9 rounded-lg",
+        none: "",
       },
     },
     defaultVariants: {
@@ -49,10 +51,17 @@ function Button({
   children,
   ...props
 }: ButtonPrimitive.Props & VariantProps<typeof buttonVariants> & { busy?: boolean }) {
+  const classes =
+    variant === "unstyled"
+      ? cn(
+          "cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:cursor-not-allowed disabled:opacity-50 motion-reduce:transition-none",
+          className
+        )
+      : cn(buttonVariants({ variant, size, className }))
   return (
     <ButtonPrimitive
       data-slot="button"
-      className={cn(buttonVariants({ variant, size, className }))}
+      className={classes}
       {...props}
     >
       {busy && <Loader2 className="size-3.5 animate-spin motion-reduce:animate-none" aria-hidden="true" />}

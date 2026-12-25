@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, BookOpen, Check, ChevronDown, ChevronUp, Code, Copy, Database, FileCode, Hammer, ShieldCheck, Terminal, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { Button } from '@/components/ui/button';
 import {
     CodeBlock,
     CodeBlockActions,
@@ -9,6 +10,7 @@ import {
     CodeBlockHeader,
     CodeBlockTitle,
 } from '@/components/ui/code-block';
+import { Switch } from '@/components/ui/switch';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useLanguage } from '../context/LanguageContext';
 import {
@@ -75,7 +77,7 @@ const getToolIcon = (name: string) => {
 };
 
 /** Monospace text on the section's soft surface: JSON, plain results, unparsed arguments. */
-const MONO = 'm-0 px-3 py-2.5 font-[family-name:var(--font-code)] text-[0.72rem] leading-[1.65] break-words whitespace-pre-wrap text-primary-hover';
+const MONO = 'm-0 px-3 py-2.5 font-[family-name:var(--font-code)] text-caption leading-[1.65] break-words whitespace-pre-wrap text-primary-hover';
 /** A small square icon action in the panel (close, copy). */
 const ICON_ACTION = 'flex items-center justify-center rounded-md border-0 bg-transparent transition-[background-color,color,transform] active:scale-[0.97] motion-reduce:transition-none motion-reduce:active:scale-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand';
 
@@ -88,12 +90,12 @@ const JsonHighlight: React.FC<{ data: any }> = ({ data }) => {
 const DarkCodeBlock: React.FC<{ code: string }> = ({ code }) => {
     const lines = code.split('\n');
     return (
-        <div className="overflow-x-auto rounded-b-lg bg-ink-panel [&::-webkit-scrollbar]:h-1 [&::-webkit-scrollbar-thumb]:rounded [&::-webkit-scrollbar-thumb]:bg-white/20">
-            <table className="w-full border-collapse font-[family-name:var(--font-code)] text-[0.72rem] leading-[1.6]">
+        <div className="overflow-x-auto rounded-b-lg bg-ink-panel [&::-webkit-scrollbar]:h-1 [&::-webkit-scrollbar-thumb]:rounded [&::-webkit-scrollbar-thumb]:bg-brand-foreground/20">
+            <table className="w-full border-collapse font-[family-name:var(--font-code)] text-caption leading-[1.6]">
                 <tbody>
                     {lines.map((line, i) => (
                         <tr key={i}>
-                            <td className="w-10 min-w-10 bg-black/10 pr-2.5 pl-3 text-right align-top text-ink-panel-muted select-none">{i + 1}</td>
+                            <td className="w-10 min-w-10 bg-foreground/10 pr-2.5 pl-3 text-right align-top text-ink-panel-muted select-none">{i + 1}</td>
                             <td className="px-3.5 whitespace-pre text-border-strong">{line || ' '}</td>
                         </tr>
                     ))}
@@ -115,13 +117,13 @@ const ArgsRenderer: React.FC<{ args: any }> = ({ args }) => {
     const hasOtherFields = Object.keys(rest).length > 0;
 
     return (
-        <div className="text-[0.74rem]">
+        <div className="text-xs">
             {hasOtherFields && (
                 <div className="grid grid-cols-[fit-content(40%)_minmax(0,1fr)] gap-x-3.5 gap-y-1.5 px-3 py-2.5">
                     {Object.entries(rest).map(([key, value]) => (
                         <div className="contents" key={key}>
-                            <span className="min-w-0 text-[0.72rem] font-medium wrap-anywhere text-warning">{key}</span>
-                            <span className="min-w-0 font-[family-name:var(--font-code)] text-[0.72rem] wrap-anywhere text-foreground">
+                            <span className="min-w-0 text-caption font-medium wrap-anywhere text-warning">{key}</span>
+                            <span className="min-w-0 font-[family-name:var(--font-code)] text-caption wrap-anywhere text-foreground">
                                 {typeof value === 'string' ? value : JSON.stringify(value)}
                             </span>
                         </div>
@@ -130,7 +132,7 @@ const ArgsRenderer: React.FC<{ args: any }> = ({ args }) => {
             )}
             {codeContent && (
                 <div className="border-t border-[var(--thread-line)]">
-                    <div className="flex items-center gap-1.5 px-3 py-1.5 font-[family-name:var(--font-code)] text-[0.64rem] font-medium tracking-[0.08em] text-[var(--thread-muted)] uppercase">
+                    <div className="flex items-center gap-1.5 px-3 py-1.5 font-[family-name:var(--font-code)] text-2xs font-medium tracking-[0.08em] text-[var(--thread-muted)] uppercase">
                         <Code className="size-3" />
                         <span>{code ? 'Code' : query ? 'Query' : 'SQL'}</span>
                     </div>
@@ -146,7 +148,7 @@ const ResultRenderer: React.FC<{ result?: string }> = ({ result }) => {
     const { t } = useLanguage();
     if (!result) {
         return (
-            <span className="flex items-center gap-2 p-3 font-[family-name:var(--font-code)] text-[0.72rem] text-muted-foreground">
+            <span className="flex items-center gap-2 p-3 font-[family-name:var(--font-code)] text-caption text-muted-foreground">
                 <span className="size-2 flex-none animate-dot-breathe rounded-full bg-link motion-reduce:animate-none" aria-hidden="true" />
                 {t('tools.processing')}
             </span>
@@ -182,19 +184,21 @@ const ThreadSection: React.FC<ThreadSectionProps> = ({ label, copyText, copyKey,
     const isCopied = copiedKey === copyKey;
     return (
         <section>
-            <div className="mb-1 flex min-h-6 items-center gap-1.5 text-[0.64rem] font-medium tracking-[0.08em] text-[var(--thread-muted)] uppercase">
+            <div className="mb-1 flex min-h-6 items-center gap-1.5 text-2xs font-medium tracking-[0.08em] text-[var(--thread-muted)] uppercase">
                 <span>{label}</span>
                 {copyText && (
                     <>
-                        <button
+                        <Button
                             type="button"
+                            variant="unstyled"
+                            size="none"
                             className={cn(ICON_ACTION, 'ml-auto min-h-6 min-w-6 rounded-sm p-1 text-muted-foreground hover:bg-warm-tint hover:text-foreground')}
                             onClick={() => onCopy(copyText, copyKey)}
                             title={isCopied ? t('tools.copied') : t('tools.copy')}
                             aria-label={isCopied ? t('tools.copied') : t('tools.copy')}
                         >
                             {isCopied ? <Check className="size-3 text-success" aria-hidden="true" /> : <Copy className="size-3" aria-hidden="true" />}
-                        </button>
+                        </Button>
                         <span role="status" aria-live="polite" className="sr-only">
                             {isCopied ? t('tools.copied') : ''}
                         </span>
@@ -255,7 +259,7 @@ const formatTabularCell = (value: unknown): string => {
 
 const TabularDetailsPreview: React.FC<{ columns: string[]; rows: unknown[][] }> = ({ columns, rows }) => (
     <div className="overflow-x-auto">
-        <table className="w-full border-collapse text-[0.72rem]">
+        <table className="w-full border-collapse text-caption">
             <thead className="bg-paper font-semibold text-muted-foreground">
                 <tr>
                     {columns.map((column, index) => (
@@ -319,29 +323,31 @@ const ThreadItem: React.FC<ThreadItemProps> = React.memo(({ tool, index, open, o
             <span
                 className={cn(
                     'absolute top-[15px] left-0.5 size-[9px] rounded-full bg-body shadow-[0_0_0_3px_var(--frame-surface)]',
-                    tone === 'running' && 'animate-node-pulse border-[1.5px] border-brand bg-white motion-reduce:animate-none',
+                    tone === 'running' && 'animate-node-pulse border-[1.5px] border-brand bg-background motion-reduce:animate-none',
                     tone === 'error' && 'bg-destructive',
                 )}
                 aria-hidden="true"
             />
-            <button
+            <Button
                 type="button"
-                className="group/head flex w-full cursor-pointer items-center gap-2 border-0 bg-transparent py-[9px] pr-1 pl-0 text-left font-[family-name:var(--font-code)] text-[0.78rem] text-foreground select-none focus-visible:rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+                variant="unstyled"
+                size="none"
+                className="group/head flex w-full cursor-pointer items-center gap-2 border-0 bg-transparent py-[9px] pr-1 pl-0 text-left font-[family-name:var(--font-code)] text-ui-sm text-foreground select-none focus-visible:rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
                 aria-expanded={open}
                 aria-controls={contentId}
                 onClick={() => onToggle(tool.toolCallId, !open)}
             >
-                <span className="flex-none text-[0.7rem] text-[var(--thread-muted)] tabular-nums">{String(index + 1).padStart(2, '0')}</span>
+                <span className="flex-none text-2xs text-[var(--thread-muted)] tabular-nums">{String(index + 1).padStart(2, '0')}</span>
                 <span className="inline-flex flex-none text-muted-foreground" aria-hidden="true">{getToolIcon(tool.name)}</span>
                 <span className="min-w-0 flex-auto truncate font-medium transition-colors pointer-fine:group-hover/head:text-brand" title={summary ? `${tool.name} · ${summary}` : tool.name}>
                     {tool.name}
-                    {summary && <span className="ml-1.5 font-sans text-[0.72rem] font-normal text-muted-foreground">· {summary}</span>}
+                    {summary && <span className="ml-1.5 font-sans text-caption font-normal text-muted-foreground">· {summary}</span>}
                 </span>
-                <span className={cn('flex-none text-[0.68rem]', tone === 'running' ? 'text-brand' : tone === 'error' ? 'text-destructive' : 'text-[var(--thread-muted)]')}>{statusLabel}</span>
+                <span className={cn('flex-none text-2xs', tone === 'running' ? 'text-brand' : tone === 'error' ? 'text-destructive' : 'text-[var(--thread-muted)]')}>{statusLabel}</span>
                 <span className="inline-flex flex-none text-[var(--thread-muted)] pointer-fine:group-hover/head:text-body" aria-hidden="true">
                     {open ? <ChevronUp className="size-3.5" /> : <ChevronDown className="size-3.5" />}
                 </span>
-            </button>
+            </Button>
 
             {open && expandedData && (
                 <div id={contentId} className="flex flex-col gap-3 pt-0.5 pb-4">
@@ -417,20 +423,22 @@ const BasisAuditView: React.FC<{
             {turns.map((turn, idx) => {
                 const selected = turn.turnKey === activeTurnKey;
                 return (
-                    <button
+                    <Button
                         key={turn.turnKey}
                         type="button"
+                        variant="unstyled"
+                        size="none"
                         aria-pressed={selected}
                         onClick={() => onSelectTurn(turn.turnKey)}
                         className={cn(
-                            'cursor-pointer rounded-full border px-2.5 py-0.5 font-mono text-[11px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand',
+                            'cursor-pointer rounded-full border px-2.5 py-0.5 font-mono text-2xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand',
                             selected
                                 ? 'border-brand/40 bg-brand-soft text-brand'
                                 : 'border-border bg-paper text-muted-foreground hover:border-border-strong hover:text-foreground',
                         )}
                     >
                         {t('tools.turnLabel').replace('{n}', String(idx + 1))}
-                    </button>
+                    </Button>
                 );
             })}
         </div>
@@ -440,15 +448,17 @@ const BasisAuditView: React.FC<{
         return (
             <div className="flex flex-col gap-3">
                 {turnSelector}
-                <div className="flex flex-col items-center gap-2 rounded-xl border border-border bg-paper/70 px-4 py-6 text-center text-[12.5px] text-muted-foreground">
+                <div className="flex flex-col items-center gap-2 rounded-xl border border-border bg-paper/70 px-4 py-6 text-center text-ui-sm text-muted-foreground">
                     <div>{t('audit.panel.empty')}</div>
-                    <button
+                    <Button
                         type="button"
+                        variant="outline"
+                        size="sm"
                         onClick={onSwitchToTrace}
-                        className="cursor-pointer rounded-md border border-input bg-background px-3 py-1.5 text-xs font-medium text-foreground shadow-[var(--shadow-xs)] transition-colors hover:bg-hover"
+                        className="bg-background text-xs font-medium text-foreground hover:bg-hover"
                     >
                         {t('audit.panel.inspectTrace')}
-                    </button>
+                    </Button>
                 </div>
             </div>
         );
@@ -464,27 +474,28 @@ const BasisAuditView: React.FC<{
                 <section className="flex flex-col gap-2">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex items-center gap-2">
-                            <span className="text-[12px] font-semibold tracking-[0.01em] text-muted-foreground">
+                            <span className="text-xs font-semibold tracking-[0.01em] text-muted-foreground">
                                 {t('audit.panel.specTree')}
                             </span>
-                            <span className="text-[11px] text-faint">
+                            <span className="text-2xs text-faint">
                                 {t('audit.panel.clauses').replace('{count}', String(audit.specItems.length))}
                             </span>
                         </div>
-                        <button
-                            type="button"
-                            role="switch"
-                            aria-checked={showTechnicalDetails}
-                            onClick={() => setShowTechnicalDetails((prev) => !prev)}
-                            className={cn(
-                                'inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand',
-                                showTechnicalDetails
-                                    ? 'border-brand/40 bg-brand-soft text-brand'
-                                    : 'border-border bg-paper text-muted-foreground hover:border-border-strong hover:text-foreground',
-                            )}
-                        >
-                            <span>{t('audit.panel.technicalDetails')}</span>
-                        </button>
+                        <div className="inline-flex items-center gap-1.5">
+                            <Switch
+                                id="tool-panel-tech-details"
+                                size="sm"
+                                checked={showTechnicalDetails}
+                                aria-label={t('audit.panel.technicalDetails')}
+                                onCheckedChange={setShowTechnicalDetails}
+                            />
+                            <label
+                                htmlFor="tool-panel-tech-details"
+                                className="cursor-pointer text-2xs font-medium text-muted-foreground select-none"
+                            >
+                                {t('audit.panel.technicalDetails')}
+                            </label>
+                        </div>
                     </div>
                     <div className="overflow-hidden rounded-lg border border-border bg-background">
                         {audit.specItems.map((item, index) => (
@@ -497,14 +508,14 @@ const BasisAuditView: React.FC<{
                             >
                                 <div className="flex items-center justify-between gap-2">
                                     <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
-                                        <span className="truncate text-[12.5px] font-semibold text-foreground">{item.label}</span>
+                                        <span className="truncate text-ui-sm font-semibold text-foreground">{item.label}</span>
                                         {showTechnicalDetails && (
-                                            <span className="shrink-0 font-mono text-[11px] font-semibold text-brand">{item.path}</span>
+                                            <span className="shrink-0 font-mono text-2xs font-semibold text-brand">{item.path}</span>
                                         )}
                                     </div>
                                     <span
                                         className={cn(
-                                            'inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[10.5px] font-medium whitespace-nowrap',
+                                            'inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-2xs font-medium whitespace-nowrap',
                                             item.status === 'verified'
                                                 ? 'border-success-border bg-success-soft text-success'
                                                 : 'border-warning-border bg-warning-soft text-warning',
@@ -518,17 +529,17 @@ const BasisAuditView: React.FC<{
                                         {item.badge}
                                     </span>
                                 </div>
-                                <div className="font-mono text-[12px] leading-[1.55] break-words whitespace-pre-wrap text-foreground">
+                                <div className="font-mono text-xs leading-[1.55] break-words whitespace-pre-wrap text-foreground">
                                     {item.value}
                                 </div>
                                 {item.notes?.map((note, noteIndex) => (
-                                    <div key={noteIndex} className="flex items-start gap-1.5 text-[11.5px] leading-[1.45] text-warning">
+                                    <div key={noteIndex} className="flex items-start gap-1.5 text-caption leading-[1.45] text-warning">
                                         <AlertTriangle className="mt-0.5 size-3 shrink-0" aria-hidden="true" />
                                         <span className="min-w-0 break-words">{note}</span>
                                     </div>
                                 ))}
                                 {item.citation && (
-                                    <div className="flex items-start gap-1.5 rounded-md bg-paper px-2 py-1 text-[11px] leading-[1.45] text-body">
+                                    <div className="flex items-start gap-1.5 rounded-md bg-paper px-2 py-1 text-2xs leading-[1.45] text-body">
                                         <BookOpen className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
                                         <span className="min-w-0 break-words">{item.citation}</span>
                                     </div>
@@ -541,13 +552,13 @@ const BasisAuditView: React.FC<{
 
             {audit.knowledgeEvidence.length > 0 && audit.specItems.length === 0 && (
                 <section className="flex flex-col gap-2">
-                    <span className="font-mono text-[11px] font-semibold tracking-[0.06em] text-muted-foreground uppercase">
+                    <span className="font-mono text-2xs font-semibold tracking-[0.06em] text-muted-foreground uppercase">
                         {t('audit.panel.knowledgeEvidence')}
                     </span>
                     <div className="flex flex-col gap-2">
                         {audit.knowledgeEvidence.map((item, idx) => (
-                            <div key={idx} className="rounded-xl border border-border bg-paper px-3.5 py-2.5 text-[12px]">
-                                <div className="font-mono text-[11px] font-semibold text-muted-foreground">{item.source}</div>
+                            <div key={idx} className="rounded-xl border border-border bg-paper px-3.5 py-2.5 text-xs">
+                                <div className="font-mono text-2xs font-semibold text-muted-foreground">{item.source}</div>
                                 <div className="mt-1 text-body">{item.excerpt}</div>
                             </div>
                         ))}
@@ -558,24 +569,24 @@ const BasisAuditView: React.FC<{
             {audit.sqlText && (
                 <section className="flex flex-col gap-2">
                     <div className="flex items-center justify-between">
-                        <span className="font-mono text-[11px] font-semibold tracking-[0.06em] text-muted-foreground uppercase">
+                        <span className="font-mono text-2xs font-semibold tracking-[0.06em] text-muted-foreground uppercase">
                             {t('audit.panel.executedSql')}
                         </span>
                         {audit.rowCountText && (
-                            <span className="font-mono text-[11px] text-muted-foreground">{audit.rowCountText}</span>
+                            <span className="font-mono text-2xs text-muted-foreground">{audit.rowCountText}</span>
                         )}
                     </div>
                     <CodeBlock size="sm" className="border-border bg-paper">
                         <CodeBlockHeader className="border-b border-border bg-background/80 pb-2">
                             <Database className="size-3.5 text-muted-foreground" aria-hidden="true" />
-                            <CodeBlockTitle className="font-mono text-[11px] font-semibold tracking-[0.06em] text-muted-foreground uppercase">
+                            <CodeBlockTitle className="font-mono text-2xs font-semibold tracking-[0.06em] text-muted-foreground uppercase">
                                 SQL
                             </CodeBlockTitle>
                             <CodeBlockActions className="opacity-100">
                                 <CodeBlockCopyButton value={audit.sqlText} />
                             </CodeBlockActions>
                         </CodeBlockHeader>
-                        <CodeBlockContent lineNumbers wrap className="text-[11.5px] leading-[1.6]">
+                        <CodeBlockContent lineNumbers wrap className="text-caption leading-[1.6]">
                             {audit.sqlText}
                         </CodeBlockContent>
                     </CodeBlock>
@@ -584,7 +595,7 @@ const BasisAuditView: React.FC<{
 
             {audit.tabularDetails && (
                 <section className="flex flex-col gap-2">
-                    <span className="font-mono text-[11px] font-semibold tracking-[0.06em] text-muted-foreground uppercase">
+                    <span className="font-mono text-2xs font-semibold tracking-[0.06em] text-muted-foreground uppercase">
                         {t('audit.panel.outputSnapshot')}
                     </span>
                     <div className="overflow-hidden rounded-lg border border-border bg-background">
@@ -606,13 +617,13 @@ const BasisDisclosureCard: React.FC<{ audit: BasisAuditData }> = ({ audit }) => 
         <div
             data-testid="basis-disclosure-card"
             className={cn(
-                'flex flex-col gap-1.5 rounded-xl border px-3 py-2.5 text-[12px]',
+                'flex flex-col gap-1.5 rounded-xl border px-3 py-2.5 text-xs',
                 flagged
                     ? 'border-warning-border bg-warning-soft/55 text-foreground'
                     : 'border-success-border bg-success-soft/50 text-foreground',
             )}
         >
-            <span className="inline-flex items-center gap-1.5 text-[12px] font-semibold">
+            <span className="inline-flex items-center gap-1.5 text-xs font-semibold">
                 {flagged ? (
                     <AlertTriangle className="size-3.5 text-warning" aria-hidden="true" />
                 ) : (
@@ -728,7 +739,7 @@ const ToolPanel: React.FC<ToolPanelProps> = ({ tools = [], focusTarget, onClose 
         <aside
             className={cn(
                 'relative m-0 flex max-w-none min-w-[300px] flex-auto flex-col overflow-hidden border-0 border-l border-border bg-[var(--frame-surface)]',
-                'max-[1100px]:absolute max-[1100px]:inset-y-0 max-[1100px]:right-0 max-[1100px]:z-20 max-[1100px]:w-[min(var(--tool-panel-width),calc(100%-12px))] max-[1100px]:min-w-0 max-[1100px]:shadow-[-18px_0_34px_-28px_rgba(28,25,23,0.64)] max-[720px]:w-full',
+                'max-[1100px]:absolute max-[1100px]:inset-y-0 max-[1100px]:right-0 max-[1100px]:z-20 max-[1100px]:w-[min(var(--tool-panel-width),calc(100%-12px))] max-[1100px]:min-w-0 max-[1100px]:shadow-drawer-right max-[720px]:w-full',
             )}
         >
             <div className="box-border flex h-12 min-h-12 items-center justify-between border-b border-border bg-[var(--frame-surface)] pr-3 pl-5">
@@ -736,9 +747,9 @@ const ToolPanel: React.FC<ToolPanelProps> = ({ tools = [], focusTarget, onClose 
                     <span className="text-[13.5px] font-semibold tracking-[-0.01em] text-foreground">{t('tools.details')}</span>
                     <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-md bg-secondary px-1.5 font-[family-name:var(--font-code)] text-[11px] font-medium text-muted-foreground tabular-nums">{tools.length}</span>
                 </div>
-                <button type="button" className={cn(ICON_ACTION, 'size-7 min-h-7 min-w-7 p-0 text-muted-foreground hover:bg-hover hover:text-foreground')} onClick={onClose} aria-label={t('common.close')} title={t('common.close')}>
+                <Button type="button" variant="unstyled" size="none" className={cn(ICON_ACTION, 'size-7 min-h-7 min-w-7 p-0 text-muted-foreground hover:bg-hover hover:text-foreground')} onClick={onClose} aria-label={t('common.close')} title={t('common.close')}>
                     <X className="size-4" aria-hidden="true" />
-                </button>
+                </Button>
             </div>
 
             {tools.length === 0 ? (
@@ -758,13 +769,13 @@ const ToolPanel: React.FC<ToolPanelProps> = ({ tools = [], focusTarget, onClose 
                         <TabsList variant="line" className="h-auto w-full justify-start gap-5 rounded-none p-0">
                             <TabsTrigger
                                 value="basis"
-                                className="h-auto flex-none rounded-none border-0 px-0 py-2.5 text-[12.5px] font-medium text-muted-foreground hover:text-foreground data-active:font-semibold data-active:text-foreground group-data-horizontal/tabs:after:bottom-0 group-data-horizontal/tabs:after:h-0.5"
+                                className="h-auto flex-none rounded-none border-0 px-0 py-2.5 text-ui-sm font-medium text-muted-foreground hover:text-foreground data-active:font-semibold data-active:text-foreground group-data-horizontal/tabs:after:bottom-0 group-data-horizontal/tabs:after:h-0.5"
                             >
                                 {t('audit.panel.tabBasis')}
                             </TabsTrigger>
                             <TabsTrigger
                                 value="trace"
-                                className="h-auto flex-none rounded-none border-0 px-0 py-2.5 text-[12.5px] font-medium text-muted-foreground hover:text-foreground data-active:font-semibold data-active:text-foreground group-data-horizontal/tabs:after:bottom-0 group-data-horizontal/tabs:after:h-0.5"
+                                className="h-auto flex-none rounded-none border-0 px-0 py-2.5 text-ui-sm font-medium text-muted-foreground hover:text-foreground data-active:font-semibold data-active:text-foreground group-data-horizontal/tabs:after:bottom-0 group-data-horizontal/tabs:after:h-0.5"
                             >
                                 {t('audit.panel.tabTrace').replace('{count}', String(tools.length))}
                             </TabsTrigger>

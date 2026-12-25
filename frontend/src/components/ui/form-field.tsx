@@ -120,14 +120,14 @@ function FormField(props: FormFieldProps) {
       <div
         data-slot="form-field-header"
         className={cn(
-          "flex w-full flex-wrap items-center gap-x-2 gap-y-1 p-0 text-[0.85rem] font-semibold text-foreground",
+          "flex w-full flex-wrap items-center gap-x-2 gap-y-1 p-0 text-ui-base font-semibold text-foreground",
           labelRowClassName
         )}
       >
         <Label
           htmlFor={fieldId}
           className={cn(
-            "cursor-pointer gap-0 text-[0.85rem] leading-normal font-semibold whitespace-nowrap text-foreground",
+            "cursor-pointer gap-0 text-ui-base leading-normal font-semibold whitespace-nowrap text-foreground",
             labelClassName
           )}
         >
@@ -148,7 +148,7 @@ function FormField(props: FormFieldProps) {
           id={errorId}
           data-slot="form-field-error"
           className={cn(
-            "m-0 text-[0.78rem] leading-relaxed text-destructive",
+            "m-0 text-ui-sm leading-relaxed text-destructive",
             errorClassName
           )}
         >
@@ -160,7 +160,7 @@ function FormField(props: FormFieldProps) {
           id={helpId}
           data-slot="form-field-help"
           className={cn(
-            "m-0 text-[0.78rem] leading-relaxed text-muted-foreground",
+            "m-0 text-ui-sm leading-relaxed text-muted-foreground",
             helpClassName
           )}
         >

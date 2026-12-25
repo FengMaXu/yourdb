@@ -11,7 +11,7 @@ const inputVariants = cva(
         default:
           "h-9 border-input bg-background px-3 py-1 hover:border-border-strong focus-visible:border-brand focus-visible:shadow-[var(--shadow-ring)]",
         subtle:
-          "h-8 border-transparent bg-surface-recessed px-2.5 py-1 hover:bg-hover focus-visible:border-border-strong focus-visible:bg-background focus-visible:shadow-[var(--shadow-xs)]",
+          "h-8 border-transparent bg-surface-recessed px-2.5 py-1 hover:bg-hover focus-visible:border-border-strong focus-visible:bg-background focus-visible:shadow-xs",
       },
     },
     defaultVariants: {

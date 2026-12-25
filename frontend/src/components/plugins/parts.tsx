@@ -1,12 +1,32 @@
 import React from 'react';
 import { cn } from '@/lib/utils';
 
-export const MCP_CODE = 'font-mono text-[0.8rem] md:text-[0.8rem]';
+export type McpStatusTone = 'ok' | 'link' | 'warn' | 'error' | 'muted' | 'disabled';
+
+const STATUS_TONE_CLASSES: Record<McpStatusTone, string> = {
+    ok: 'bg-success-soft text-success',
+    link: 'bg-link-soft text-link',
+    warn: 'bg-warning-soft text-warning',
+    error: 'bg-destructive-soft text-destructive',
+    muted: 'bg-muted text-muted-foreground',
+    disabled: 'bg-muted text-muted-foreground',
+};
+
+const DOT_TONE_CLASSES: Record<McpStatusTone, string> = {
+    ok: 'text-success',
+    link: 'text-link',
+    warn: 'text-warning',
+    error: 'text-destructive',
+    muted: 'text-faint',
+    disabled: 'text-border-strong',
+};
+
+export const MCP_CODE = 'font-mono text-ui-sm md:text-ui-sm';
 
 /** A status pill: a dot and a label in the status colours; a live one's dot breathes. */
-export function McpStatus({ label, fg, bg, live }: { label: string; fg: string; bg: string; live?: boolean }) {
+export function McpStatus({ label, tone, live }: { label: string; tone: McpStatusTone; live?: boolean }) {
     return (
-        <span className="inline-flex h-5 items-center gap-[5px] rounded-full px-2 text-[0.72rem] leading-none font-[550] whitespace-nowrap" style={{ color: fg, background: bg }}>
+        <span className={cn('inline-flex h-5 items-center gap-[5px] rounded-full px-2 text-caption leading-none font-[550] whitespace-nowrap', STATUS_TONE_CLASSES[tone])}>
             <span className={cn('size-[5px] flex-none rounded-full bg-current', live && 'animate-ring-pulse')} aria-hidden="true" />
             {label}
         </span>
@@ -15,13 +35,13 @@ export function McpStatus({ label, fg, bg, live }: { label: string; fg: string; 
 
 /** A neutral pill, such as "preset". */
 export function McpBadge({ children }: { children: React.ReactNode }) {
-    return <span className="inline-flex h-5 items-center rounded-full bg-muted px-2 text-[0.72rem] leading-none font-[550] whitespace-nowrap text-body">{children}</span>;
+    return <span className="inline-flex h-5 items-center rounded-full bg-muted px-2 text-caption leading-none font-[550] whitespace-nowrap text-body">{children}</span>;
 }
 
 /** A small coloured dot; a live one sends out a fading copy of itself. */
-export function McpDot({ color, live }: { color: string; live?: boolean }) {
+export function McpDot({ tone, live }: { tone: McpStatusTone; live?: boolean }) {
     return (
-        <span className="relative size-[7px] flex-none rounded-full bg-current" style={{ color }} aria-hidden="true">
+        <span className={cn('relative size-[7px] flex-none rounded-full bg-current', DOT_TONE_CLASSES[tone])} aria-hidden="true">
             {live && <span className="absolute inset-0 animate-dot-pulse rounded-[inherit] bg-current" />}
         </span>
     );
