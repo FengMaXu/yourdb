@@ -56,6 +56,10 @@ interface SidebarProps {
     onExpand?: () => void;
     onTogglePinned?: () => void;
     onCloseMobile?: () => void;
+    /** Routes knowledge document open/create actions to WorkspaceInspector's Context tab. */
+    onOpenKnowledge?: (file: KnowledgeFile, options?: { isNew?: boolean }) => void;
+    /** Path of the knowledge document currently active in WorkspaceInspector's Context tab. */
+    activeKnowledgePath?: string | null;
 }
 
 const SETTINGS_SECTIONS: { id: SettingsSection; icon: React.FC<{ size?: number }> }[] = [
@@ -130,7 +134,7 @@ function filterKnowledgeNodes(nodes: KnowledgeFileNode[], query: string): Knowle
     return result;
 }
 
-const Sidebar: React.FC<SidebarProps> = ({ activeView, onNavigate, collapsed = false, pinned = true, onExpand, onTogglePinned, onCloseMobile }) => {
+const Sidebar: React.FC<SidebarProps> = ({ activeView, onNavigate, collapsed = false, pinned = true, onExpand, onTogglePinned, onCloseMobile, onOpenKnowledge, activeKnowledgePath = null }) => {
     const {
         tasks,
         sessions,
@@ -215,6 +219,18 @@ const Sidebar: React.FC<SidebarProps> = ({ activeView, onNavigate, collapsed = f
     }, [isSearching, knowledgeExpanded, loadKnowledgeFiles]);
 
     useEffect(() => {
+        const handleUpdated = () => {
+            if (knowledgeExpanded || isSearching) {
+                void loadKnowledgeFiles();
+            } else {
+                knowledgeLoadedRef.current = false;
+            }
+        };
+        window.addEventListener('knowledge_updated', handleUpdated);
+        return () => window.removeEventListener('knowledge_updated', handleUpdated);
+    }, [isSearching, knowledgeExpanded, loadKnowledgeFiles]);
+
+    useEffect(() => {
         if (!currentTask?.id) return;
         setExpandedTaskIds((prev) => (prev.has(currentTask.id) ? prev : new Set(prev).add(currentTask.id)));
     }, [currentTask?.id]);
@@ -254,6 +270,11 @@ const Sidebar: React.FC<SidebarProps> = ({ activeView, onNavigate, collapsed = f
 
     const openKnowledgeFile = async (file: KnowledgeFile) => {
         if (file.type === 'directory') return;
+        if (onOpenKnowledge) {
+            onOpenKnowledge(file);
+            onCloseMobile?.();
+            return;
+        }
         setSelectedFile(file);
         setIsEditing(false);
         try {
@@ -277,8 +298,20 @@ const Sidebar: React.FC<SidebarProps> = ({ activeView, onNavigate, collapsed = f
         const normalized = newKnowledgePath.trim().replace(/^\/+/, '');
         if (!normalized || normalized.endsWith('/')) return;
         const fileName = /\.(md|markdown|txt)$/i.test(normalized) ? normalized : `${normalized}.md`;
+        const nextFile: KnowledgeFile = {
+            name: fileName.split('/').pop() || fileName,
+            path: fileName,
+            size: 0,
+            modified_at: new Date().toISOString(),
+            type: 'file',
+        };
         setNewKnowledgeDialogOpen(false);
-        setSelectedFile({ name: fileName.split('/').pop() || fileName, path: fileName, size: 0, modified_at: new Date().toISOString(), type: 'file' });
+        if (onOpenKnowledge) {
+            onOpenKnowledge(nextFile, { isNew: true });
+            onCloseMobile?.();
+            return;
+        }
+        setSelectedFile(nextFile);
         setFileContent('');
         setIsEditing(true);
         setEditorOpen(true);
@@ -441,7 +474,7 @@ const Sidebar: React.FC<SidebarProps> = ({ activeView, onNavigate, collapsed = f
                     meta={isDirectory && childCount > 0 ? String(childCount) : undefined}
                     title={isDirectory ? item.path : [knowledgeLabel(item, t), item.description, item.path, item.readOnly ? t('common.knowledgeBuiltinHint') : item.hasContent === false ? t('common.knowledgePlaceholderHint') : ''].filter(Boolean).join('\n')}
                     expanded={hasChildren ? expanded : undefined}
-                    active={!isDirectory && editorOpen && selectedFile?.path === item.path}
+                    active={!isDirectory && (onOpenKnowledge ? activeKnowledgePath === item.path : editorOpen && selectedFile?.path === item.path)}
                     onSelect={() => hasChildren ? toggleKnowledgePath(item.path) : void openKnowledgeFile(item)}
                 />
                 {expanded && children.length > 0 && (

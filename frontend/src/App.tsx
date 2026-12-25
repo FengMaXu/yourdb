@@ -2,12 +2,17 @@ import React, { useEffect, useState, useCallback, useRef } from 'react';
 import { AlertTriangle, PanelLeft, RotateCcw } from 'lucide-react';
 import Sidebar from './components/Sidebar';
 import ChatArea from './components/ChatArea';
-import ToolPanel, { type ToolData, type ToolPanelFocusTarget } from './components/ToolPanel';
-import WorkspaceFilesDrawer from './components/WorkspaceFilesDrawer';
+import type { ToolData, ToolPanelFocusTarget } from './components/ToolPanel';
+import WorkspaceInspector, {
+  type KnowledgeInspectorTarget,
+  type WorkspaceInspectorMode,
+  type WorkspaceInspectorTab,
+} from './components/WorkspaceInspector';
 import SettingsPanel from './components/SettingsPanel';
 import { CHAT_VIEW, type WorkspaceView } from './components/workspace-view';
 import { SetupPrompt } from './components/ModelSetupPrompt';
-import { QuickSetupDrawer, type SetupDrawerStep } from './components/QuickSetupDrawer';
+import type { SetupDrawerStep } from './components/QuickSetupDrawer';
+import type { KnowledgeFile } from './api/client';
 import { ReadinessProvider, useReadiness } from './hooks/useReadiness';
 import type { SettingsSection } from './components/SettingsPanel';
 import { SessionProvider, useSession } from './hooks/useSession';
@@ -27,7 +32,6 @@ import { cn } from '@/lib/utils';
 import { SkipLink } from './components/SkipLink';
 
 type StartupState = 'checking' | 'ready' | 'error';
-type RightPanelMode = 'closed' | 'tools' | 'files';
 
 interface AppShellProps {
   startupState: StartupState;
@@ -55,7 +59,11 @@ export function getWorkspaceViewTitle(view: WorkspaceView, t: (key: string) => s
 }
 
 /** The "N steps left" strip; it also re-checks setup on the way back from settings, which save without notifying the shell. */
-const SetupBanner: React.FC<{ isChatView: boolean; hidden: boolean }> = ({ isChatView, hidden }) => {
+const SetupBanner: React.FC<{
+  isChatView: boolean;
+  hidden: boolean;
+  onStartSetup: (step: SetupDrawerStep) => void;
+}> = ({ isChatView, hidden, onStartSetup }) => {
   const readiness = useReadiness();
   const { currentTask, currentSession, currentTranscript } = useSession();
   const readyRef = useRef(readiness.ready);
@@ -68,16 +76,20 @@ const SetupBanner: React.FC<{ isChatView: boolean; hidden: boolean }> = ({ isCha
   const checklistVisible = isChatView && Boolean(currentTask && currentSession) && currentTranscript.length === 0;
   if (hidden || checklistVisible || readiness.remaining === 0) return null;
   const next = readiness.model === 'missing' ? 'model' : 'database';
-  return <SetupPrompt remaining={readiness.remaining} next={next} onConfigure={() => readiness.openSettings(next)} />;
+  return <SetupPrompt remaining={readiness.remaining} next={next} onConfigure={() => onStartSetup(next)} />;
 };
 
 const AppShell: React.FC<AppShellProps> = ({ startupState, startupError, onRetryStartup, modelMissingSignal, onModelMissing }) => {
   const { t } = useLanguage();
   const [tools, setTools] = useState<ToolData[]>([]);
-  const [rightPanel, setRightPanel] = useState<RightPanelMode>('closed');
-  const isToolPanelOpen = rightPanel === 'tools';
-  const isFilesDrawerOpen = rightPanel === 'files';
-  const isRightPanelOpen = rightPanel !== 'closed';
+  const [inspectorMode, setInspectorMode] = useState<WorkspaceInspectorMode>('closed');
+  const [setupStep, setSetupStep] = useState<SetupDrawerStep>('model');
+  const [knowledgeTarget, setKnowledgeTarget] = useState<KnowledgeInspectorTarget | null>(null);
+  const knowledgeSeqRef = useRef(0);
+  const inspectorGuardRef = useRef<((proceed: () => void) => void) | null>(null);
+  const isInspectorOpen = inspectorMode !== 'closed';
+  const isFilesDrawerOpen = inspectorMode === 'files';
+  const isToolPanelOpen = isInspectorOpen && inspectorMode !== 'files';
   const [toolFocusTarget, setToolFocusTarget] = useState<ToolPanelFocusTarget | null>(null);
   const toolFocusSeqRef = useRef(0);
   // Manual toggle overrides the responsive default. On desktop (>= 1120px) the sidebar stays
@@ -87,16 +99,14 @@ const AppShell: React.FC<AppShellProps> = ({ startupState, startupError, onRetry
   // panel auto-collapses the sidebar to the 64px rail so the chat canvas stays readable.
   const isNarrow = useMediaQuery(NARROW_QUERY);
   const isCompactDesktop = useMediaQuery(COMPACT_DESKTOP_QUERY);
-  const shouldAutoCollapseSidebar = isNarrow || (isCompactDesktop && isRightPanelOpen);
+  const isInspectorOverlay = isNarrow || isCompactDesktop;
+  const shouldAutoCollapseSidebar = isNarrow || (isCompactDesktop && isInspectorOpen);
   const isSidebarOpen = sidebarOverride ?? !shouldAutoCollapseSidebar;
   const [activeView, setActiveView] = useState<WorkspaceView>(CHAT_VIEW);
-  const [setupDrawerStep, setSetupDrawerStep] = useState<SetupDrawerStep | null>(null);
   const activeViewRef = useRef<WorkspaceView>(activeView);
   activeViewRef.current = activeView;
-  const rightPanelRef = useRef<RightPanelMode>(rightPanel);
-  rightPanelRef.current = rightPanel;
-  const setupDrawerStepRef = useRef<SetupDrawerStep | null>(setupDrawerStep);
-  setupDrawerStepRef.current = setupDrawerStep;
+  const inspectorModeRef = useRef<WorkspaceInspectorMode>(inspectorMode);
+  inspectorModeRef.current = inspectorMode;
   useDocumentTitle(startupState === 'ready' ? getWorkspaceViewTitle(activeView, t) : undefined);
   const pendingFocusRafRef = useRef<number | null>(null);
   const rightDrawerOpenerRef = useRef<HTMLElement | null>(null);
@@ -143,21 +153,21 @@ const AppShell: React.FC<AppShellProps> = ({ startupState, startupError, onRetry
     }
   }, []);
 
-  const restoreRightDrawerFocus = useCallback((closedMode: Exclude<RightPanelMode, 'closed'> | 'setup') => {
+  const restoreRightDrawerFocus = useCallback((closedMode: WorkspaceInspectorTab) => {
     const opener = rightDrawerOpenerRef.current;
     rightDrawerOpenerRef.current = null;
     if (activeViewRef.current.kind !== 'chat') return;
     scheduleFocus(() => {
       if (activeViewRef.current.kind !== 'chat') return;
-      if (rightPanelRef.current !== 'closed' || setupDrawerStepRef.current !== null) return;
+      if (inspectorModeRef.current !== 'closed') return;
       if (isFocusableElement(opener)) {
         opener.focus();
         return;
       }
-      const fallbackButton = closedMode === 'tools'
-        ? toolPanelToggleButtonRef.current
-        : closedMode === 'files'
-          ? filesDrawerToggleButtonRef.current
+      const fallbackButton = closedMode === 'files'
+        ? filesDrawerToggleButtonRef.current
+        : closedMode === 'trace' || closedMode === 'overview'
+          ? toolPanelToggleButtonRef.current
           : null;
       if (isFocusableElement(fallbackButton)) {
         fallbackButton.focus();
@@ -186,10 +196,10 @@ const AppShell: React.FC<AppShellProps> = ({ startupState, startupError, onRetry
   }, [closeMobileSidebar, isNarrow, isSidebarOpen]);
 
   useEffect(() => {
-    if (isCompactDesktop && isRightPanelOpen) {
+    if (isCompactDesktop && isInspectorOpen) {
       setSidebarOverride(null);
     }
-  }, [isCompactDesktop, isRightPanelOpen]);
+  }, [isCompactDesktop, isInspectorOpen]);
 
   useEffect(() => () => {
     if (pendingFocusRafRef.current != null) cancelAnimationFrame(pendingFocusRafRef.current);
@@ -202,28 +212,19 @@ const AppShell: React.FC<AppShellProps> = ({ startupState, startupError, onRetry
     setActiveView(nextView);
   }, [cancelPendingFocus]);
 
+  const runWithInspectorGuard = useCallback((proceed: () => void) => {
+    const guard = inspectorGuardRef.current;
+    if (guard) {
+      guard(proceed);
+      return;
+    }
+    proceed();
+  }, []);
+
   const openSettings = useCallback((section: SettingsSection) => {
     cancelPendingFocus();
-    setSetupDrawerStep(null);
     setActiveView({ kind: 'settings', section });
   }, [cancelPendingFocus]);
-
-  const openSetupDrawer = useCallback((step: SetupDrawerStep) => {
-    cancelPendingFocus();
-    captureRightDrawerOpener();
-    setRightPanel('closed');
-    setToolFocusTarget(null);
-    if (isCompactDesktop) {
-      setSidebarOverride(null);
-    }
-    setSetupDrawerStep(step);
-  }, [cancelPendingFocus, captureRightDrawerOpener, isCompactDesktop]);
-
-  const closeSetupDrawer = useCallback(() => {
-    if (setupDrawerStepRef.current === null) return;
-    setSetupDrawerStep(null);
-    restoreRightDrawerFocus('setup');
-  }, [restoreRightDrawerFocus]);
 
   const handleUpdateTools = useCallback((newTools: ToolData[]) => {
     setTools((prev) => (prev.length === 0 && newTools.length === 0 ? prev : newTools));
@@ -252,63 +253,98 @@ const AppShell: React.FC<AppShellProps> = ({ startupState, startupError, onRetry
     setChatPaneWidth(clamped);
   }, [getMaxChatPaneWidth, isSidebarOpen]);
 
-  const openRightPanel = useCallback((mode: Exclude<RightPanelMode, 'closed'>) => {
+  const openInspectorTab = useCallback((tab: WorkspaceInspectorTab) => {
     cancelPendingFocus();
     captureRightDrawerOpener();
-    setSetupDrawerStep(null);
-    if (rightPanel === 'closed') {
+    if (inspectorModeRef.current === 'closed') {
       const nextSidebarOpen = isCompactDesktop ? false : isSidebarOpen;
       recordChatPaneWidth(getAvailablePaneWidth(nextSidebarOpen) * DEFAULT_CHAT_RATIO, nextSidebarOpen);
       if (isCompactDesktop) {
         setSidebarOverride(null);
       }
     }
-    setRightPanel(mode);
-  }, [cancelPendingFocus, captureRightDrawerOpener, getAvailablePaneWidth, isCompactDesktop, isSidebarOpen, recordChatPaneWidth, rightPanel]);
+    setInspectorMode(tab);
+  }, [cancelPendingFocus, captureRightDrawerOpener, getAvailablePaneWidth, isCompactDesktop, isSidebarOpen, recordChatPaneWidth]);
 
-  const closeRightPanel = useCallback(() => {
-    const closingMode = rightPanelRef.current;
+  const closeInspector = useCallback(() => {
+    const closingMode = inspectorModeRef.current;
     if (isCompactDesktop) {
       setSidebarOverride(null);
     }
-    setRightPanel('closed');
+    setInspectorMode('closed');
     setToolFocusTarget(null);
     if (closingMode !== 'closed') {
       restoreRightDrawerFocus(closingMode);
     }
   }, [isCompactDesktop, restoreRightDrawerFocus]);
 
+  const requestCloseInspector = useCallback(() => {
+    runWithInspectorGuard(closeInspector);
+  }, [closeInspector, runWithInspectorGuard]);
+
+  const openSetupInInspector = useCallback((step: SetupDrawerStep) => {
+    runWithInspectorGuard(() => {
+      setSetupStep(step);
+      setToolFocusTarget(null);
+      if (activeViewRef.current.kind !== 'chat') {
+        setActiveView(CHAT_VIEW);
+      }
+      openInspectorTab('setup');
+    });
+  }, [openInspectorTab, runWithInspectorGuard]);
+
+  const openKnowledgeInInspector = useCallback((file: KnowledgeFile, options?: { isNew?: boolean }) => {
+    runWithInspectorGuard(() => {
+      knowledgeSeqRef.current += 1;
+      setKnowledgeTarget({
+        file,
+        initialEditing: Boolean(options?.isNew),
+        seq: knowledgeSeqRef.current,
+      });
+      if (activeViewRef.current.kind !== 'chat') {
+        setActiveView(CHAT_VIEW);
+      }
+      openInspectorTab('context');
+    });
+  }, [openInspectorTab, runWithInspectorGuard]);
+
   const openToolPanel = useCallback((target?: Omit<ToolPanelFocusTarget, 'seq'>) => {
-    if (target) {
-      toolFocusSeqRef.current += 1;
-      setToolFocusTarget({ ...target, seq: toolFocusSeqRef.current });
-    }
-    // Clicking a tool row while the panel is already open must not undo a manual sidebar toggle.
-    if (rightPanel === 'tools') return;
-    openRightPanel('tools');
-  }, [openRightPanel, rightPanel]);
+    runWithInspectorGuard(() => {
+      if (target) {
+        toolFocusSeqRef.current += 1;
+        setToolFocusTarget({ ...target, seq: toolFocusSeqRef.current });
+      }
+      // Clicking a tool row while the Trace tab is already open must not undo a manual sidebar toggle.
+      if (inspectorModeRef.current === 'trace') return;
+      openInspectorTab('trace');
+    });
+  }, [openInspectorTab, runWithInspectorGuard]);
 
   const toggleToolPanel = useCallback(() => {
-    if (rightPanel === 'tools') {
-      closeRightPanel();
+    if (inspectorModeRef.current !== 'closed' && inspectorModeRef.current !== 'files') {
+      requestCloseInspector();
       return;
     }
-    openToolPanel();
-  }, [closeRightPanel, openToolPanel, rightPanel]);
+    runWithInspectorGuard(() => {
+      openInspectorTab(tools.length > 0 ? 'trace' : 'overview');
+    });
+  }, [openInspectorTab, requestCloseInspector, runWithInspectorGuard, tools.length]);
 
   const toggleFilesDrawer = useCallback(() => {
-    if (rightPanel === 'files') {
-      closeRightPanel();
+    if (inspectorModeRef.current === 'files') {
+      requestCloseInspector();
       return;
     }
-    setToolFocusTarget(null);
-    openRightPanel('files');
-  }, [closeRightPanel, openRightPanel, rightPanel]);
+    runWithInspectorGuard(() => {
+      setToolFocusTarget(null);
+      openInspectorTab('files');
+    });
+  }, [openInspectorTab, requestCloseInspector, runWithInspectorGuard]);
 
   useEffect(() => {
     const canCloseMobileSidebar = isNarrow && isSidebarOpen;
-    const canCloseMobileRightPanel = isNarrow && isRightPanelOpen && activeView.kind === 'chat';
-    if (!canCloseMobileSidebar && !canCloseMobileRightPanel) {
+    const canCloseOverlayInspector = isInspectorOverlay && isInspectorOpen && activeView.kind === 'chat';
+    if (!canCloseMobileSidebar && !canCloseOverlayInspector) {
       return;
     }
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -318,17 +354,17 @@ const AppShell: React.FC<AppShellProps> = ({ startupState, startupError, onRetry
         closeMobileSidebar();
         return;
       }
-      if (isNarrow && isRightPanelOpen && activeViewRef.current.kind === 'chat') {
+      if (isInspectorOverlay && isInspectorOpen && activeViewRef.current.kind === 'chat') {
         if (event.target instanceof Element && event.target.closest('[role="dialog"]')) {
           return;
         }
         event.preventDefault();
-        closeRightPanel();
+        requestCloseInspector();
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [activeView.kind, closeMobileSidebar, closeRightPanel, isNarrow, isRightPanelOpen, isSidebarOpen]);
+  }, [activeView.kind, closeMobileSidebar, isInspectorOpen, isInspectorOverlay, isNarrow, isSidebarOpen, requestCloseInspector]);
 
   const handleChatResizeStart = useCallback((event: React.MouseEvent<HTMLDivElement>) => {
     event.preventDefault();
@@ -438,7 +474,11 @@ const AppShell: React.FC<AppShellProps> = ({ startupState, startupError, onRetry
     <SessionProvider>
       <div className="flex h-full min-h-0 w-full flex-col bg-transparent">
         <SkipLink href="#main-content">{t('accessibility.skipToContent')}</SkipLink>
-        <SetupBanner isChatView={activeView.kind === 'chat'} hidden={activeView.kind === 'settings'} />
+        <SetupBanner
+          isChatView={activeView.kind === 'chat'}
+          hidden={activeView.kind === 'settings'}
+          onStartSetup={openSetupInInspector}
+        />
 
         {/* Full-bleed edge-to-edge workspace shell. */}
         <div className="relative flex min-h-0 w-full flex-1 overflow-hidden bg-[var(--frame-surface)] p-0">
@@ -483,6 +523,8 @@ const AppShell: React.FC<AppShellProps> = ({ startupState, startupError, onRetry
               onExpand={() => setSidebarOverride(true)}
               onTogglePinned={toggleSidebarPinned}
               onCloseMobile={closeMobileSidebar}
+              onOpenKnowledge={openKnowledgeInInspector}
+              activeKnowledgePath={inspectorMode === 'context' ? (knowledgeTarget?.file.path ?? null) : null}
             />
           </div>
 
@@ -500,10 +542,10 @@ const AppShell: React.FC<AppShellProps> = ({ startupState, startupError, onRetry
               <div
                 ref={chatMainPaneRef}
                 tabIndex={-1}
-                className="relative flex min-h-0 min-w-[560px] flex-auto overflow-hidden focus:outline-none max-[1100px]:min-w-0"
-                style={!isCompactDesktop && isRightPanelOpen && chatPaneWidth ? { flex: `0 0 ${chatPaneWidth}px`, width: chatPaneWidth } : undefined}
+                className="relative flex min-h-0 min-w-[560px] flex-auto overflow-hidden focus:outline-none max-[1119px]:min-w-0"
+                style={!isInspectorOverlay && isInspectorOpen && chatPaneWidth ? { flex: `0 0 ${chatPaneWidth}px`, width: chatPaneWidth } : undefined}
               >
-                {isRightPanelOpen && !isCompactDesktop && (
+                {isInspectorOpen && !isInspectorOverlay && (
                   <div
                     className={cn(
                       'group/resize absolute top-[18px] right-0 z-raised flex h-[calc(100%-36px)] w-4 cursor-ew-resize items-center justify-center focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand',
@@ -535,39 +577,34 @@ const AppShell: React.FC<AppShellProps> = ({ startupState, startupError, onRetry
                     filesDrawerToggleRef={filesDrawerToggleButtonRef}
                     isFilesDrawerOpen={isFilesDrawerOpen}
                     hasTools={tools.length > 0}
+                    allowEmptyInspector
                     onModelNotConfigured={onModelMissing}
-                    onStartSetup={openSetupDrawer}
+                    onStartSetup={openSetupInInspector}
                   />
                 </ErrorBoundary>
               </div>
 
-              {isNarrow && isRightPanelOpen && (
+              {isInspectorOverlay && isInspectorOpen && (
                 <div
                   className="absolute inset-0 z-drawer bg-overlay"
                   aria-hidden="true"
-                  onClick={closeRightPanel}
+                  onClick={requestCloseInspector}
                 />
               )}
 
-              {setupDrawerStep !== null && (
-                <ErrorBoundary level="panel" resetKeys={[setupDrawerStep]}>
-                  <QuickSetupDrawer
-                    step={setupDrawerStep}
-                    onStepChange={setSetupDrawerStep}
-                    onClose={closeSetupDrawer}
-                  />
-                </ErrorBoundary>
-              )}
-
-              {isToolPanelOpen && (
-                <ErrorBoundary level="panel" resetKeys={[isToolPanelOpen, toolFocusTarget?.seq, tools.length]}>
-                  <ToolPanel tools={tools} focusTarget={toolFocusTarget} onClose={closeRightPanel} />
-                </ErrorBoundary>
-              )}
-              {isFilesDrawerOpen && (
-                <ErrorBoundary level="panel" resetKeys={[isFilesDrawerOpen]}>
-                  <WorkspaceFilesDrawer onClose={closeRightPanel} />
-                </ErrorBoundary>
+              {inspectorMode !== 'closed' && (
+                <WorkspaceInspector
+                  activeTab={inspectorMode}
+                  onTabChange={setInspectorMode}
+                  onClose={closeInspector}
+                  tools={tools}
+                  toolFocusTarget={toolFocusTarget}
+                  setupStep={setupStep}
+                  onSetupStepChange={setSetupStep}
+                  knowledgeTarget={knowledgeTarget}
+                  onSelectKnowledgeTarget={setKnowledgeTarget}
+                  closeGuardRef={inspectorGuardRef}
+                />
               )}
             </div>
             {isResizingChat && <div className="fixed inset-0 z-drag-overlay cursor-ew-resize select-none" aria-hidden="true" />}
