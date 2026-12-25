@@ -40,9 +40,33 @@ describe('frontend ESLint design-system guardrails', () => {
     ['Tailwind template literal warm-ink shadow', 'export const C = (extra: string) => <div className={`shadow-[0_1px_2px_rgba(28,25,23,0.12)] ${extra}`} />;'],
     ['inline boxShadow warm-ink', 'export const C = () => <div style={{ boxShadow: "0 1px 2px rgba(28, 25, 23, 0.12)" }} />;'],
     ['inline filter drop-shadow warm-ink', 'export const C = () => <div style={{ filter: "drop-shadow(0 2px 4px rgba(28, 25, 23, 0.2))" }} />;'],
-  ])('allows warm-ink rgba() in %s', async (_label, code) => {
+  ])('rejects raw rgba() shadows in %s', async (_label, code) => {
     const errors = await lintSource(code)
-    expect(errors).toEqual([])
+    expect(errors.map((e) => e.ruleId)).toContain('design/no-raw-rgba')
+  })
+
+  it('allows semantic elevation and surface tokens', async () => {
+    const good = await lintSource('export const C = () => <div className="rounded-xl bg-background text-foreground shadow-card hover:shadow-card-hover z-modal" />;')
+    expect(good).toEqual([])
+  })
+
+  it.each([
+    ['bg-white', 'export const C = () => <div className="bg-white" />;'],
+    ['text-white', 'export const C = () => <span className="text-white" />;'],
+    ['bg-black/20', 'export const C = () => <div className="bg-black/20" />;'],
+    ['border-white/15', 'export const C = () => <div className="border-white/15" />;'],
+    ['fill-white', 'export const C = () => <svg className="fill-white" />;'],
+  ])('rejects hardcoded white/black utility %s', async (_label, code) => {
+    const errors = await lintSource(code)
+    expect(errors.map((e) => e.ruleId)).toContain('design/no-hardcoded-white-black')
+  })
+
+  it('rejects arbitrary z-[…] classes and allows coordinated z-index tokens', async () => {
+    const bad = await lintSource('export const C = () => <div className="z-[2000]" />;')
+    expect(bad.map((e) => e.ruleId)).toContain('design/no-arbitrary-z-index')
+
+    const good = await lintSource('export const C = () => <div className="z-modal z-preview" />;')
+    expect(good).toEqual([])
   })
 
   it('rejects off-scale radius utilities and allows documented scale utilities', async () => {
