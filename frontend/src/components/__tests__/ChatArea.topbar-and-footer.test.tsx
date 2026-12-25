@@ -181,6 +181,30 @@ describe('Segmented top bar and composer status footer', () => {
         expect(onToggleToolPanel).toHaveBeenCalledTimes(1);
     });
 
+    it('keeps the top-bar details toggle enabled when allowEmptyInspector is true without tool calls', () => {
+        const onToggleToolPanel = vi.fn();
+
+        render(
+            <LanguageProvider>
+                <PreviewProvider>
+                    <ChatArea
+                        isFilesDrawerOpen={false}
+                        onToggleFilesDrawer={vi.fn()}
+                        isToolPanelOpen={false}
+                        onToggleToolPanel={onToggleToolPanel}
+                        hasTools={false}
+                        allowEmptyInspector
+                    />
+                </PreviewProvider>
+            </LanguageProvider>,
+        );
+
+        const detailsButton = screen.getByRole('button', { name: '打开详细信息' });
+        expect(detailsButton).not.toBeDisabled();
+        fireEvent.click(detailsButton);
+        expect(onToggleToolPanel).toHaveBeenCalledTimes(1);
+    });
+
     it('renders composer status footer with active model, database, and session metadata and opens settings on click', async () => {
         const openSettings = vi.fn();
 

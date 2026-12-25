@@ -96,6 +96,8 @@ interface ChatAreaProps {
     filesDrawerToggleRef?: React.Ref<HTMLButtonElement>;
     isFilesDrawerOpen?: boolean;
     hasTools?: boolean;
+    /** When true, the top-bar inspector toggle remains enabled even before any tool calls exist. */
+    allowEmptyInspector?: boolean;
     /** Called when the runtime refuses a turn because no model is configured. */
     onModelNotConfigured?: () => void;
     /** Opens the inline guided setup drawer from the empty-session checklist. */
@@ -424,6 +426,7 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
     filesDrawerToggleRef,
     isFilesDrawerOpen = false,
     hasTools = false,
+    allowEmptyInspector = false,
     onModelNotConfigured,
     onStartSetup,
 }) => {
@@ -1589,7 +1592,7 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
                         className={isToolPanelOpen ? 'bg-brand-soft text-brand hover:bg-brand-soft hover:text-brand' : 'text-muted-foreground hover:text-foreground'}
                         onClick={onToggleToolPanel}
                         aria-pressed={isToolPanelOpen}
-                        disabled={!hasTools && !isToolPanelOpen}
+                        disabled={!allowEmptyInspector && !hasTools && !isToolPanelOpen}
                         aria-label={isToolPanelOpen ? t('chat.closeDetails') : t('chat.openDetails')}
                         title={isToolPanelOpen ? t('chat.closeDetails') : t('chat.openDetails')}
                     >
