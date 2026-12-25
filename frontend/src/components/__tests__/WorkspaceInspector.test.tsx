@@ -431,7 +431,7 @@ describe('WorkspaceInspector', () => {
         const inspector = await screen.findByRole('complementary', { name: 'Session Inspector' });
         expect(within(inspector).getByRole('tab', { name: 'Setup' })).toHaveAttribute('aria-selected', 'true');
         expect(inspector.className).toContain('max-[1100px]:absolute');
-        expect(inspector.className).toContain('max-[1100px]:z-20');
+        expect(inspector.className).toContain('max-[1100px]:z-drawer');
 
         // Desktop resize separator is NOT mounted in overlay mode
         expect(screen.queryByRole('separator')).not.toBeInTheDocument();

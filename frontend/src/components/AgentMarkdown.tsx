@@ -11,6 +11,7 @@ import React from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { Download, Eye } from 'lucide-react';
+import { Button } from '@/components/ui/button';
 import { translate, useLanguage } from '../context/LanguageContext';
 import { usePreview } from '../context/PreviewContext';
 import {
@@ -105,8 +106,10 @@ function renderFileActions(
             </a>
             <span className={FILE_ACTIONS}>
                 {canPreview && openPreview && previewUrl && (
-                    <button
+                    <Button
                         type="button"
+                        variant="unstyled"
+                        size="none"
                         className={FILE_ACTION_BUTTON}
                         onClick={(event) => {
                             event.preventDefault();
@@ -116,17 +119,19 @@ function renderFileActions(
                         aria-label={previewLabel}
                     >
                         <Eye size={15} strokeWidth={2} />
-                    </button>
+                    </Button>
                 )}
-                <button
+                <Button
                     type="button"
+                    variant="unstyled"
+                    size="none"
                     className={FILE_ACTION_BUTTON}
                     onClick={triggerDownload}
                     title={downloadLabel}
                     aria-label={downloadLabel}
                 >
                     <Download size={15} strokeWidth={2} />
-                </button>
+                </Button>
             </span>
         </span>
     );
@@ -148,9 +153,11 @@ export const createMarkdownComponents = (
         }
 
         return (
-            <button
+            <Button
                 type="button"
-                className="group/image relative my-2.5 inline-flex max-h-80 max-w-[min(100%,720px)] cursor-zoom-in overflow-hidden rounded-lg border border-border-strong bg-paper p-0 text-left align-top [font:inherit] transition-[border-color,box-shadow] hover:border-faint hover:shadow-[0_8px_22px_-18px_rgba(28,25,23,0.85)] focus-visible:border-faint focus-visible:shadow-[0_8px_22px_-18px_rgba(28,25,23,0.85)] [&_img]:block [&_img]:h-auto [&_img]:max-h-80 [&_img]:w-auto [&_img]:max-w-full [&_img]:object-contain"
+                variant="unstyled"
+                size="none"
+                className="group/image relative my-2.5 inline-flex max-h-80 max-w-[min(100%,720px)] cursor-zoom-in overflow-hidden rounded-lg border border-border-strong bg-paper p-0 text-left align-top [font:inherit] transition-[border-color,box-shadow] hover:border-faint hover:shadow-preview-frame focus-visible:border-faint focus-visible:shadow-preview-frame [&_img]:block [&_img]:h-auto [&_img]:max-h-80 [&_img]:w-auto [&_img]:max-w-full [&_img]:object-contain"
                 onClick={(event) => {
                     event.stopPropagation();
                     openPreview(resolvedSrc, title, fileType);
@@ -159,10 +166,10 @@ export const createMarkdownComponents = (
                 title={title}
             >
                 {image}
-                <span className="absolute right-2 bottom-2 inline-flex size-[30px] translate-y-[3px] items-center justify-center rounded-full bg-foreground/78 text-white opacity-0 transition-[opacity,transform] group-hover/image:translate-y-0 group-hover/image:opacity-100 group-focus-visible/image:translate-y-0 group-focus-visible/image:opacity-100" aria-hidden="true">
+                <span className="absolute right-2 bottom-2 inline-flex size-[30px] translate-y-[3px] items-center justify-center rounded-full bg-foreground/78 text-primary-foreground opacity-0 transition-[opacity,transform] group-hover/image:translate-y-0 group-hover/image:opacity-100 group-focus-visible/image:translate-y-0 group-focus-visible/image:opacity-100" aria-hidden="true">
                     <Eye size={16} strokeWidth={2} />
                 </span>
-            </button>
+            </Button>
         );
     },
     a: ({ href, children, ...props }) => {

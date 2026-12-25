@@ -563,7 +563,7 @@ const ContextTab: React.FC<ContextTabProps> = ({
                             {t('inspector.context.noKnowledgeDocs')}
                         </p>
                     ) : (
-                        <ul className="m-0 list-none divide-y divide-border overflow-hidden rounded-xl border border-border bg-white p-0">
+                        <ul className="m-0 list-none divide-y divide-border overflow-hidden rounded-xl border border-border bg-card p-0">
                             {knowledgeFiles.map((file) => {
                                 const label = file.knowledgeId ? (file.title ?? file.name) : file.name;
                                 return (
@@ -713,7 +713,7 @@ const WorkspaceInspector: React.FC<WorkspaceInspectorProps> = ({
             aria-label={t('inspector.title')}
             className={cn(
                 'relative m-0 flex max-w-none min-w-[300px] flex-auto flex-col overflow-hidden border-0 border-l border-border bg-[var(--frame-surface)]',
-                'max-[1100px]:absolute max-[1100px]:inset-y-0 max-[1100px]:right-0 max-[1100px]:z-20 max-[1100px]:w-[min(var(--tool-panel-width),calc(100%-12px))] max-[1100px]:min-w-0 max-[1100px]:shadow-[-18px_0_34px_-28px_rgba(28,25,23,0.64)] max-[720px]:w-full max-[720px]:border-l-0',
+                'max-[1100px]:absolute max-[1100px]:inset-y-0 max-[1100px]:right-0 max-[1100px]:z-drawer max-[1100px]:w-[min(var(--tool-panel-width),calc(100%-12px))] max-[1100px]:min-w-0 max-[1100px]:shadow-drawer-right max-[720px]:w-full max-[720px]:border-l-0',
             )}
         >
             {/* Unified h-14 Header */}
@@ -818,7 +818,7 @@ const WorkspaceInspector: React.FC<WorkspaceInspectorProps> = ({
 
             {/* Unsaved changes confirmation dialog */}
             <Dialog open={unsavedDialogOpen} onOpenChange={(open) => { if (!open) handleCancelDiscard(); }}>
-                <DialogContent className="z-[2000] sm:max-w-[400px]" overlayClassName="z-[2000] bg-overlay">
+                <DialogContent className="z-modal sm:max-w-[400px]" overlayClassName="z-modal bg-overlay">
                     <DialogHeader>
                         <DialogTitle>{t('inspector.context.unsavedTitle')}</DialogTitle>
                         <DialogDescription>
