@@ -40,27 +40,21 @@ describe('Sidebar language toggle accessibility', () => {
         localStorage.clear();
     });
 
-    it('starts its accessible name with the exact visible label in both zh and en locales', () => {
+    it('provides explicit aria-label and title on the compact language toggle and switches between zh and en locales', () => {
         render(
             <LanguageProvider>
                 <Sidebar activeView={CHAT_VIEW} onNavigate={vi.fn()} />
             </LanguageProvider>,
         );
 
-        const zhButton = screen.getByRole('button', { name: /^语言/ });
-        const zhVisibleLabel = zhButton.textContent?.trim() ?? '';
-        const zhAriaLabel = zhButton.getAttribute('aria-label') ?? '';
-        expect(zhVisibleLabel).toBe('语言');
-        expect(zhAriaLabel.startsWith(zhVisibleLabel)).toBe(true);
-        expect(zhAriaLabel).toBe('语言：切换到英文');
+        const zhButton = screen.getByRole('button', { name: '语言：切换到英文' });
+        expect(zhButton).toHaveAttribute('title', '语言：切换到英文');
+        expect(zhButton).toHaveAttribute('aria-label', '语言：切换到英文');
 
         fireEvent.click(zhButton);
 
-        const enButton = screen.getByRole('button', { name: /^Language/ });
-        const enVisibleLabel = enButton.textContent?.trim() ?? '';
-        const enAriaLabel = enButton.getAttribute('aria-label') ?? '';
-        expect(enVisibleLabel).toBe('Language');
-        expect(enAriaLabel.startsWith(enVisibleLabel)).toBe(true);
-        expect(enAriaLabel).toBe('Language: Switch to Chinese');
+        const enButton = screen.getByRole('button', { name: 'Language: Switch to Chinese' });
+        expect(enButton).toHaveAttribute('title', 'Language: Switch to Chinese');
+        expect(enButton).toHaveAttribute('aria-label', 'Language: Switch to Chinese');
     });
 });
