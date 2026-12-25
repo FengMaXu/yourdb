@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatDuration, groupIntoTurns, splitTurn, type TurnAgentLike } from './agent-turns';
+import { formatDuration, formatMessageTime, groupIntoTurns, splitTurn, type TurnAgentLike } from './agent-turns';
 
 const user = (id: string, timestamp?: number) => ({ role: 'user' as const, id, content: id, ...(timestamp !== undefined ? { timestamp } : {}) });
 const agent = (id: string, patch: Partial<TurnAgentLike> = {}): TurnAgentLike => ({
@@ -113,5 +113,16 @@ describe('formatDuration', () => {
         expect(formatDuration(42_400, 'zh')).toBe('42 秒');
         expect(formatDuration(72_000, 'zh')).toBe('1 分 12 秒');
         expect(formatDuration(72_000, 'en')).toBe('1m 12s');
+    });
+});
+
+describe('formatMessageTime', () => {
+    it('formats valid positive timestamps as 24-hour HH:mm and ignores missing or invalid values', () => {
+        expect(formatMessageTime(new Date(2026, 3, 15, 9, 5).getTime())).toBe('09:05');
+        expect(formatMessageTime(new Date(2026, 3, 15, 19, 59).getTime())).toBe('19:59');
+        expect(formatMessageTime(undefined)).toBeNull();
+        expect(formatMessageTime(0)).toBeNull();
+        expect(formatMessageTime(-1000)).toBeNull();
+        expect(formatMessageTime(Number.NaN)).toBeNull();
     });
 });

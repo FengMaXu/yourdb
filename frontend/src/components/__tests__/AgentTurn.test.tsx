@@ -237,4 +237,52 @@ describe('AgentTurn', () => {
         );
         expect(screen.getAllByRole('status').some((node) => node.textContent?.includes('已停止生成'))).toBe(true);
     });
+
+    it('renders full-width gutter-free trace trigger with right-aligned duration and footer HH:mm timestamp', () => {
+        const start = new Date(2026, 3, 15, 19, 59, 0).getTime();
+        const end = new Date(2026, 3, 15, 20, 0, 18).getTime();
+        const { container, rerender } = render(
+            <LanguageProvider><PreviewProvider><AgentTurn
+                agents={[
+                    step('a1', {
+                        timestamp: start + 5000,
+                        toolCallsById: { c1: { toolCallId: 'c1', name: 'query_database', arguments: {}, status: 'done' } },
+                    }),
+                    step('a2', { timestamp: end, content: '报告已经写好。' }),
+                ]}
+                running={false}
+                startedAt={start}
+                currentSessionId="s1"
+                toolLabel={(tool) => tool.name}
+                skillLabel={(skill) => skill.name}
+            /></PreviewProvider></LanguageProvider>,
+        );
+
+        // Full-width row with no 32px avatar gutter
+        expect(container.firstElementChild).toHaveClass('w-full');
+        expect(container.querySelector('.size-8')).toBeNull();
+
+        // Full-width trace trigger with summary on left and duration on right
+        const trigger = screen.getByRole('button', { expanded: false });
+        expect(trigger).toHaveClass('w-full', 'justify-between');
+        expect(trigger).toHaveTextContent('调用工具 1 次');
+        expect(trigger).toHaveTextContent('1 分 18 秒');
+
+        // Completed footer shows HH:mm timestamp beside Copy button
+        const timeEl = container.querySelector('time');
+        expect(timeEl).not.toBeNull();
+        expect(timeEl).toHaveTextContent('20:00');
+
+        // Omits timestamp when no valid numeric timestamp exists
+        rerender(
+            <LanguageProvider><PreviewProvider><AgentTurn
+                agents={[step('a3', { content: '无时间戳回答。' })]}
+                running={false}
+                currentSessionId="s1"
+                toolLabel={(tool) => tool.name}
+                skillLabel={(skill) => skill.name}
+            /></PreviewProvider></LanguageProvider>,
+        );
+        expect(container.querySelector('time')).toBeNull();
+    });
 });

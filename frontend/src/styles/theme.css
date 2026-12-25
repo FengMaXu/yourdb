@@ -88,8 +88,8 @@
   --font-code: ui-monospace, 'SF Mono', 'Cascadia Code', Menlo, Consolas, 'PingFang SC', 'Microsoft YaHei', monospace;
   --font-mono: var(--font-code);
   --header-height: 48px;
-  --sidebar-width: 236px;
-  --sidebar-rail-width: 56px;
+  --sidebar-width: 248px;
+  --sidebar-rail-width: 64px;
   --thread-line: rgba(28, 25, 23, 0.1);
   --thread-muted: #65635f;
   --tool-panel-width: 420px;

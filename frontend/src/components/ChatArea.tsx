@@ -1,14 +1,14 @@
 import React, { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
-import { AGENT_ICON_SVG, AGENT_ROW, MESSAGE_COLUMN, USER_ROW, agentIcon } from './chat-styles';
+import { AGENT_ROW, MESSAGE_COLUMN, USER_ROW } from './chat-styles';
 import {
     ArrowDown,
     Folder,
+    MessageSquare,
     Send,
     Plus,
     Upload,
     X,
     ChevronRight,
-    Database,
 } from 'lucide-react';
 import { FileIcon } from './FileIcons';
 import {
@@ -31,10 +31,11 @@ import { useOptionalPreview } from '../context/PreviewContext';
 import AgentOrbitIcon from './AgentOrbitIcon';
 import { IdCard } from 'lucide-react';
 import { isAgentMessageEmpty } from '../utils/agent-message';
-import { groupIntoTurns, type ChatItem } from '../utils/agent-turns';
+import { formatMessageTime, groupIntoTurns, type ChatItem } from '../utils/agent-turns';
 import AgentTurn from './AgentTurn';
 import ChatComposer, { sendButton, type ChatComposerHandle } from './ChatComposer';
 import { Button } from '@/components/ui/button';
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
 import { SampleDatabaseIntro } from './SampleDatabaseIntro';
 import { SetupChecklist } from './SetupChecklist';
@@ -95,6 +96,8 @@ interface ChatAreaProps {
     filesDrawerToggleRef?: React.Ref<HTMLButtonElement>;
     isFilesDrawerOpen?: boolean;
     hasTools?: boolean;
+    /** When true, the top-bar inspector toggle remains enabled even before any tool calls exist. */
+    allowEmptyInspector?: boolean;
     /** Called when the runtime refuses a turn because no model is configured. */
     onModelNotConfigured?: () => void;
     /** Opens the inline guided setup drawer from the empty-session checklist. */
@@ -423,6 +426,7 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
     filesDrawerToggleRef,
     isFilesDrawerOpen = false,
     hasTools = false,
+    allowEmptyInspector = false,
     onModelNotConfigured,
     onStartSetup,
 }) => {
@@ -441,9 +445,22 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
     // Until a model and a database are both set up, the empty page walks the user through them first.
     const readiness = useReadiness();
     const { ready: setupDone, usingSample } = readiness;
+    const activeModelLabel = readiness.model === 'ready'
+        ? (readiness.modelLabel ?? t('settings.model'))
+        : readiness.model === 'missing'
+            ? t('chat.modelNotSet')
+            : t('settings.model');
     const activeDatabaseLabel = readiness.database === 'ready'
-        ? (usingSample ? t('chat.sampleDatabaseBadge') : readiness.databaseLabel)
-        : undefined;
+        ? (usingSample ? t('chat.sampleDatabaseBadge') : (readiness.databaseLabel ?? t('settings.database')))
+        : readiness.database === 'missing'
+            ? t('chat.databaseNotSet')
+            : t('settings.database');
+    const openModelSettings = useCallback(() => {
+        readiness.openSettings('model');
+    }, [readiness]);
+    const openDatabaseSettings = useCallback(() => {
+        readiness.openSettings('database');
+    }, [readiness]);
 
     const [messages, setMessages] = useState<ChatMessage[]>(() => currentTranscript.map(fromSnapshotMessage));
     const [runState, dispatchRun] = useReducer(chatRunReducer, initialChatRunState);
@@ -1493,6 +1510,30 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
         }
     };
 
+    const sessionTitleTooltip = currentTask.name === currentSession.name
+        ? currentSession.name
+        : `${currentTask.name} / ${currentSession.name}`;
+    const sessionStatusLabel = isStreaming
+        ? t('chat.statusRunning')
+        : runReason === 'completed'
+            ? t('chat.statusCompleted')
+            : runReason === 'stopped'
+                ? t('chat.stopped')
+                : runReason === 'interrupted' || runReason === 'rejected'
+                    ? t('chat.interrupted')
+                    : runReason === 'error'
+                        ? t('tools.statusError')
+                        : chatItems.length > 0
+                            ? t('chat.statusCompleted')
+                            : t('chat.statusReady');
+    const handleViewTabChange = useCallback((nextValue: unknown) => {
+        if (!onToggleFilesDrawer) return;
+        const wantsFiles = nextValue === 'files';
+        if (wantsFiles !== isFilesDrawerOpen) {
+            onToggleFilesDrawer();
+        }
+    }, [isFilesDrawerOpen, onToggleFilesDrawer]);
+
     return (
         <section
             className="relative flex h-full min-w-0 flex-auto flex-col overflow-hidden bg-transparent"
@@ -1502,75 +1543,60 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
             onDragLeave={handleDragLeave}
             onDrop={handleDrop}
         >
-            <header className="flex h-12 flex-none items-center justify-between gap-3 border-b border-border bg-[var(--frame-surface)] px-5 text-[13px] font-medium text-body max-[720px]:pr-3 max-[720px]:pl-11">
-                <h1 id="chat-page-title" className="sr-only">{t('chat.pageTitle')}</h1>
-                <div className="flex min-w-0 flex-auto items-center gap-1.5 overflow-hidden max-[480px]:gap-1">
-                    <span className="-ml-1 inline-flex items-center justify-center p-0.5 text-body" aria-hidden="true">
-                        <AgentOrbitIcon
-                            size={24}
-                            className={`shrink-0 transition-colors ${isStreaming ? 'text-brand' : 'text-faint'}`}
-                            animated={isStreaming}
-                        />
-                    </span>
-                    <span className="shrink-0 font-semibold tracking-[-0.01em] whitespace-nowrap text-foreground">{t('chat.breadcrumbRoot')}</span>
+            <header
+                className="flex h-14 shrink-0 items-center justify-between gap-3 bg-[var(--frame-surface)] px-6 text-ui-base font-medium text-body max-[720px]:pr-3 max-[720px]:pl-11"
+                title={sessionTitleTooltip}
+            >
+                <h1 id="chat-page-title" className="sr-only">
+                    <span>{t('chat.pageTitle')}</span>
                     {currentTask.name === currentSession.name ? (
                         <>
-                            <span className="mx-0.5 shrink-0 text-border-strong">/</span>
-                            <span className="max-w-[340px] min-w-0 shrink truncate font-medium text-body-strong max-[480px]:max-w-[140px]">{currentSession.name}</span>
+                            <span> / </span>
+                            <span>{currentSession.name}</span>
                         </>
                     ) : (
                         <>
-                            <span className="mx-0.5 shrink-0 text-border-strong">/</span>
-                            <span className="max-w-[180px] truncate text-muted-foreground max-[480px]:max-w-[76px]">{currentTask.name}</span>
-                            <span className="mx-0.5 shrink-0 text-border-strong">/</span>
-                            <span className="max-w-[340px] min-w-0 shrink truncate font-medium text-body-strong max-[480px]:max-w-[76px]">{currentSession.name}</span>
+                            <span> / </span>
+                            <span>{currentTask.name}</span>
+                            <span> / </span>
+                            <span>{currentSession.name}</span>
                         </>
                     )}
+                </h1>
+                <div className="flex min-w-0 items-center">
+                    <Tabs value={isFilesDrawerOpen ? 'files' : 'chat'} onValueChange={handleViewTabChange}>
+                        <TabsList variant="segmented" aria-label={t('chat.viewSwitcher')}>
+                            <TabsTrigger value="chat">
+                                <MessageSquare size={14} className="size-3.5" aria-hidden="true" />
+                                <span>{t('chat.tabChat')}</span>
+                            </TabsTrigger>
+                            <TabsTrigger
+                                ref={filesDrawerToggleRef}
+                                value="files"
+                                disabled={!onToggleFilesDrawer}
+                                title={isFilesDrawerOpen ? t('files.closeDrawer') : t('files.openDrawer')}
+                            >
+                                <Folder size={14} className="size-3.5" aria-hidden="true" />
+                                <span>{t('files.toggle')}</span>
+                            </TabsTrigger>
+                        </TabsList>
+                    </Tabs>
                 </div>
 
-                <div className="flex shrink-0 items-center gap-1">
-                    {activeDatabaseLabel && (
-                        <Button
-                            type="button"
-                            variant="unstyled"
-                            size="none"
-                            onClick={() => readiness.openSettings('database')}
-                            aria-label={t('chat.activeDatabaseAria').replace('{name}', () => activeDatabaseLabel)}
-                            title={activeDatabaseLabel}
-                            className="inline-flex h-7 max-w-[200px] shrink-0 cursor-pointer items-center gap-1.5 rounded-md border border-border bg-paper px-2.5 text-xs font-medium text-body transition-colors hover:border-border-strong hover:bg-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand max-[480px]:max-w-[120px]"
-                        >
-                            <Database size={13} className="shrink-0 text-muted-foreground" aria-hidden="true" />
-                            <span className="min-w-0 truncate">{activeDatabaseLabel}</span>
-                        </Button>
-                    )}
-                    {onToggleFilesDrawer && (
-                        <Button
-                            ref={filesDrawerToggleRef}
-                            type="button"
-                            variant="unstyled"
-                            size="none"
-                            className={`inline-flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium whitespace-nowrap transition-[background-color,border-color,color] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand motion-reduce:transition-none ${isFilesDrawerOpen ? 'border-border bg-secondary text-foreground shadow-xs' : 'border-transparent bg-transparent text-muted-foreground pointer-fine:hover:bg-hover pointer-fine:hover:text-foreground'}`}
-                            onClick={onToggleFilesDrawer}
-                            aria-pressed={isFilesDrawerOpen}
-                            aria-label={isFilesDrawerOpen ? t('files.closeDrawer') : t('files.openDrawer')}
-                        >
-                            <Folder size={14} aria-hidden="true" />
-                            <span className="max-[480px]:hidden">{t('files.toggle')}</span>
-                        </Button>
-                    )}
+                <div className="flex shrink-0 items-center">
                     <Button
                         ref={toolPanelToggleRef}
                         type="button"
-                        variant="unstyled"
-                        size="none"
-                        className={`group/details inline-flex h-7 shrink-0 cursor-pointer items-center gap-1 rounded-md border px-2 text-xs font-medium whitespace-nowrap transition-[background-color,border-color,color] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:cursor-not-allowed disabled:opacity-45 motion-reduce:transition-none ${isToolPanelOpen ? 'border-border bg-secondary text-foreground shadow-xs' : 'border-transparent bg-transparent text-muted-foreground pointer-fine:enabled:hover:bg-hover pointer-fine:enabled:hover:text-foreground'}`}
+                        variant="ghost"
+                        size="icon"
+                        className={isToolPanelOpen ? 'bg-brand-soft text-brand hover:bg-brand-soft hover:text-brand' : 'text-muted-foreground hover:text-foreground'}
                         onClick={onToggleToolPanel}
                         aria-pressed={isToolPanelOpen}
-                        disabled={!hasTools && !isToolPanelOpen}
+                        disabled={!allowEmptyInspector && !hasTools && !isToolPanelOpen}
                         aria-label={isToolPanelOpen ? t('chat.closeDetails') : t('chat.openDetails')}
+                        title={isToolPanelOpen ? t('chat.closeDetails') : t('chat.openDetails')}
                     >
-                        <IdCard size={15} aria-hidden="true" />
-                        <span className="max-[720px]:hidden" aria-hidden="true">{t('chat.details')}</span>
+                        <IdCard size={16} aria-hidden="true" />
                     </Button>
                 </div>
             </header>
@@ -1627,25 +1653,36 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
                 )}
 
                 {chatItems.map((item, index) => (
-                    item.kind === 'user' ? (
-                        <div key={item.message.id} className={USER_ROW} data-message-role="user">
-                            <div className="flex min-w-0 flex-col items-end gap-1.5">
-                                <div className="rounded-[var(--bubble-radius)] border-0 bg-[var(--bubble-bg)] px-4 py-3 text-ui-md leading-[1.6] wrap-anywhere whitespace-pre-wrap text-foreground shadow-none in-[:lang(zh-CN)]:leading-[1.75]">
-                                    {item.message.content}
+                    item.kind === 'user' ? (() => {
+                        const userTime = formatMessageTime(item.message.timestamp);
+                        return (
+                            <div key={item.message.id} className={USER_ROW} data-message-role="user">
+                                <div className="flex min-w-0 flex-col items-end gap-1.5">
+                                    <div className="flex flex-col rounded-[var(--bubble-radius)] border-0 bg-[var(--bubble-bg)] px-4 py-3 text-ui-md leading-[1.6] wrap-anywhere whitespace-pre-wrap text-foreground shadow-none in-[:lang(zh-CN)]:leading-[1.75]">
+                                        <span>{item.message.content}</span>
+                                        {userTime && (
+                                            <time
+                                                dateTime={new Date(item.message.timestamp!).toISOString()}
+                                                className="mt-1 self-end text-2xs leading-none text-muted-foreground tabular-nums"
+                                            >
+                                                {userTime}
+                                            </time>
+                                        )}
+                                    </div>
+                                    {item.message.attachments && item.message.attachments.length > 0 && (
+                                        <ul className="m-0 flex list-none flex-wrap justify-end gap-1.5 p-0" aria-label={t('chat.attachedFiles')}>
+                                            {item.message.attachments.map((file) => (
+                                                <li key={file} className="inline-flex max-w-[260px] items-center gap-1.5 rounded-lg border border-border bg-background py-1 pr-2 pl-2.5 text-ui-sm text-body [&>span]:min-w-0 [&>span]:truncate" title={file}>
+                                                    <FileIcon filename={file} size={14} />
+                                                    <span>{file}</span>
+                                                </li>
+                                            ))}
+                                        </ul>
+                                    )}
                                 </div>
-                                {item.message.attachments && item.message.attachments.length > 0 && (
-                                    <ul className="m-0 flex list-none flex-wrap justify-end gap-1.5 p-0" aria-label={t('chat.attachedFiles')}>
-                                        {item.message.attachments.map((file) => (
-                                            <li key={file} className="inline-flex max-w-[260px] items-center gap-1.5 rounded-lg border border-border bg-background py-1 pr-2 pl-2.5 text-ui-sm text-body [&>span]:min-w-0 [&>span]:truncate" title={file}>
-                                                <FileIcon filename={file} size={14} />
-                                                <span>{file}</span>
-                                            </li>
-                                        ))}
-                                    </ul>
-                                )}
                             </div>
-                        </div>
-                    ) : (() => {
+                        );
+                    })() : (() => {
                         const prevItem = index > 0 ? chatItems[index - 1] : undefined;
                         const retryUserMessage = prevItem?.kind === 'user' && prevItem.message.content ? prevItem.message : undefined;
                         return (
@@ -1672,9 +1709,6 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
 
                 {pendingClarification && (
                     <div className={AGENT_ROW}>
-                        <div className={agentIcon(false)}>
-                            <AgentOrbitIcon size={32} animated={false} className={AGENT_ICON_SVG} />
-                        </div>
                         <div className={MESSAGE_COLUMN}>
                             <div className="rounded-[var(--bubble-radius)] bg-[var(--bubble-bg)] px-3.5 py-3">
                                 <div className="mb-1 text-xs font-semibold text-brand">{t('chat.clarificationTitle')}</div>
@@ -1763,7 +1797,7 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
             )}
             </div>
 
-            <div className="bg-[var(--frame-surface)] px-11 pt-5 pb-7 max-[1100px]:px-7 max-[1100px]:pt-6 max-[1100px]:pb-8 max-[720px]:p-3">
+            <div className="bg-[var(--frame-surface)] px-11 pt-3 pb-4 max-[1100px]:px-7 max-[1100px]:pt-3 max-[1100px]:pb-5 max-[720px]:p-3">
                 {attachedFiles.length > 0 && (
                     <ul className="m-0 mb-2 flex list-none flex-wrap gap-1.5 p-0" aria-label={t('chat.attachedFiles')}>
                         {attachedFiles.map((file) => (
@@ -1785,14 +1819,15 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
                         ))}
                     </ul>
                 )}
-                <div className="mb-2 flex items-center justify-between gap-4 text-xs text-muted-foreground max-[480px]:flex-col max-[480px]:items-start max-[480px]:gap-1">
-                    {uploadError
-                        ? <span className="text-destructive" role="alert">{uploadError}</span>
-                        : actionError
-                            ? <span className="text-destructive" role="alert">{actionError}</span>
-                            : <span>{isStreaming ? t('chat.steerHint') : null}</span>}
-                    {runReason && <span>{t('chat.status')}{t('common.colon')}{runReason === 'completed' ? t('tools.statusDone') : runReason === 'stopped' ? t('chat.stopped') : runReason === 'interrupted' || runReason === 'rejected' ? t('chat.interrupted') : t('tools.statusError')}</span>}
-                </div>
+                {(uploadError || actionError || isStreaming) && (
+                    <div className="mb-2 flex items-center justify-between gap-4 text-xs text-muted-foreground max-[480px]:flex-col max-[480px]:items-start max-[480px]:gap-1">
+                        {uploadError
+                            ? <span className="text-destructive" role="alert">{uploadError}</span>
+                            : actionError
+                                ? <span className="text-destructive" role="alert">{actionError}</span>
+                                : <span>{t('chat.steerHint')}</span>}
+                    </div>
+                )}
                 <ChatComposer
                     ref={composerRef}
                     isStreaming={isStreaming}
@@ -1802,6 +1837,12 @@ const ActiveChatArea: React.FC<ActiveChatAreaProps> = ({
                     onSend={handleComposerSend}
                     onStop={handleComposerStop}
                     onUploadFiles={handleComposerUpload}
+                    modelLabel={activeModelLabel}
+                    databaseLabel={activeDatabaseLabel}
+                    sessionStatusLabel={sessionStatusLabel}
+                    messageCount={chatItems.length}
+                    onOpenModelSettings={openModelSettings}
+                    onOpenDatabaseSettings={openDatabaseSettings}
                 />
             </div>
             {isDraggingOver && (
@@ -1834,7 +1875,7 @@ const ChatArea: React.FC<ChatAreaProps> = (props) => {
 
     return (
         <section className="relative flex h-full min-w-0 flex-auto flex-col overflow-hidden bg-transparent" aria-labelledby="chat-page-title">
-            <header className="flex h-14 items-center justify-between gap-3 border-b border-border bg-[var(--frame-surface)] px-6 text-ui-base font-medium text-body max-[720px]:pr-3 max-[720px]:pl-11">
+            <header className="flex h-14 shrink-0 items-center justify-between gap-3 bg-[var(--frame-surface)] px-6 text-ui-base font-medium text-body max-[720px]:pr-3 max-[720px]:pl-11">
                 <h1 id="chat-page-title" className="sr-only">{t('chat.pageTitle')}</h1>
                 <div className="flex min-w-0 flex-auto items-center gap-2 overflow-hidden max-[480px]:gap-[5px]">
                     <span className="-ml-1 inline-flex items-center justify-center p-1 text-body" aria-hidden="true">
