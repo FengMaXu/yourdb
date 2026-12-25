@@ -1,6 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Loader2, Paperclip, Trash2, Upload, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import {
     Dialog,
     DialogContent,
@@ -345,7 +348,7 @@ const WorkspaceFilesDrawer: React.FC<WorkspaceFilesDrawerProps> = ({ onClose }) 
             aria-label={t('files.title')}
             className={cn(
                 'relative m-0 flex max-w-none min-w-[300px] flex-auto flex-col overflow-hidden border-0 border-l border-border bg-[var(--frame-surface)]',
-                'max-[1100px]:absolute max-[1100px]:inset-y-0 max-[1100px]:right-0 max-[1100px]:z-20 max-[1100px]:w-[min(var(--tool-panel-width),calc(100%-12px))] max-[1100px]:min-w-0 max-[1100px]:shadow-[-18px_0_34px_-28px_rgba(28,25,23,0.64)] max-[720px]:w-full',
+                'max-[1100px]:absolute max-[1100px]:inset-y-0 max-[1100px]:right-0 max-[1100px]:z-sticky max-[1100px]:w-[min(var(--tool-panel-width),calc(100%-12px))] max-[1100px]:min-w-0 max-[1100px]:shadow-drawer-right max-[720px]:w-full',
             )}
             onDragEnter={handleDragEnter}
             onDragOver={handleDragOver}
@@ -355,25 +358,28 @@ const WorkspaceFilesDrawer: React.FC<WorkspaceFilesDrawerProps> = ({ onClose }) 
             {/* Header */}
             <div className="box-border flex h-14 min-h-14 items-center justify-between gap-2 border-b border-border bg-[var(--frame-surface)] px-4">
                 <div className="flex min-w-0 items-center gap-2">
-                    <h2 className="m-0 truncate text-[0.94rem] font-bold tracking-[-0.01em] text-foreground">
+                    <h2 className="m-0 truncate text-ui-md font-bold tracking-[-0.01em] text-foreground">
                         {t('files.title')}
                     </h2>
-                    <span className="inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-md bg-muted px-1.5 font-mono text-[11px] font-medium text-muted-foreground tabular-nums">
+                    <span className="inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-md bg-muted px-1.5 font-mono text-2xs font-medium text-muted-foreground tabular-nums">
                         {files.length}
                     </span>
                 </div>
 
                 <div className="flex shrink-0 items-center gap-1.5">
-                    <input
+                    <Input
                         ref={fileInputRef}
                         type="file"
                         multiple
                         hidden
+                        className="hidden"
                         onChange={handleFileInputChange}
                     />
-                    <button
+                    <Button
                         type="button"
-                        className="inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-lg border border-input bg-white px-2.5 text-xs font-medium text-body-strong transition-colors hover:bg-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:cursor-not-allowed disabled:opacity-50"
+                        variant="unstyled"
+                        size="none"
+                        className="inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-lg border border-input bg-card px-2.5 text-xs font-medium text-body-strong transition-colors hover:bg-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:cursor-not-allowed disabled:opacity-50"
                         onClick={() => fileInputRef.current?.click()}
                         disabled={!sessionId || isUploading}
                     >
@@ -383,46 +389,43 @@ const WorkspaceFilesDrawer: React.FC<WorkspaceFilesDrawerProps> = ({ onClose }) 
                             <Upload className="size-3.5 text-muted-foreground" aria-hidden="true" />
                         )}
                         <span>{isUploading ? t('files.uploading') : t('files.upload')}</span>
-                    </button>
-                    <button
+                    </Button>
+                    <Button
                         type="button"
+                        variant="unstyled"
+                        size="none"
                         className="inline-flex size-8 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent p-0 text-muted-foreground transition-colors hover:bg-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
                         onClick={onClose}
                         aria-label={t('common.close')}
                         title={t('common.close')}
                     >
                         <X className="size-4" aria-hidden="true" />
-                    </button>
+                    </Button>
                 </div>
             </div>
 
             {/* Category filter pills */}
-            <div
-                className="flex items-center gap-1 overflow-x-auto border-b border-border bg-[var(--frame-surface)] px-4 py-2.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-                role="tablist"
-                aria-label={t('files.title')}
+            <Tabs
+                value={activeCategory}
+                onValueChange={(value) => setActiveCategory(value as WorkspaceFileCategory)}
+                className="gap-0 border-b border-border bg-[var(--frame-surface)] px-4 py-2.5"
             >
-                {FILTER_TABS.map((tab) => {
-                    const active = activeCategory === tab.id;
-                    return (
-                        <button
+                <TabsList
+                    variant="line"
+                    aria-label={t('files.title')}
+                    className="flex h-auto w-full items-center justify-start gap-1 overflow-x-auto bg-transparent p-0 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+                >
+                    {FILTER_TABS.map((tab) => (
+                        <TabsTrigger
                             key={tab.id}
-                            type="button"
-                            role="tab"
-                            aria-selected={active}
-                            className={cn(
-                                'shrink-0 cursor-pointer rounded-full border-0 px-2.5 py-1 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand',
-                                active
-                                    ? 'bg-hover text-foreground'
-                                    : 'bg-transparent text-muted-foreground hover:bg-paper hover:text-foreground',
-                            )}
-                            onClick={() => setActiveCategory(tab.id)}
+                            value={tab.id}
+                            className="h-auto flex-none shrink-0 cursor-pointer rounded-full border-0 px-2.5 py-1 text-xs font-medium text-muted-foreground transition-colors after:hidden hover:bg-paper hover:text-foreground focus-visible:ring-0 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand data-active:bg-hover data-active:text-foreground dark:data-active:bg-hover"
                         >
                             {t(tab.labelKey)}
-                        </button>
-                    );
-                })}
-            </div>
+                        </TabsTrigger>
+                    ))}
+                </TabsList>
+            </Tabs>
 
             {/* Error banners */}
             {(uploadError || deleteError) && (
@@ -441,17 +444,19 @@ const WorkspaceFilesDrawer: React.FC<WorkspaceFilesDrawerProps> = ({ onClose }) 
                 ) : loadError ? (
                     <div className="flex flex-col items-center gap-2.5 px-5 py-10 text-center text-xs text-muted-foreground">
                         <p className="m-0 text-body">{t('files.loadFailed')}</p>
-                        <button
+                        <Button
                             type="button"
-                            className="cursor-pointer rounded-md border border-input bg-white px-3 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-hover"
+                            variant="unstyled"
+                            size="none"
+                            className="cursor-pointer rounded-md border border-input bg-card px-3 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-hover"
                             onClick={() => void loadFiles(sessionId)}
                         >
                             {t('common.retry')}
-                        </button>
+                        </Button>
                     </div>
                 ) : filteredFiles.length === 0 ? (
                     <div className="flex flex-col items-center gap-2 px-6 py-12 text-center">
-                        <strong className="text-[13px] font-semibold text-foreground">
+                        <strong className="text-ui-sm font-semibold text-foreground">
                             {files.length === 0 ? t('files.empty') : t('files.emptyFiltered')}
                         </strong>
                         {files.length === 0 && (
@@ -492,42 +497,48 @@ const WorkspaceFilesDrawer: React.FC<WorkspaceFilesDrawerProps> = ({ onClose }) 
                                         <div className="min-w-0 flex-1">
                                             <div className="flex items-center justify-between gap-2">
                                                 <p
-                                                    className="m-0 truncate text-[13px] font-medium text-foreground"
+                                                    className="m-0 truncate text-ui-sm font-medium text-foreground"
                                                     title={file.path}
                                                 >
                                                     {fileName}
                                                 </p>
                                                 {attached && (
-                                                    <span className="shrink-0 rounded-full border border-brand/25 bg-brand-soft px-2 py-0.5 text-[10px] font-medium text-brand">
+                                                    <span className="shrink-0 rounded-full border border-brand/25 bg-brand-soft px-2 py-0.5 text-2xs font-medium text-brand">
                                                         {t('files.attached')}
                                                     </span>
                                                 )}
                                             </div>
-                                            <p className="m-0 mt-0.5 text-[11px] text-muted-foreground">
+                                            <p className="m-0 mt-0.5 text-2xs text-muted-foreground">
                                                 {metaParts.join(' · ')}
                                             </p>
                                             <div className="mt-2 flex flex-wrap items-center gap-1.5">
                                                 {canPreview && (
-                                                    <button
+                                                    <Button
                                                         type="button"
-                                                        className="cursor-pointer rounded-md border border-input bg-white px-2 py-0.5 text-[11px] font-medium text-body-strong transition-colors hover:bg-hover focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand"
+                                                        variant="unstyled"
+                                                        size="none"
+                                                        className="cursor-pointer rounded-md border border-input bg-card px-2 py-0.5 text-2xs font-medium text-body-strong transition-colors hover:bg-hover focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand"
                                                         onClick={() => handlePreview(file, ownerSessionId)}
                                                     >
                                                         {t('files.preview')}
-                                                    </button>
+                                                    </Button>
                                                 )}
-                                                <button
+                                                <Button
                                                     type="button"
-                                                    className="cursor-pointer rounded-md border-0 bg-transparent px-2 py-0.5 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand"
+                                                    variant="unstyled"
+                                                    size="none"
+                                                    className="cursor-pointer rounded-md border-0 bg-transparent px-2 py-0.5 text-2xs font-medium text-muted-foreground transition-colors hover:bg-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand"
                                                     onClick={() => handleDownload(file, ownerSessionId)}
                                                 >
                                                     {t('files.download')}
-                                                </button>
-                                                <button
+                                                </Button>
+                                                <Button
                                                     type="button"
+                                                    variant="unstyled"
+                                                    size="none"
                                                     aria-pressed={attached}
                                                     className={cn(
-                                                        'inline-flex cursor-pointer items-center gap-1 rounded-md border-0 bg-transparent px-2 py-0.5 text-[11px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand',
+                                                        'inline-flex cursor-pointer items-center gap-1 rounded-md border-0 bg-transparent px-2 py-0.5 text-2xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand',
                                                         attached
                                                             ? 'text-brand hover:bg-brand-soft'
                                                             : 'text-muted-foreground hover:bg-hover hover:text-foreground',
@@ -536,16 +547,18 @@ const WorkspaceFilesDrawer: React.FC<WorkspaceFilesDrawerProps> = ({ onClose }) 
                                                 >
                                                     <Paperclip className="size-3" aria-hidden="true" />
                                                     <span>{attached ? t('files.detach') : t('files.attach')}</span>
-                                                </button>
-                                                <button
+                                                </Button>
+                                                <Button
                                                     type="button"
+                                                    variant="unstyled"
+                                                    size="none"
                                                     className="ml-auto inline-flex size-6 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-muted-foreground transition-colors hover:bg-destructive-soft hover:text-destructive focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand"
                                                     onClick={() => handleRequestDelete(file, ownerSessionId)}
                                                     aria-label={t('files.deleteFile').replace('{name}', fileName)}
                                                     title={t('files.delete')}
                                                 >
                                                     <Trash2 className="size-3.5" aria-hidden="true" />
-                                                </button>
+                                                </Button>
                                             </div>
                                         </div>
                                     </div>
@@ -576,22 +589,26 @@ const WorkspaceFilesDrawer: React.FC<WorkspaceFilesDrawerProps> = ({ onClose }) 
                         </DialogDescription>
                     </DialogHeader>
                     <DialogFooter>
-                        <button
+                        <Button
                             type="button"
-                            className="cursor-pointer rounded-lg border border-input bg-white px-3.5 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-hover disabled:opacity-50"
+                            variant="unstyled"
+                            size="none"
+                            className="cursor-pointer rounded-lg border border-input bg-card px-3.5 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-hover disabled:opacity-50"
                             onClick={() => setPendingDelete(null)}
                             disabled={isDeleting}
                         >
                             {t('common.cancel')}
-                        </button>
-                        <button
+                        </Button>
+                        <Button
                             type="button"
-                            className="cursor-pointer rounded-lg border-0 bg-destructive px-3.5 py-1.5 text-xs font-medium text-white transition-colors hover:bg-destructive/90 disabled:opacity-50"
+                            variant="unstyled"
+                            size="none"
+                            className="cursor-pointer rounded-lg border-0 bg-destructive px-3.5 py-1.5 text-xs font-medium text-brand-foreground transition-colors hover:bg-destructive/90 disabled:opacity-50"
                             onClick={() => void handleConfirmDelete()}
                             disabled={isDeleting}
                         >
                             {isDeleting ? t('files.deleting') : t('common.delete')}
-                        </button>
+                        </Button>
                     </DialogFooter>
                 </DialogContent>
             </Dialog>

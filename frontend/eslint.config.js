@@ -5,107 +5,59 @@ import reactRefresh from 'eslint-plugin-react-refresh'
 import tseslint from 'typescript-eslint'
 import { defineConfig, globalIgnores } from 'eslint/config'
 
-const WARM_INK_RGBA_RE = /^rgba\s*\(\s*28\s*,\s*25\s*,\s*23\s*,/i
 const RGBA_CALL_RE = /rgba\s*\(/gi
-const TAILWIND_SHADOW_SPAN_RE = /(?:^|[\s:])!?(?:(?:inset-|drop-|text-)?shadow-\[[^\]]*\]|\[(?:box-shadow|text-shadow):[^\]]*\])/gi
-const DROP_SHADOW_FN_RE = /drop-shadow\((?:[^()]*|\([^()]*\))*\)/gi
-const SHADOW_STYLE_PROPS = new Set(['boxShadow', 'textShadow', 'WebkitBoxShadow', 'box-shadow', 'text-shadow'])
-const FILTER_STYLE_PROPS = new Set(['filter', 'WebkitFilter'])
+const WHITE_BLACK_UTILITY_RE = /\b(?:bg|text|border|fill|stroke|ring|from|to|via|divide|outline|shadow|decoration|accent|placeholder)-(?:white|black)(?:\/[\w.[\]%]+)?\b/
+const ARBITRARY_Z_INDEX_RE = /\bz-\[[^\]]+\]/
 
-function findSpans(text, pattern) {
-  const spans = []
-  pattern.lastIndex = 0
-  let match
-  while ((match = pattern.exec(text)) !== null) {
-    spans.push([match.index, match.index + match[0].length])
-  }
-  return spans
-}
-
-function isInsideSpans(index, spans) {
-  return spans.some(([start, end]) => index >= start && index < end)
-}
-
-function getEnclosingStylePropertyName(node) {
-  let curr = node
-  while (curr && curr.parent) {
-    const parent = curr.parent
-    if (parent.type === 'ConditionalExpression' && (parent.consequent === curr || parent.alternate === curr)) {
-      curr = parent
-      continue
-    }
-    if (parent.type === 'LogicalExpression' && parent.right === curr) {
-      curr = parent
-      continue
-    }
-    if (parent.type === 'TSAsExpression' || parent.type === 'TSSatisfiesExpression' || parent.type === 'TSNonNullExpression') {
-      curr = parent
-      continue
-    }
-    if (parent.type === 'Property' && parent.value === curr) {
-      if (!parent.computed && parent.key.type === 'Identifier') {
-        return parent.key.name
+function createStringPatternRule(pattern, messageId, message) {
+  return {
+    meta: {
+      type: 'problem',
+      schema: [],
+      messages: {
+        [messageId]: message,
+      },
+    },
+    create(context) {
+      function checkText(node, text) {
+        pattern.lastIndex = 0
+        if (pattern.test(text)) {
+          context.report({ node, messageId })
+        }
       }
-      if (parent.key.type === 'Literal' && typeof parent.key.value === 'string') {
-        return parent.key.value
+
+      return {
+        Literal(node) {
+          if (typeof node.value === 'string') {
+            checkText(node, node.value)
+          }
+        },
+        TemplateLiteral(node) {
+          const text = node.quasis.map((q) => q.value.raw).join('__EXPR__')
+          checkText(node, text)
+        },
       }
-    }
-    break
+    },
   }
-  return null
 }
 
 const designPlugin = {
   rules: {
-    'no-raw-rgba': {
-      meta: {
-        type: 'problem',
-        schema: [],
-        messages: {
-          rawRgba: 'Use a theme token instead of a raw rgba() colour (only warm-ink rgba(28,25,23,…) shadows are allowed). See DESIGN.md.',
-        },
-      },
-      create(context) {
-        function checkText(node, text) {
-          RGBA_CALL_RE.lastIndex = 0
-          if (!RGBA_CALL_RE.test(text)) return
-
-          const propName = getEnclosingStylePropertyName(node)
-          const isShadowStyleProp = propName !== null && SHADOW_STYLE_PROPS.has(propName)
-          const filterDropShadowSpans = propName !== null && FILTER_STYLE_PROPS.has(propName)
-            ? findSpans(text, DROP_SHADOW_FN_RE)
-            : []
-          const tailwindShadowSpans = findSpans(text, TAILWIND_SHADOW_SPAN_RE)
-
-          RGBA_CALL_RE.lastIndex = 0
-          let match
-          while ((match = RGBA_CALL_RE.exec(text)) !== null) {
-            const idx = match.index
-            const isWarmInk = WARM_INK_RGBA_RE.test(text.slice(idx))
-            const isShadowContext = isShadowStyleProp
-              || isInsideSpans(idx, tailwindShadowSpans)
-              || isInsideSpans(idx, filterDropShadowSpans)
-
-            if (!isWarmInk || !isShadowContext) {
-              context.report({ node, messageId: 'rawRgba' })
-              return
-            }
-          }
-        }
-
-        return {
-          Literal(node) {
-            if (typeof node.value === 'string') {
-              checkText(node, node.value)
-            }
-          },
-          TemplateLiteral(node) {
-            const text = node.quasis.map((q) => q.value.raw).join('__EXPR__')
-            checkText(node, text)
-          },
-        }
-      },
-    },
+    'no-raw-rgba': createStringPatternRule(
+      RGBA_CALL_RE,
+      'rawRgba',
+      'Use a theme color or elevation token (shadow-card, shadow-modal, bg-overlay, …) instead of a raw rgba() value. See DESIGN.md.',
+    ),
+    'no-hardcoded-white-black': createStringPatternRule(
+      WHITE_BLACK_UTILITY_RE,
+      'hardcodedWhiteBlack',
+      'Use a semantic surface, foreground, or overlay token (bg-background, text-primary-foreground, bg-overlay, …) instead of hardcoded white/black utilities. See DESIGN.md.',
+    ),
+    'no-arbitrary-z-index': createStringPatternRule(
+      ARBITRARY_Z_INDEX_RE,
+      'arbitraryZIndex',
+      'Use a coordinated z-index layer utility (z-raised, z-sticky, z-drawer, z-popover, z-modal, z-preview, z-drag-overlay, z-skip) instead of arbitrary z-[…] values. See DESIGN.md.',
+    ),
   },
 }
 
@@ -151,6 +103,8 @@ export default defineConfig([
     },
     rules: {
       'design/no-raw-rgba': 'error',
+      'design/no-hardcoded-white-black': 'error',
+      'design/no-arbitrary-z-index': 'error',
       'no-restricted-syntax': ['error',
         ...(dictionary ? [] : CJK_SELECTORS),
         {
