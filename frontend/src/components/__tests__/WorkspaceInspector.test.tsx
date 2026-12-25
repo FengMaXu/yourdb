@@ -57,6 +57,7 @@ const mockRuntime = vi.hoisted(() => ({
 
 vi.mock('../../hooks/useMediaQuery', () => ({
     NARROW_QUERY: '(max-width: 720px)',
+    COMPACT_DESKTOP_QUERY: '(max-width: 1119px)',
     useMediaQuery: (query: string) => {
         if (query === '(max-width: 720px)') return mockMedia.narrow;
         if (query === '(max-width: 1119px)') return mockMedia.overlay;

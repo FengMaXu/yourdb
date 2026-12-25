@@ -16,3 +16,6 @@ export function useMediaQuery(query: string): boolean {
 
 /** Below this width the workspace collapses to one pane and dialogs fill the screen. */
 export const NARROW_QUERY = '(max-width: 720px)';
+
+/** Below this width opening a right panel collapses the left sidebar to keep the chat readable. */
+export const COMPACT_DESKTOP_QUERY = '(max-width: 1119px)';

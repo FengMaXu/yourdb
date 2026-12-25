@@ -174,7 +174,7 @@ const OverviewTab: React.FC<OverviewTabProps> = ({ fileCount, onNavigateTab }) =
                     </dl>
                 </section>
 
-                <hr className="border-0 border-t border-border" />
+                <hr aria-hidden="true" className="border-0 border-t border-border" />
 
                 <section aria-label={t('inspector.section.environment')}>
                     <h3 className="m-0 mb-3 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
@@ -220,7 +220,7 @@ const OverviewTab: React.FC<OverviewTabProps> = ({ fileCount, onNavigateTab }) =
                     </dl>
                 </section>
 
-                <hr className="border-0 border-t border-border" />
+                <hr aria-hidden="true" className="border-0 border-t border-border" />
 
                 <section aria-label={t('inspector.section.workspace')}>
                     <h3 className="m-0 mb-3 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
@@ -559,7 +559,7 @@ const ContextTab: React.FC<ContextTabProps> = ({
                     )}
                 </section>
 
-                <hr className="border-0 border-t border-border" />
+                <hr aria-hidden="true" className="border-0 border-t border-border" />
 
                 <section aria-label={t('inspector.context.knowledgeDocs')}>
                     <div className="mb-2.5 flex items-center justify-between gap-2">
