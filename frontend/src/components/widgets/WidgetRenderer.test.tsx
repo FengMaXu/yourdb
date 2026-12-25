@@ -12,9 +12,11 @@ describe('WidgetRenderer chart replay', () => {
             data: [{ label: 'North', value: 10 }],
         };
 
-        const { rerender } = render(<WidgetRenderer widget={baseWidget} />);
+        const { rerender, container } = render(<WidgetRenderer widget={baseWidget} />);
         expect(screen.getByText('North')).toBeInTheDocument();
         expect(screen.getByText('10')).toBeInTheDocument();
+        expect(container.querySelector('.bg-chart-1')).toBeInTheDocument();
+        expect(container.querySelector('.bg-link')).not.toBeInTheDocument();
 
         rerender(
             <WidgetRenderer

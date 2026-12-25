@@ -1,4 +1,5 @@
 import type { ChartSpec, FieldMeta } from "@data-agent/contracts";
+import type { ChartTheme } from "./theme.js";
 
 /** Rows in the shape ResultStore keeps them: one array per row, aligned with `columns`. */
 export interface ChartDataset {
@@ -21,6 +22,10 @@ export interface ChartCompileOptions {
   readonly density?: "standard" | "compact";
   /** Resolved field semantics (Dataset Annotations). Defaults to the spec's own declarations. */
   readonly fields?: Readonly<Record<string, FieldMeta>>;
+  /** Optional theme token overrides merged over the warm-stone THEME defaults. */
+  readonly theme?: Partial<ChartTheme>;
+  /** Optional series colour overrides merged over the default PALETTE. */
+  readonly palette?: readonly string[];
   /** Optional ECharts ARIA configuration; defaults to `{ enabled: true }` when omitted. */
   readonly aria?: ChartAriaOption;
 }

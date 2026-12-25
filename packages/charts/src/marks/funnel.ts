@@ -1,7 +1,6 @@
 import { type FunnelChart } from "@data-agent/contracts";
 import type { ChartOption } from "../types.js";
-import { PALETTE, displayScale, fieldLabel, fieldTitle, formatValue } from "../semantics.js";
-import { THEME } from "../theme.js";
+import { displayScale, fieldLabel, fieldTitle, formatValue } from "../semantics.js";
 import { LABEL_CHAR_PX, CompileContext, refuseSelection } from "./shared.js";
 import type { MarkDefinition } from "./types.js";
 
@@ -43,7 +42,7 @@ function compileFunnel(context: CompileContext, chart: FunnelChart): ChartOption
   const widest = Math.max(0, ...numbers);
   const format = (shown: number) => formatValue(shown, value.meta);
   return {
-    color: [...PALETTE],
+    color: [...context.palette],
     ...(context.options.target === "static" ? { animation: false } : {}),
     tooltip: { trigger: "item", formatter: (params: { name: string; value: number }) => `${params.name}：${format(params.value)}` },
     series: [{
@@ -58,9 +57,9 @@ function compileFunnel(context: CompileContext, chart: FunnelChart): ChartOption
       data: stages.map((stage, index) => ({ name: stage, value: numbers[index]! * scale })),
       // Each stage shows its own value; conversion rates would be computed numbers.
       // Beside the funnel, where every stage has room: inside, narrow stages and long names would be cut off.
-      label: { position: "right", formatter: (params: { name: string; value: number }) => `${params.name}\n${format(params.value)}`, color: THEME.ink, width: FUNNEL_LABEL_CHARS * LABEL_CHAR_PX, overflow: "truncate" },
+      label: { position: "right", formatter: (params: { name: string; value: number }) => `${params.name}\n${format(params.value)}`, color: context.theme.ink, width: FUNNEL_LABEL_CHARS * LABEL_CHAR_PX, overflow: "truncate" },
       labelLine: { show: true },
-      itemStyle: { borderColor: "#ffffff", borderWidth: 1 },
+      itemStyle: { borderColor: context.theme.surface, borderWidth: 1 },
     }],
   };
 }

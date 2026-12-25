@@ -548,7 +548,7 @@ const renderChart = (widget: WidgetSpec, t: (key: string) => string) => {
                             <span>{Number.isFinite(value) ? value : toDisplayText(point.value ?? point.y, '--')}</span>
                         </div>
                         <div className="h-2.5 overflow-hidden rounded-full bg-muted">
-                            <div className="h-full rounded-full bg-link" style={{ width }} />
+                            <div className="h-full rounded-full bg-chart-1" style={{ width }} />
                         </div>
                     </div>
                 );
